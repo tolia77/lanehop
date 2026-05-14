@@ -18,6 +18,38 @@ class Scenario < ApplicationRecord
     optional(:verdict_at_save).hash
   end
 
+  # SHARE-04: visibility scope. Composed of:
+  #   - admin sees all scenarios
+  #   - owner (`user_id == user.id`) sees their own
+  #   - recipient: `is_shared AND pinned_device_id IS NOT NULL AND DeviceShare.exists?(user, pinned_device)`
+  #
+  # `device_shares` recipient FK is `user_id`, device FK is `device_id` (confirmed
+  # via db/schema.rb). Correlated EXISTS keeps the scope composable with other
+  # AR query methods (e.g. `Scenario.visible_to(u).find_by(...)`).
+  #
+  # Reused by ScenariosController#index/show/update/destroy AND by
+  # ScenarioRunChannel#valid_subscription? in Phase 22.
+  scope :visible_to, ->(user) {
+    if user.nil?
+      none
+    elsif user.respond_to?(:admin?) ? user.admin? : user.role.to_s == "admin"
+      all
+    else
+      where(<<~SQL, user_id: user.id)
+        scenarios.user_id = :user_id
+        OR (
+          scenarios.is_shared = TRUE
+          AND scenarios.pinned_device_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM device_shares ds
+            WHERE ds.device_id = scenarios.pinned_device_id
+              AND ds.user_id = :user_id
+          )
+        )
+      SQL
+    end
+  }
+
   belongs_to :user
   belongs_to :pinned_device, class_name: "Device", optional: true
   has_many :scenario_runs, dependent: :nullify
