@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+RSpec.describe ScenarioRunStep, type: :model do
+  let(:user) { create(:user) }
+  let(:device) { create(:device, user: user) }
+  let(:run) do
+    ScenarioRun.create!(
+      user:                   user,
+      device:                 device,
+      scenario_name_snapshot: "diag",
+      step_count:             1,
+      status:                 "running"
+    )
+  end
+
+  def base_attrs(overrides = {})
+    {
+      scenario_run:    run,
+      step_index:      0,
+      binary_snapshot: "ls",
+      status:          "running"
+    }.merge(overrides)
+  end
+
+  describe "validations" do
+    it "is valid with required attributes" do
+      expect(described_class.new(base_attrs)).to be_valid
+    end
+
+    it "requires binary_snapshot" do
+      step = described_class.new(base_attrs(binary_snapshot: nil))
+      expect(step).not_to be_valid
+      expect(step.errors[:binary_snapshot]).to be_present
+    end
+
+    it "rejects an unknown status" do
+      step = described_class.new(base_attrs(status: "wat"))
+      expect(step).not_to be_valid
+      expect(step.errors[:status]).to be_present
+    end
+
+    it "accepts every value in STATUSES" do
+      described_class::STATUSES.each_with_index do |s, idx|
+        step = described_class.new(base_attrs(status: s, step_index: idx))
+        expect(step).to be_valid, -> { "status=#{s} errors=#{step.errors.full_messages}" }
+      end
+    end
+
+    it "rejects stderr_first_line longer than 120 chars" do
+      step = described_class.new(base_attrs(stderr_first_line: "x" * 121))
+      expect(step).not_to be_valid
+      expect(step.errors[:stderr_first_line]).to be_present
+    end
+
+    it "accepts stderr_first_line at exactly 120 chars" do
+      step = described_class.new(base_attrs(stderr_first_line: "x" * 120))
+      expect(step).to be_valid
+    end
+  end
+end
