@@ -1,0 +1,222 @@
+# frozen_string_literal: true
+
+require_relative "../support/auth_helpers"
+require "rails_helper"
+
+RSpec.describe "/scenarios", type: :request do
+  include AuthHelpers
+
+  let!(:owner)     { create(:user) }
+  let!(:other)     { create(:user) }
+  let!(:recipient) { create(:user) }
+  let!(:admin)     { create(:user, :admin) }
+
+  let(:owner_headers)     { headers_for(owner) }
+  let(:other_headers)     { headers_for(other) }
+  let(:recipient_headers) { headers_for(recipient) }
+  let(:admin_headers)     { headers_for(admin) }
+
+  def headers_for(user)
+    signed = sign_in_user(user, client_type: "web")
+    auth_headers(signed[:access_token], signed[:refresh_token])
+  end
+
+  def valid_step(binary: "ls", args: ["-la"], cwd: "/tmp", description: nil)
+    step = { binary: binary, args: args, cwd: cwd }
+    step[:description] = description if description
+    step
+  end
+
+  def valid_scenario_params(name: "My scenario", steps: [valid_step], **extras)
+    { scenario: { name: name, description: "desc", command_steps: steps }.merge(extras) }
+  end
+
+  describe "POST /scenarios" do
+    it "creates with valid steps and returns 201 with verdict_at_save + classified_intent_at_save per step" do
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params, as: :json
+      expect(response).to have_http_status(:created)
+      body = JSON.parse(response.body)
+      expect(body).to have_key("scenario")
+      steps = body["scenario"]["command_steps"]
+      expect(steps.length).to eq(1)
+      expect(steps[0]).to have_key("verdict_at_save")
+      expect(steps[0]["verdict_at_save"]["decision"]).to eq("allow")
+      expect(steps[0]).to have_key("classified_intent_at_save")
+      expect(steps[0]["classified_intent_at_save"]["policy_version"]).to eq(CommandPolicy::VERSION)
+    end
+
+    it "returns 422 and does NOT persist when any step is deny (metacharacter)" do
+      bad = valid_step(binary: "ls", args: ["|"])
+      expect {
+        post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: [bad]), as: :json
+      }.not_to change(Scenario, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]["command_steps"]).to be_an(Array)
+      expect(body["errors"]["command_steps"][0]).to include("step_index" => 0, "decision" => "deny", "reason" => "metacharacter")
+    end
+
+    it "returns 422 with command_steps error when 0 steps (EDIT-05)" do
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: []), as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]).to have_key("command_steps")
+    end
+
+    it "returns 422 when more than 20 steps (EDIT-05)" do
+      twenty_one = Array.new(21) { valid_step }
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: twenty_one), as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]).to have_key("command_steps")
+    end
+
+    it "returns 422 on duplicate name for same user (LIB-01)" do
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "DupName"), as: :json
+      expect(response).to have_http_status(:created)
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "DupName"), as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]).to have_key("name")
+    end
+
+    it "allows same name across different users (LIB-01 per-user uniqueness)" do
+      post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "SharedName"), as: :json
+      expect(response).to have_http_status(:created)
+      post "/scenarios", headers: other_headers, params: valid_scenario_params(name: "SharedName"), as: :json
+      expect(response).to have_http_status(:created)
+    end
+
+    it "returns 422 when is_shared=true without pinned_device_id (SHARE-03)" do
+      post "/scenarios", headers: owner_headers,
+           params: valid_scenario_params(is_shared: true), as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]).to have_key("is_shared")
+    end
+  end
+
+  describe "GET /scenarios" do
+    let!(:device) { create(:device, user: owner) }
+    let!(:share)  { create(:device_share, device: device, user: recipient) }
+
+    let!(:owner_scenario)  { Scenario.create!(user: owner, name: "Owner-Only", command_steps: [valid_step]) }
+    let!(:shared_scenario) { Scenario.create!(user: owner, name: "SharedToRecipient", command_steps: [valid_step], is_shared: true, pinned_device_id: device.id) }
+    let!(:other_scenario)  { Scenario.create!(user: other, name: "OtherUserScenario", command_steps: [valid_step]) }
+
+    it "returns owner's scenarios + shared scenarios for recipient" do
+      get "/scenarios", headers: recipient_headers
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      names = body["scenarios"].map { |s| s["name"] }
+      expect(names).to include("SharedToRecipient")
+      expect(names).not_to include("Owner-Only")
+      expect(names).not_to include("OtherUserScenario")
+    end
+
+    it "admin sees all scenarios" do
+      get "/scenarios", headers: admin_headers
+      body = JSON.parse(response.body)
+      names = body["scenarios"].map { |s| s["name"] }
+      expect(names).to include("Owner-Only", "SharedToRecipient", "OtherUserScenario")
+    end
+
+    it "filters by case-insensitive substring (LIB-03)" do
+      get "/scenarios?q=OWNER", headers: owner_headers
+      body = JSON.parse(response.body)
+      names = body["scenarios"].map { |s| s["name"] }
+      expect(names).to include("Owner-Only")
+      expect(names).not_to include("SharedToRecipient")
+    end
+
+    it "filters by pinned_device_id (LIB-03)" do
+      get "/scenarios?pinned_device_id=#{device.id}", headers: owner_headers
+      body = JSON.parse(response.body)
+      names = body["scenarios"].map { |s| s["name"] }
+      expect(names).to eq(["SharedToRecipient"])
+    end
+  end
+
+  describe "PATCH /scenarios/:id" do
+    let!(:device) { create(:device, user: owner) }
+    let!(:share)  { create(:device_share, device: device, user: recipient) }
+    let!(:scenario_a) { Scenario.create!(user: owner, name: "EditMe", command_steps: [valid_step]) }
+    let!(:scenario_b) { Scenario.create!(user: owner, name: "TakenName", command_steps: [valid_step]) }
+    let!(:shared)     { Scenario.create!(user: owner, name: "SharedEdit", command_steps: [valid_step], is_shared: true, pinned_device_id: device.id) }
+
+    it "owner can update name and gets verdict_at_save in response" do
+      patch "/scenarios/#{scenario_a.id}", headers: owner_headers,
+            params: { scenario: { name: "Renamed" } }, as: :json
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["scenario"]["name"]).to eq("Renamed")
+      expect(body["scenario"]["command_steps"][0]).to have_key("verdict_at_save")
+    end
+
+    it "recipient gets 403 on update (SHARE-06)" do
+      patch "/scenarios/#{shared.id}", headers: recipient_headers,
+            params: { scenario: { name: "RecipientRename" } }, as: :json
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "returns 422 on rename collision (LIB-04)" do
+      patch "/scenarios/#{scenario_a.id}", headers: owner_headers,
+            params: { scenario: { name: "TakenName" } }, as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      body = JSON.parse(response.body)
+      expect(body["errors"]).to have_key("name")
+    end
+  end
+
+  describe "DELETE /scenarios/:id" do
+    let!(:scenario_x) { Scenario.create!(user: owner, name: "DelMe", command_steps: [valid_step]) }
+    let!(:run) {
+      ScenarioRun.create!(
+        user: owner,
+        scenario: scenario_x,
+        scenario_name_snapshot: scenario_x.name,
+        step_count: 1,
+        started_at: 1.hour.ago,
+        status: "completed"
+      )
+    }
+
+    it "hard-deletes scenario and nullifies scenario_id on runs while preserving name snapshot (LIB-06)" do
+      delete "/scenarios/#{scenario_x.id}", headers: owner_headers
+      expect(response).to have_http_status(:no_content)
+      expect(Scenario.exists?(scenario_x.id)).to be false
+      run.reload
+      expect(run.scenario_id).to be_nil
+      expect(run.scenario_name_snapshot).to eq("DelMe")
+    end
+  end
+
+  describe "POST /scenarios/:id/duplicate" do
+    let!(:src) { Scenario.create!(user: owner, name: "Original", command_steps: [valid_step]) }
+
+    it "first copy is named '<name> (copy)'; subsequent are '(copy 2)' and '(copy 3)' (LIB-05)" do
+      post "/scenarios/#{src.id}/duplicate", headers: owner_headers
+      expect(response).to have_http_status(:created)
+      body1 = JSON.parse(response.body)
+      expect(body1["scenario"]["name"]).to eq("Original (copy)")
+
+      post "/scenarios/#{src.id}/duplicate", headers: owner_headers
+      body2 = JSON.parse(response.body)
+      expect(body2["scenario"]["name"]).to eq("Original (copy 2)")
+
+      post "/scenarios/#{src.id}/duplicate", headers: owner_headers
+      body3 = JSON.parse(response.body)
+      expect(body3["scenario"]["name"]).to eq("Original (copy 3)")
+    end
+
+    it "generates fresh step UUIDs on copy (LIB-07)" do
+      src.reload
+      original_ids = src.command_steps.map { |s| s["id"] || s[:id] }
+      post "/scenarios/#{src.id}/duplicate", headers: owner_headers
+      body = JSON.parse(response.body)
+      copy_ids = body["scenario"]["command_steps"].map { |s| s["id"] }
+      expect(copy_ids).not_to include(*original_ids)
+      copy_ids.each { |id| expect(id).to match(/\A[0-9a-f-]{36}\z/i) }
+    end
+  end
+end
