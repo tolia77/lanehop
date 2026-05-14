@@ -18,6 +18,10 @@ default: &default
     class: AiUsagesCleanupJob
     schedule: every day at 3am
 
+  scenario_runs_cleanup:
+    class: ScenarioRunsCleanupJob
+    schedule: every day at 3am
+
   ai_sessions_orphan_sweep:
     class: AiSessionsSweeperJob
     schedule: every 5 minutes
