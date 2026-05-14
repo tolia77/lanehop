@@ -1,13 +1,28 @@
 Rails.application.routes.draw do
   resources :permissions_groups
+  # TODO: change routes to kebab-case
   get "device_shares/me", to: "device_shares#me"
   resources :device_shares
   mount ActionCable.server => "/cable"
   get "devices/me", to: "devices#me"
   resources :devices
   resources :users
+  resources :scenarios do
+    member do
+      get  :policy_preview
+      post :duplicate
+    end
+  end
+
+  resources :scenario_runs, only: %i[index show destroy] do
+    collection do
+      delete :destroy_all, action: :destroy_all
+    end
+  end
+
   namespace :admin do
     get "ai_usage", to: "ai_usage#index"
+    get "scenario_runs", to: "scenario_runs#index"
   end
 
   post "auth/login"
