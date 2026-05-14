@@ -110,10 +110,22 @@ module CommandPolicy
   # decision was identical (:needs_confirm); the frontend differentiation is
   # now carried by `reason` (:outside_list vs :unverified), not by a separate
   # static classification.
-  def evaluate(binary:, args:, cwd:, device:)
+  def evaluate(binary:, args:, cwd:, device: nil)
     [binary, *Array(args)].each do |str|
       next unless str.is_a?(String)
       return Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil) if str.match?(FORBIDDEN_META_PATTERN)
+    end
+
+    if device.nil?
+      # D-11: platform-agnostic save-time mode. Skip per-platform path resolution
+      # and never return :unknown_binary; allow-list classification is by bare
+      # name only. Used by Scenario#before_save (no device_id is known until
+      # the scenario is run on a specific device).
+      bare_name = binary.to_s.split(/[\/\\]/).last
+      return Verdict.new(decision: :deny, reason: :path_shadow, resolved_binary: nil) if binary.to_s != bare_name && !binary.to_s.empty?
+      return Verdict.new(decision: :allow, reason: :allowlisted, resolved_binary: bare_name) if ALLOW_LIST.include?(bare_name)
+      return Verdict.new(decision: :needs_confirm, reason: :outside_list, resolved_binary: bare_name) if bare_name && !bare_name.empty?
+      return Verdict.new(decision: :deny, reason: :unknown_binary, resolved_binary: nil)
     end
 
     # Canonical platform_name is lowercase ("linux" / "windows"). Desktop
