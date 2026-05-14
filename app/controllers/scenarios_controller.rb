@@ -24,8 +24,8 @@ class ScenariosController < ApplicationController
     scope = base.select("scenarios.*, #{last_run_sql} AS last_run_at")
                 .order(Arel.sql("#{last_run_sql} DESC NULLS LAST, scenarios.name ASC"))
 
-    page = [params.fetch(:page, 1).to_i, 1].max
-    per_page = [[params.fetch(:per_page, 25).to_i, 1].max, 100].min
+    page = [ params.fetch(:page, 1).to_i, 1 ].max
+    per_page = [ [ params.fetch(:per_page, 25).to_i, 1 ].max, 100 ].min
     total = base.count
     records = scope.offset((page - 1) * per_page).limit(per_page)
 
@@ -44,7 +44,9 @@ class ScenariosController < ApplicationController
   # If any verdict is :deny, respond 422 and do NOT persist.
   def create
     scenario = Scenario.new(scenario_params.merge(user_id: current_user.id))
-    validate_share_pinned!(scenario)
+    if (share_error = share_pinned_error(scenario))
+      return render json: { errors: { is_shared: [ share_error ] } }, status: :unprocessable_entity
+    end
     verdicts = evaluate_verdicts(scenario.command_steps)
     if verdicts.any? { |v| v[:decision] == "deny" }
       return render_policy_deny_422(verdicts)
@@ -59,7 +61,9 @@ class ScenariosController < ApplicationController
   def update
     scenario = @scenario
     scenario.assign_attributes(scenario_params)
-    validate_share_pinned!(scenario)
+    if (share_error = share_pinned_error(scenario))
+      return render json: { errors: { is_shared: [ share_error ] } }, status: :unprocessable_entity
+    end
     verdicts = evaluate_verdicts(scenario.command_steps)
     if verdicts.any? { |v| v[:decision] == "deny" }
       return render_policy_deny_422(verdicts)
@@ -140,14 +144,15 @@ class ScenariosController < ApplicationController
 
   def scenario_params
     params.require(:scenario).permit(:name, :description, :pinned_device_id, :is_shared, :created_via_ai,
-                                     command_steps: [:id, :binary, :cwd, :description, { args: [] }])
+                                     command_steps: [ :id, :binary, :cwd, :description, { args: [] } ])
   end
 
   # SHARE-03 chained: setting is_shared=true requires pinned_device_id set.
-  def validate_share_pinned!(scenario)
-    return unless scenario.is_shared
-    return if scenario.pinned_device_id.present?
-    scenario.errors.add(:is_shared, "requires pinned_device_id to be set")
+  # Returns an error string if validation fails, otherwise nil.
+  def share_pinned_error(scenario)
+    return nil unless scenario.is_shared
+    return nil if scenario.pinned_device_id.present?
+    "requires pinned_device_id to be set"
   end
 
   # D-09 / D-11: platform-agnostic evaluate per step at save time.
