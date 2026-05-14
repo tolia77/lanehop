@@ -184,4 +184,56 @@ describe ".evaluate -- SAFETY-01 allow-list on Linux" do
       expect { described_class.warn_missing_paths! }.not_to raise_error
     end
   end
+
+  describe ".evaluate -- D-11 platform-agnostic mode (device: nil)" do
+    it "allows allow-listed binary by bare name" do
+      v = described_class.evaluate(binary: "ls", args: ["-la"], cwd: "/tmp")
+      expect(v.decision).to eq(:allow)
+      expect(v.reason).to eq(:allowlisted)
+      expect(v.resolved_binary).to eq("ls")
+    end
+
+    it "needs_confirm for outside-allow-list binary (rm)" do
+      v = described_class.evaluate(binary: "rm", args: ["-rf", "/tmp/x"], cwd: "/")
+      expect(v.decision).to eq(:needs_confirm)
+      expect(v.reason).to eq(:outside_list)
+    end
+
+    it "denies on metacharacter even without a device" do
+      v = described_class.evaluate(binary: "ls", args: ["|", "wc"], cwd: "/")
+      expect(v.decision).to eq(:deny)
+      expect(v.reason).to eq(:metacharacter)
+    end
+
+    it "denies on slash-bearing binary (path shadow)" do
+      v = described_class.evaluate(binary: "/bin/ls", args: [], cwd: "/")
+      expect(v.decision).to eq(:deny)
+      expect(v.reason).to eq(:path_shadow)
+    end
+
+    it "denies empty binary as unknown" do
+      v = described_class.evaluate(binary: "", args: [], cwd: "/")
+      expect(v.decision).to eq(:deny)
+      expect(v.reason).to eq(:unknown_binary)
+    end
+  end
+
+  describe "CommandPolicy::VERSION" do
+    it "is a non-empty string" do
+      expect(CommandPolicy::VERSION).to be_a(String)
+      expect(CommandPolicy::VERSION).not_to be_empty
+    end
+  end
+
+  describe "CommandPolicy::FORBIDDEN_META_PATTERN" do
+    it "is a single Regexp constant (SAFETY-03)" do
+      expect(CommandPolicy::FORBIDDEN_META_PATTERN).to be_a(Regexp)
+    end
+
+    it "matches the documented metacharacters" do
+      %w[| & ; ` < > $( && ||].each do |meta|
+        expect("foo#{meta}bar".match?(CommandPolicy::FORBIDDEN_META_PATTERN)).to eq(true), "expected #{meta.inspect} to match"
+      end
+    end
+  end
 end
