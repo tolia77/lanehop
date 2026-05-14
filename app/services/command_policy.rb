@@ -15,6 +15,11 @@
 module CommandPolicy
   module_function
 
+  # SAFETY-04: bumped whenever ALLOW_LIST / BINARY_PATHS / FORBIDDEN_META_PATTERN
+  # changes. Snapshot test in spec/services/command_policy_version_spec.rb
+  # asserts the SHA-256 hash of these inputs matches command_policy_snapshot.txt.
+  VERSION = "v1.5.0"
+
   Verdict = Struct.new(:decision, :reason, :resolved_binary, keyword_init: true)
 
   # SAFETY-01: read-only allow-list. Platform-agnostic; resolved to absolute
@@ -24,9 +29,10 @@ module CommandPolicy
     ls ps pwd stat tail top uname uptime wc which whoami
   ].freeze
 
-  # SAFETY-05: shell metacharacters. ANY occurrence in any args[] string OR
-  # in the binary name itself is rejected with reason :metacharacter.
-  METACHARACTERS = ["|", "&", ";", "$(", "`", "<", ">", "&&", "||"].freeze
+  # SAFETY-03: single shared metacharacter rejection regex. Referenced from
+  # ScenariosController#create/update save-time evaluate (Phase 21) and the
+  # AI draft sanitiser (Phase 23). NEVER duplicate this regex anywhere else.
+  FORBIDDEN_META_PATTERN = /[|&;`<>]|\$\(|&&|\|\|/.freeze
 
 
   # SAFETY-06 / D-04: per-platform absolute-path map. Backend rejects with
@@ -107,7 +113,7 @@ module CommandPolicy
   def evaluate(binary:, args:, cwd:, device:)
     [binary, *Array(args)].each do |str|
       next unless str.is_a?(String)
-      return Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil) if METACHARACTERS.any? { |m| str.include?(m) }
+      return Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil) if str.match?(FORBIDDEN_META_PATTERN)
     end
 
     # Canonical platform_name is lowercase ("linux" / "windows"). Desktop
