@@ -26,6 +26,10 @@ default: &default
     class: AiSessionsSweeperJob
     schedule: every 5 minutes
 
+  scenario_runs_reaper:
+    class: ScenarioRunsReaperJob
+    schedule: every minute
+
 development:
   <<: *default
 
