@@ -8,6 +8,8 @@ class AiUsage < ApplicationRecord
     "admin"  => 100_000
   }.freeze
 
+  DRAFTS_DAILY_LIMIT = 30
+
   class QuotaExceededError < StandardError
     attr_reader :user_id, :tokens_used, :limit
 
@@ -18,6 +20,8 @@ class AiUsage < ApplicationRecord
       super("quota exceeded: user=#{user_id} used=#{tokens_used}/#{limit}")
     end
   end
+
+  class DraftAttemptsExceededError < QuotaExceededError; end
 
   def self.charge!(user, input_tokens:, output_tokens:)
     limit  = ROLE_LIMITS.fetch(user.role.to_s)
@@ -87,6 +91,59 @@ class AiUsage < ApplicationRecord
     used  = current_total(user)
     if used >= limit
       raise QuotaExceededError.new(user_id: user.id, tokens_used: used, limit: limit)
+    end
+
+    used
+  end
+
+  def self.charge_draft!(user)
+    today = Date.current
+
+    sql = <<~SQL.squish
+      WITH attempted AS (
+        INSERT INTO ai_usages (user_id, usage_date, scenario_drafts_count, created_at, updated_at)
+        VALUES ($1, $2, 1, NOW(), NOW())
+        ON CONFLICT (user_id, usage_date)
+        DO UPDATE SET
+          scenario_drafts_count = ai_usages.scenario_drafts_count + 1,
+          updated_at            = NOW()
+        WHERE ai_usages.scenario_drafts_count + 1 <= $3
+        RETURNING scenario_drafts_count, TRUE AS applied
+      ),
+      existing AS (
+        SELECT scenario_drafts_count
+        FROM ai_usages
+        WHERE user_id = $1 AND usage_date = $2
+      )
+      SELECT
+        COALESCE(
+          (SELECT scenario_drafts_count FROM attempted),
+          (SELECT scenario_drafts_count + 1 FROM existing),
+          1
+        ) AS scenario_drafts_count,
+        COALESCE((SELECT applied FROM attempted), FALSE) AS applied
+    SQL
+
+    result = connection.exec_query(sql, "AiUsage ChargeDraft", [user.id, today, DRAFTS_DAILY_LIMIT])
+    new_count, applied = result.rows.first
+    new_count = new_count.to_i
+    applied = ActiveModel::Type::Boolean.new.cast(applied)
+
+    unless applied
+      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: new_count, limit: DRAFTS_DAILY_LIMIT)
+    end
+
+    new_count
+  end
+
+  def self.current_drafts_count(user)
+    where(user_id: user.id, usage_date: Date.current).pick(:scenario_drafts_count).to_i
+  end
+
+  def self.refuse_if_drafts_exceeded!(user)
+    used = current_drafts_count(user)
+    if used >= DRAFTS_DAILY_LIMIT
+      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: used, limit: DRAFTS_DAILY_LIMIT)
     end
 
     used
