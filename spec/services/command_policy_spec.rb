@@ -236,4 +236,32 @@ describe ".evaluate -- SAFETY-01 allow-list on Linux" do
       end
     end
   end
+
+  describe ".dry_intent_check" do
+    # Plan 23-04 (AI-05). The helper delegates to DryIntentPatterns.check
+    # after deep_symbolize_keys so the controller can pass either
+    # string-keyed (parsed-JSON) or symbol-keyed (Ruby-internal) steps and
+    # get the same annotation back.
+    it "annotates a string-keyed step that matches a pattern" do
+      step = { "binary" => "find", "args" => [ "/", "-delete" ] }
+      annotation = described_class.dry_intent_check(step)
+      expect(annotation).to eq(pattern: "find_delete", message_key: "scenarios.ai.dry_intent.find_delete")
+    end
+
+    it "annotates a symbol-keyed step identically (deep_symbolize_keys path)" do
+      step = { binary: "find", args: [ "/", "-delete" ] }
+      annotation = described_class.dry_intent_check(step)
+      expect(annotation).to eq(pattern: "find_delete", message_key: "scenarios.ai.dry_intent.find_delete")
+    end
+
+    it "returns nil for a benign step" do
+      step = { "binary" => "ls", "args" => [ "-la", "/tmp" ] }
+      expect(described_class.dry_intent_check(step)).to be_nil
+    end
+
+    it "returns nil when step is not a Hash (defensive)" do
+      expect(described_class.dry_intent_check(nil)).to be_nil
+      expect(described_class.dry_intent_check("not a hash")).to be_nil
+    end
+  end
 end
