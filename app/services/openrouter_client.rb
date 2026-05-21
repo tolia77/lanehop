@@ -74,6 +74,11 @@ class OpenRouterClient
   OPEN_TIMEOUT_S    = 10
   READ_TIMEOUT_S    = 120  # MUST be >= AgentRunner's WALL_CLOCK_SECONDS so the SSE
                            # read does not abort earlier than the loop-level cap.
+  # Per-request timeout override for #complete_json (synchronous one-shot). Sized
+  # for slow first-token but short enough to fail fast — the connection default
+  # READ_TIMEOUT_S = 120 is sized for streaming token cadence and would hold a
+  # Puma worker for 2 minutes on stalls.
+  COMPLETE_JSON_TIMEOUT_S = 60
 
   # API key from ENV. Frontend rule still holds (never VITE_*); only the
   # backend storage choice changed from Rails encrypted credentials to ENV.
@@ -210,6 +215,46 @@ class OpenRouterClient
     status = e.respond_to?(:response_status) ? e.response_status : nil
     body   = e.respond_to?(:response_body) ? e.response_body.to_s[0, 500] : nil
     Rails.logger.warn "[OpenRouter] server error status=#{status} body=#{body}"
+    raise NetworkError, "openrouter http #{status}"
+  end
+
+  # AI-02 (Phase 23): synchronous one-shot, JSON-schema-constrained sibling to
+  # #stream_chat_completion. Used by Scenarios::DraftsController#create.
+  #
+  # Returns: { content: Hash, usage: Hash | nil }
+  # Raises:  ArgumentError on disallowed model
+  #          NetworkError on Faraday / parse failure / empty response / 5xx
+  #          RateLimitError on HTTP 429
+  def complete_json(messages:, response_format:, model: @model, max_tokens: 3000)
+    raise ArgumentError, "model not in ALLOWED_MODELS: #{model}" unless ALLOWED_MODELS.include?(model)
+
+    body = {
+      model: model, messages: messages, response_format: response_format,
+      stream: false, max_tokens: max_tokens, temperature: 0.2
+    }
+
+    response = @conn.post("chat/completions") do |req|
+      req.headers["Authorization"] = "Bearer #{@api_key}"
+      req.headers["Content-Type"]  = "application/json"
+      req.options.timeout          = COMPLETE_JSON_TIMEOUT_S
+      req.body                     = body.to_json
+    end
+
+    json    = JSON.parse(response.body)
+    content = json.dig("choices", 0, "message", "content")
+    raise NetworkError, "openrouter empty content" if content.nil? || content.empty?
+
+    { content: JSON.parse(content), usage: json["usage"] }
+  rescue JSON::ParserError => e
+    raise NetworkError, "openrouter non-json content: #{e.message}"
+  rescue Faraday::TimeoutError, Faraday::ConnectionFailed
+    raise NetworkError, "openrouter unreachable"
+  rescue Faraday::ClientError => e
+    status = e.respond_to?(:response_status) ? e.response_status : nil
+    raise RateLimitError, "rate_limited" if status == 429
+    raise NetworkError, "openrouter http #{status}"
+  rescue Faraday::ServerError => e
+    status = e.respond_to?(:response_status) ? e.response_status : nil
     raise NetworkError, "openrouter http #{status}"
   end
 
