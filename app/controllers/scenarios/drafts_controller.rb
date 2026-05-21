@@ -100,6 +100,12 @@ class Scenarios::DraftsController < ApplicationController
         tokens_limit: AiUsage::ROLE_LIMITS.fetch(current_user.role.to_s),
         drafts_used:  AiUsage.current_drafts_count(current_user),
         drafts_limit: AiUsage::DRAFTS_DAILY_LIMIT
+      },
+      # Phase 23 / Plan 23-11 (AI-10): surface the OpenRouter per-call token
+      # total so the frontend can forward it on [Accept and save] for
+      # persistence on `scenarios.created_via_ai_token_count`.
+      usage: {
+        total_tokens: usage["total_tokens"].to_i
       }
     }
   rescue AiUsage::DraftAttemptsExceededError

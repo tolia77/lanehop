@@ -83,6 +83,16 @@ class ScenarioRunner
   # scenario_run / scenario_run_steps DB rows.
   # ──────────────────────────────────────────────────────────────────────────
   def run
+    # Phase 23 / Plan 23-11 (AI-10): stamp the AI-generation token count onto
+    # the scenario_run row at run start. Copied from the scenario when the
+    # scenario originated from an AI draft (`created_via_ai: true`); NULL
+    # otherwise so manually-created scenarios remain audit-distinguishable.
+    # Manually-created scenarios get NULL; AI scenarios without a captured
+    # token count (older drafts pre-this-column) also get NULL — gracefully.
+    if @scenario.created_via_ai
+      @scenario_run.update_column(:total_ai_gen_tokens, @scenario.created_via_ai_token_count)
+    end
+
     emit(
       type:        "run_started",
       run_id:      @scenario_run.id,

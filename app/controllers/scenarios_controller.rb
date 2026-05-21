@@ -144,6 +144,7 @@ class ScenariosController < ApplicationController
 
   def scenario_params
     params.require(:scenario).permit(:name, :description, :pinned_device_id, :is_shared, :created_via_ai,
+                                     :created_via_ai_token_count,
                                      command_steps: [ :id, :binary, :cwd, :description, { args: [] } ])
   end
 

@@ -62,6 +62,11 @@ class Scenario < ApplicationRecord
 
   before_validation :assign_step_ids
   before_save       :write_classified_intent_at_save
+  # Phase 23 / Plan 23-11 (AI-10 / T-23-44): nullify `created_via_ai_token_count`
+  # when `created_via_ai != true` so operator-controlled values cannot misattribute
+  # token usage to a manually-created scenario. The field is silently dropped
+  # rather than returning 422 — keeps the contract permissive on the create POST.
+  before_save       :nullify_ai_token_count_unless_ai
 
   private
 
@@ -90,6 +95,13 @@ class Scenario < ApplicationRecord
       step[:id] = SecureRandom.uuid if step[:id].to_s.empty?
       step
     end
+  end
+
+  # Phase 23 / Plan 23-11 (AI-10): when `created_via_ai` is false (or any
+  # non-truthy value), drop any `created_via_ai_token_count` value so the audit
+  # trail cannot be polluted by a forged operator payload (T-23-44).
+  def nullify_ai_token_count_unless_ai
+    self.created_via_ai_token_count = nil unless created_via_ai
   end
 
   # D-09 / D-11 / D-12: snapshot save-time policy verdict per step in
