@@ -73,6 +73,129 @@ RSpec.describe AiUsage, type: :model do
     end
   end
 
+  describe ".charge_draft!" do
+    it "inserts a row with scenario_drafts_count: 1 on the first call and returns 1" do
+      expect(described_class.charge_draft!(user)).to eq(1)
+      row = described_class.find_by(user_id: user.id, usage_date: Date.current)
+      expect(row).not_to be_nil
+      expect(row.scenario_drafts_count).to eq(1)
+    end
+
+    it "increments scenario_drafts_count on subsequent same-day calls" do
+      described_class.charge_draft!(user)
+      expect(described_class.charge_draft!(user)).to eq(2)
+      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).scenario_drafts_count).to eq(2)
+    end
+
+    it "returns 30 at the 30th call (cap exactly)" do
+      29.times { described_class.charge_draft!(user) }
+      expect(described_class.charge_draft!(user)).to eq(30)
+    end
+
+    it "raises DraftAttemptsExceededError on the 31st call and the subclass is a QuotaExceededError" do
+      30.times { described_class.charge_draft!(user) }
+
+      expect do
+        described_class.charge_draft!(user)
+      end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
+        expect(err).to be_a(AiUsage::QuotaExceededError)
+        expect(err.limit).to eq(30)
+        expect(err.user_id).to eq(user.id)
+      }
+
+      # Subclass invariant: controller rescues can disambiguate via is_a?.
+      expect(AiUsage::DraftAttemptsExceededError.ancestors).to include(AiUsage::QuotaExceededError)
+    end
+
+    it "VERIFY-07: caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
+      # Exhaust tokens cap fully.
+      described_class.create!(user: user, usage_date: Date.current, tokens_used: 100_000)
+
+      # Tokens are at cap, but drafts are still 0 → charge_draft! succeeds.
+      expect(described_class.current_drafts_count(user)).to eq(0)
+      expect(described_class.charge_draft!(user)).to eq(1)
+      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).tokens_used).to eq(100_000)
+
+      # Now exhaust drafts cap on a fresh user; tokens stay at 0 and charge! still works.
+      other = create(:user, role: :client)
+      30.times { described_class.charge_draft!(other) }
+      expect(described_class.current_drafts_count(other)).to eq(30)
+      expect(described_class.find_by(user_id: other.id, usage_date: Date.current).tokens_used).to eq(0)
+
+      # Drafts exhausted MUST NOT raise base QuotaExceededError when calling charge! (tokens are fine).
+      expect(described_class.charge!(other, input_tokens: 100, output_tokens: 0)).to eq(100)
+      expect(described_class.current_drafts_count(other)).to eq(30) # drafts untouched by charge!
+    end
+
+    it "is atomic under concurrent inserts on a fresh user (race / cap exactly hit once)" do
+      ActiveRecord::Base.connection_pool.with_connection { } # warm primary connection
+
+      concurrency_level = 8
+      gate = Concurrent::CountDownLatch.new(1)
+      succeeded = Concurrent::AtomicFixnum.new(0)
+      raised    = Concurrent::AtomicFixnum.new(0)
+
+      # Seed at 28 so 2 threads succeed, 6 race for the final slot.
+      described_class.create!(user: user, usage_date: Date.current, scenario_drafts_count: 28)
+
+      threads = concurrency_level.times.map do
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            gate.wait
+            begin
+              described_class.charge_draft!(user)
+              succeeded.increment
+            rescue AiUsage::DraftAttemptsExceededError
+              raised.increment
+            end
+          end
+        end
+      end
+
+      gate.count_down
+      threads.each(&:join)
+
+      final = described_class.find_by(user_id: user.id, usage_date: Date.current).scenario_drafts_count
+      # Cap MUST be honored: exactly 2 successes, 6 raises.
+      expect(succeeded.value).to eq(2)
+      expect(raised.value).to eq(6)
+      expect(final).to eq(30)
+    ensure
+      ActiveRecord::Base.connection_pool.disconnect!
+    end
+  end
+
+  describe ".current_drafts_count" do
+    it "returns 0 when no row exists for today" do
+      expect(described_class.current_drafts_count(user)).to eq(0)
+    end
+
+    it "returns the integer scenario_drafts_count for today after charge_draft!" do
+      described_class.charge_draft!(user)
+      described_class.charge_draft!(user)
+      expect(described_class.current_drafts_count(user)).to eq(2)
+    end
+  end
+
+  describe ".refuse_if_drafts_exceeded!" do
+    it "raises DraftAttemptsExceededError when current count is already at DRAFTS_DAILY_LIMIT" do
+      described_class.create!(user: user, usage_date: Date.current, scenario_drafts_count: 30)
+
+      expect do
+        described_class.refuse_if_drafts_exceeded!(user)
+      end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
+        expect(err.limit).to eq(30)
+        expect(err.tokens_used).to eq(30)
+      }
+    end
+
+    it "returns the current count silently when below cap" do
+      expect(described_class.refuse_if_drafts_exceeded!(user)).to eq(0)
+      described_class.charge_draft!(user)
+      expect(described_class.refuse_if_drafts_exceeded!(user)).to eq(1)
+    end
+  end
+
   describe "concurrent load", :concurrent do
     it "never overshoots the client limit under four racing writers" do
       expect(ActiveRecord::Base.connection_pool.size).to be >= 5
