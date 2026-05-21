@@ -21,8 +21,11 @@ class Rack::Attack
   throttle(THROTTLE_NAME, limit: THROTTLE_LIMIT, period: THROTTLE_PERIOD_S) do |req|
     next nil unless req.post? && req.path == THROTTLE_PATH
 
+    # The app's Authentication concern (app/controllers/concerns/authentication.rb)
+    # accepts both "Bearer <token>" and bare "<token>" forms — mirror that here so
+    # the throttle keys on the same identity the controller will resolve.
     header = req.env["HTTP_AUTHORIZATION"].to_s
-    token  = header.start_with?("Bearer ") ? header.sub(/\ABearer\s+/, "") : nil
+    token  = header.split(" ").last unless header.empty?
 
     discriminator = nil
     if token && !token.empty?
