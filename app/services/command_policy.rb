@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "command_policy/dry_intent_patterns"
+
 # CommandPolicy
 # -------------
 # D-01..D-04 (Phase 19). Middleware between AiTools::Base#validate and #dispatch.
@@ -12,6 +14,14 @@
 #   - decision        :: :allow | :needs_confirm | :deny
 #   - reason          :: Symbol
 #   - resolved_binary :: String absolute path (nil on :deny)
+#
+# Plan 23-04 also adds the draft-time helper:
+#   CommandPolicy.dry_intent_check(step) #=> nil | { pattern:, message_key: }
+# which delegates to CommandPolicy::DryIntentPatterns (separate catalog,
+# separate storage per D-02 / D-11). VERSION is NOT bumped — SAFETY-04's
+# command_policy_snapshot.txt covers ALLOW_LIST / BINARY_PATHS /
+# FORBIDDEN_META_PATTERN only; the new draft-time catalog is outside the
+# snapshot scope.
 module CommandPolicy
   module_function
 
@@ -162,6 +172,19 @@ module CommandPolicy
     return Verdict.new(decision: :needs_confirm, reason: :unverified, resolved_binary: bare_name) if bare_name && !bare_name.empty?
 
     Verdict.new(decision: :deny, reason: :unknown_binary, resolved_binary: nil)
+  end
+
+  # Plan 23-04 (AI-05). Draft-time amber-warning helper used by
+  # Scenarios::DraftsController#create AFTER `evaluate` returns :allow or
+  # :needs_confirm (:deny steps already 422 before this code runs). Accepts
+  # either string-keyed or symbol-keyed step hashes (controller pulls from
+  # parsed JSON, save-time path uses symbol keys) and delegates to the
+  # separately-stored DryIntentPatterns catalog (D-02 / D-11).
+  #
+  # Returns nil OR { pattern: "<id>", message_key: "scenarios.ai.dry_intent.<id>" }.
+  def dry_intent_check(step)
+    s = step.is_a?(Hash) ? step.deep_symbolize_keys : {}
+    DryIntentPatterns.check(binary: s[:binary], args: s[:args])
   end
 
   # Boot-time fail-closed forensics check. Logs missing paths; does NOT raise.
