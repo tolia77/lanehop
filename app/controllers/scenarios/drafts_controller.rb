@@ -29,7 +29,11 @@ class Scenarios::DraftsController < ApplicationController
   before_action :authenticate_user!
 
   def create
-    prompt = params.require(:prompt).to_s
+    # `params.require(:prompt)` raises ParameterMissing on blank/empty values
+    # (Rails treats "" as missing). The contract here is that an empty or
+    # whitespace-only prompt is a normal 400 `prompt_required` payload, so we
+    # read with `params[:prompt]` and validate locally.
+    prompt = params[:prompt].to_s
     return render_error(:bad_request, "prompt_required") if prompt.strip.empty?
 
     locale = resolve_locale_from_request
