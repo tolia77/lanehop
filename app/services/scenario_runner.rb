@@ -182,18 +182,27 @@ class ScenarioRunner
 
     started_monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
+    # Desktop wire contract (CommandChannel): `{ id, command, payload }`.
+    # Mirrors AiTools::RunCommand#build_payload — the scenario runner does not
+    # go through AiTools, so it has to frame the envelope itself.
     raw_result = CommandBridge.dispatch(
       device:       @device,
       payload:      {
-        tool:   "run_command",
-        binary: verdict.resolved_binary || step["binary"],
-        args:   Array(step["args"]),
-        cwd:    step["cwd"]
+        command: "terminal.runCommand",
+        payload: {
+          binary: verdict.resolved_binary || step["binary"],
+          args:   Array(step["args"]),
+          cwd:    step["cwd"]
+        }
       },
       tool_call_id: step["id"]
     )
 
-    result = ToolResultSanitiser.call(raw_result)
+    # Flatten the desktop envelope into the shape AiTools::RunCommand emits.
+    # Frontend ToolCallCard reads `row.result.stdout` directly — leaving the
+    # nested `{ status, result: { stdout, ... } }` envelope here means the
+    # live transcript shows an empty body even on a successful step.
+    result = ToolResultSanitiser.call(flatten_run_result(raw_result))
     elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_monotonic) * 1000).to_i
 
     step_status = classify_step_status(result)
@@ -270,6 +279,19 @@ class ScenarioRunner
 
     exit_code = extract_exit_code(result)
     exit_code.is_a?(Integer) && exit_code.zero? ? "success" : "failed"
+  end
+
+  def flatten_run_result(raw)
+    return raw unless raw.is_a?(Hash)
+    return raw if raw[:error] || raw["error"]
+    inner = raw[:result] || raw["result"]
+    return raw unless inner.is_a?(Hash)
+    {
+      stdout:  inner[:stdout]          || inner["stdout"],
+      stderr:  inner[:stderr]          || inner["stderr"],
+      exit:    inner[:exit_code]       || inner["exit_code"],
+      elapsed: inner[:elapsed_seconds] || inner["elapsed_seconds"]
+    }
   end
 
   def extract_exit_code(result)
