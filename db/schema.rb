@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_14_201910) do
+ActiveRecord::Schema[8.0].define(version: 2026_05_21_141804) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -38,6 +38,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_14_201910) do
     t.bigint "tokens_used", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "scenario_drafts_count", default: 0, null: false
     t.index ["user_id", "usage_date"], name: "index_ai_usages_on_user_and_date", unique: true
     t.index ["user_id"], name: "index_ai_usages_on_user_id"
   end
