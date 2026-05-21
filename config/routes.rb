@@ -14,6 +14,14 @@ Rails.application.routes.draw do
     end
   end
 
+  # Phase 23 / Plan 23-06 (AI-01): POST /scenarios/drafts → Scenarios::DraftsController#create.
+  # Sibling namespace block — must NOT nest inside `resources :scenarios` (that would
+  # mount under `/scenarios/:scenario_id/drafts`, which the frontend contract rejects).
+  # Path is top-level (no `/api` prefix — matches existing route conventions, D-04).
+  namespace :scenarios do
+    post :drafts, to: "drafts#create"
+  end
+
   resources :scenario_runs, only: %i[index show destroy] do
     collection do
       delete :destroy_all, action: :destroy_all

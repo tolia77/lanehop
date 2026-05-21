@@ -1,0 +1,128 @@
+# frozen_string_literal: true
+
+# Scenarios::DraftsController
+# ---------------------------
+# Phase 23 / Plan 23-06 — central orchestration seam for AI-generated scenario
+# drafts (AI-01 + AI-04 + AI-06 + AI-12). Composes the primitives shipped by
+# Plans 23-01..23-05 in the exact order locked by AI-SPEC §4 "Core Pattern":
+#
+#   1. Empty-prompt guard (400 prompt_required)
+#   2. Locale resolution from Accept-Language (whitelist en|uk, default :en)
+#   3. Token-cap pre-check (AiUsage.refuse_if_exceeded! → 429 tokens_exceeded)
+#   4. OpenRouter strict-mode JSON-schema completion
+#   5. dry-schema re-validation (defense-in-depth — 422 draft_unparseable)
+#   6. Per-step CommandPolicy.evaluate gate (422 draft_unsafe on :deny)
+#   7. Per-step dry-intent annotation (amber-warning metadata)
+#   8. AiUsage.charge! tokens (shared ledger with v1.4 assistant)
+#   9. AiUsage.charge_draft! daily counter (AI-07 independent cap)
+#  10. Render 200 {draft:, quota:}
+#
+# Rescue order matters — AiUsage::DraftAttemptsExceededError MUST come before
+# its parent QuotaExceededError so the draft-cap 429 disambiguates from the
+# token-cap 429 (per Plan 23-02 design).
+#
+# Locale plumbing (D-09 / VERIFY-09): no `set_locale` chain exists in the
+# backend (RESEARCH Pitfall #4). This controller parses Accept-Language inline:
+# whitelist `%w[en uk]`, default `:en`, threaded into the system prompt via
+# Scenarios::SystemPromptRenderer.
+class Scenarios::DraftsController < ApplicationController
+  before_action :authenticate_user!
+
+  def create
+    prompt = params.require(:prompt).to_s
+    return render_error(:bad_request, "prompt_required") if prompt.strip.empty?
+
+    locale = resolve_locale_from_request
+
+    # Token-cap pre-check — refuse before paying OpenRouter (AI-06).
+    AiUsage.refuse_if_exceeded!(current_user)
+
+    messages = [
+      { role: "system", content: Scenarios::SystemPromptRenderer.call(locale: locale) },
+      { role: "user",   content: prompt }
+    ]
+    response_format = {
+      type:        "json_schema",
+      strict:      true,
+      json_schema: { name: "scenario_draft", schema: Scenarios::DraftSchema::OPENROUTER_SCHEMA, strict: true }
+    }
+
+    result = OpenRouterClient.new.complete_json(messages: messages, response_format: response_format)
+    draft  = result[:content]
+    usage  = result[:usage] || {}
+
+    # Layer 2 — Dry::Schema.JSON defense-in-depth re-validation (AI-03).
+    validation = Scenarios::DraftSchema.call(draft)
+    unless validation.success?
+      return render_error(:unprocessable_entity, "draft_unparseable", details: validation.errors.to_h)
+    end
+
+    # Per-step CommandPolicy gate (AI-04) — save-time / draft-time mode (device: nil).
+    Array(draft["command_steps"]).each_with_index do |step, idx|
+      verdict = CommandPolicy.evaluate(
+        binary: step["binary"].to_s,
+        args:   Array(step["args"]),
+        cwd:    step["cwd"].to_s,
+        device: nil
+      )
+      if verdict.decision == :deny
+        return render_error(:unprocessable_entity, "draft_unsafe",
+                            step_index: idx, reason: verdict.reason.to_s)
+      end
+    end
+
+    # Per-step dry-intent annotation (AI-05) — amber, non-blocking. Symbol keys
+    # become string keys at JSON serialization; do the transform here so the
+    # frontend contract is stable regardless of serializer behavior.
+    annotated_steps = Array(draft["command_steps"]).map do |step|
+      warning = CommandPolicy.dry_intent_check(step)
+      warning ? step.merge("dry_intent_warning" => warning.transform_keys(&:to_s)) : step
+    end
+
+    # Ledger charges — token cap first (variable cost), then daily attempt cap.
+    # Both happen AFTER validation so denied/unparseable drafts do NOT consume
+    # quota. Per Plan 23-02, charge_draft! raises DraftAttemptsExceededError
+    # (a subclass of QuotaExceededError) so the rescue chain below can
+    # disambiguate via `is_a?`.
+    AiUsage.charge!(current_user,
+                    input_tokens:  usage["prompt_tokens"].to_i,
+                    output_tokens: usage["completion_tokens"].to_i)
+    AiUsage.charge_draft!(current_user)
+
+    render json: {
+      draft: draft.merge("command_steps" => annotated_steps),
+      quota: {
+        tokens_used:  AiUsage.current_total(current_user),
+        tokens_limit: AiUsage::ROLE_LIMITS.fetch(current_user.role.to_s),
+        drafts_used:  AiUsage.current_drafts_count(current_user),
+        drafts_limit: AiUsage::DRAFTS_DAILY_LIMIT
+      }
+    }
+  rescue AiUsage::DraftAttemptsExceededError
+    # MUST come before QuotaExceededError — it's a subclass (Plan 23-02).
+    render_error(:too_many_requests, "draft_attempts_exceeded",
+                 reset_at: Date.current.next_day.beginning_of_day.iso8601)
+  rescue AiUsage::QuotaExceededError
+    render_error(:too_many_requests, "tokens_exceeded",
+                 reset_at: Date.current.next_day.beginning_of_day.iso8601)
+  rescue OpenRouterClient::RateLimitError
+    render_error(:too_many_requests, "upstream_rate_limited")
+  rescue OpenRouterClient::NetworkError
+    render_error(:bad_gateway, "ai_service_unreachable")
+  end
+
+  private
+
+  # RESEARCH Pitfall #4 — no `set_locale` chain exists. Parse Accept-Language
+  # inline: take the first comma-segment, strip the region (`-XX`) and any
+  # quality (`;q=…`), downcase, whitelist `%w[en uk]`, default `:en`.
+  def resolve_locale_from_request
+    header  = request.headers["Accept-Language"].to_s
+    primary = header.split(",").first.to_s.split(/[-;]/).first.to_s.downcase
+    %w[en uk].include?(primary) ? primary.to_sym : :en
+  end
+
+  def render_error(status, error_code, **extra)
+    render json: { error: error_code, **extra }, status: status
+  end
+end
