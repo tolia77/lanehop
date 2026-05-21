@@ -11,6 +11,10 @@ module RecontrolBackend
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.0
 
+    # Phase 23 (AI-08): per-user rate limit on POST /scenarios/drafts.
+    # Inserted early so the throttle fires before controller authentication.
+    config.middleware.use Rack::Attack
+
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
