@@ -21,10 +21,13 @@ services:
       DB_DEV_HOST: db
       # Set DATABASE_URL (if your app uses it)
       DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
+      # Undo the production bundler config baked into the image so dev can
+      # install/update gems freely against the mounted bundle volume.
+      BUNDLE_DEPLOYMENT: "0"
+      BUNDLE_FROZEN: "0"
+      BUNDLE_WITHOUT: ""
 
-    # --- UPDATED COMMAND ---
-    # This now *only* removes the old server.pid and starts the server.
-    command: /bin/bash -c "rm -f tmp/pids/server.pid && ./bin/rails s -b 0.0.0.0"
+    command: /bin/bash -c "bundle check || bundle install && rm -f tmp/pids/server.pid && ./bin/rails s -b 0.0.0.0"
 
     depends_on:
       db_prepare:
@@ -43,7 +46,10 @@ services:
       RAILS_ENV: development
       DB_DEV_HOST: db
       DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
-    command: ./bin/rails db:prepare
+      BUNDLE_DEPLOYMENT: "0"
+      BUNDLE_FROZEN: "0"
+      BUNDLE_WITHOUT: ""
+    command: /bin/bash -c "bundle check || bundle install && ./bin/rails db:prepare"
     restart: "no"
     depends_on:
       - db
@@ -61,7 +67,10 @@ services:
       RAILS_ENV: development
       DB_DEV_HOST: db
       DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
-    command: ./bin/jobs
+      BUNDLE_DEPLOYMENT: "0"
+      BUNDLE_FROZEN: "0"
+      BUNDLE_WITHOUT: ""
+    command: /bin/bash -c "bundle check || bundle install && ./bin/jobs"
     depends_on:
       db_prepare:
         condition: service_completed_successfully
