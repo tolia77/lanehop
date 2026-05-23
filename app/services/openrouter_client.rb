@@ -240,21 +240,43 @@ class OpenRouterClient
       req.body                     = body.to_json
     end
 
-    json    = JSON.parse(response.body)
-    content = json.dig("choices", 0, "message", "content")
-    raise NetworkError, "openrouter empty content" if content.nil? || content.empty?
+    begin
+      json = JSON.parse(response.body)
+    rescue JSON::ParserError => e
+      Rails.logger.warn "[OpenRouter] complete_json outer non-json " \
+                        "status=#{response.status} " \
+                        "ct=#{response.headers['content-type'].inspect} " \
+                        "body=#{response.body.to_s.byteslice(0, 500).inspect}"
+      raise NetworkError, "openrouter non-json content: #{e.message}"
+    end
 
-    { content: JSON.parse(content), usage: json["usage"] }
-  rescue JSON::ParserError => e
-    raise NetworkError, "openrouter non-json content: #{e.message}"
+    content = json.dig("choices", 0, "message", "content")
+    if content.nil? || content.empty?
+      Rails.logger.warn "[OpenRouter] complete_json empty content " \
+                        "status=#{response.status} " \
+                        "envelope=#{json.to_json.byteslice(0, 500)}"
+      raise NetworkError, "openrouter empty content"
+    end
+
+    begin
+      { content: JSON.parse(content), usage: json["usage"] }
+    rescue JSON::ParserError => e
+      Rails.logger.warn "[OpenRouter] complete_json inner non-json " \
+                        "content_preview=#{content.byteslice(0, 500).inspect}"
+      raise NetworkError, "openrouter non-json content: #{e.message}"
+    end
   rescue Faraday::TimeoutError, Faraday::ConnectionFailed
     raise NetworkError, "openrouter unreachable"
   rescue Faraday::ClientError => e
     status = e.respond_to?(:response_status) ? e.response_status : nil
+    body   = e.respond_to?(:response_body) ? e.response_body.to_s[0, 1000] : nil
+    Rails.logger.warn "[OpenRouter] complete_json client error status=#{status} body=#{body.inspect}"
     raise RateLimitError, "rate_limited" if status == 429
     raise NetworkError, "openrouter http #{status}"
   rescue Faraday::ServerError => e
     status = e.respond_to?(:response_status) ? e.response_status : nil
+    body   = e.respond_to?(:response_body) ? e.response_body.to_s[0, 1000] : nil
+    Rails.logger.warn "[OpenRouter] complete_json server error status=#{status} body=#{body.inspect}"
     raise NetworkError, "openrouter http #{status}"
   end
 
