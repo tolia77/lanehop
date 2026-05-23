@@ -7,18 +7,28 @@ require "dry/schema"
 # AI-03 (Phase 23): two-layer JSON-schema enforcement for AI-generated scenario
 # drafts.
 #
-# Layer 1 — OPENROUTER_SCHEMA: OpenAI-compatible strict-mode JSON Schema
-# literal handed verbatim to OpenRouter as the inner `json_schema.schema` of
+# Layer 1 — OPENROUTER_SCHEMA: strict-mode JSON Schema literal handed verbatim
+# to OpenRouter as the inner `json_schema.schema` of
 # `response_format: { type: "json_schema", strict: true, json_schema:
 # { name: "scenario_draft", schema: OPENROUTER_SCHEMA, strict: true } }`.
-# Constraints required by strict mode (per AI-SPEC §4b + OpenRouter docs):
+#
+# STRUCTURAL ONLY. Amazon Bedrock (which OpenRouter routes Anthropic models to)
+# rejects non-structural JSON Schema constraints — `maxItems`, `minItems`,
+# `maxLength`, `minLength`, `pattern` — with HTTP 400
+# `"For 'array' type, property 'maxItems' is not supported"`. Keeping the
+# schema purely structural (type / properties / required / additionalProperties
+# / items) is the lowest-common-denominator across OpenAI, Anthropic-direct,
+# Bedrock, and Gemini.
+#
+# Constraints still required for strict mode:
 #   - `additionalProperties: false` on every object level (root + per-step)
 #   - every property listed in `properties` MUST also appear in `required`
 #     (no optional fields under strict mode — model an optional field as
 #     `type: ["string", "null"]` and keep it in `required`)
-#   - `pattern` keyword is NOT used on safety-critical fields (silently
-#     dropped on some providers; safety is server-side via Layer 2 +
-#     CommandPolicy::FORBIDDEN_META_PATTERN at evaluate-time)
+#
+# All BOUNDS (1..20 steps, args ≤32, per-arg ≤1024 chars, name ≤80, etc.) are
+# enforced server-side by Layer 2 (`VALIDATOR` below). The schema's job is to
+# shape the JSON; the validator's job is to gate it.
 #
 # Layer 2 — VALIDATOR: Dry::Schema.JSON re-validator. Runs AFTER
 # `JSON.parse(content)` in `Scenarios::DraftsController#create`. Defense-in-
@@ -39,27 +49,24 @@ module Scenarios
       additionalProperties: false,
       required: %w[name description command_steps],
       properties: {
-        name: { type: "string", minLength: 1, maxLength: 80 },
-        description: { type: "string", maxLength: 500 },
+        name: { type: "string" },
+        description: { type: "string" },
         command_steps: {
           type: "array",
-          minItems: 1,
-          maxItems: 20,
           items: {
             type: "object",
             additionalProperties: false,
             required: %w[binary args cwd description],
             properties: {
-              binary: { type: "string", minLength: 1, maxLength: 128 },
+              binary: { type: "string" },
               args: {
                 type: "array",
-                maxItems: 32,
-                items: { type: "string", maxLength: 1024 }
+                items: { type: "string" }
               },
-              cwd: { type: "string", minLength: 1, maxLength: 512 },
+              cwd: { type: "string" },
               # Strict mode forbids optional. Express optional description
               # as nullable + required (model emits "" or null).
-              description: { type: %w[string null], maxLength: 200 }
+              description: { type: %w[string null] }
             }
           }
         }

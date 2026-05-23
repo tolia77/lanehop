@@ -163,18 +163,19 @@ RSpec.describe Scenarios::DraftSchema do
       expect(step_required).to include("description")
     end
 
-    it "bounds command_steps with minItems: 1 and maxItems: 20" do
-      cs = schema[:properties][:command_steps]
-
-      expect(cs[:minItems]).to eq 1
-      expect(cs[:maxItems]).to eq 20
-    end
-
-    it "bounds per-step args with maxItems: 32 and per-arg maxLength: 1024" do
+    # Bounds (minItems/maxItems/minLength/maxLength) are deliberately absent
+    # from the OpenRouter schema: Amazon Bedrock (which OpenRouter routes
+    # Anthropic models to) rejects them with HTTP 400. All bounds are enforced
+    # server-side by the Dry::Schema VALIDATOR (Layer 2) instead.
+    it "omits array/string length keywords for Bedrock compatibility" do
+      cs   = schema[:properties][:command_steps]
       args = schema[:properties][:command_steps][:items][:properties][:args]
+      desc = schema[:properties][:command_steps][:items][:properties][:description]
 
-      expect(args[:maxItems]).to eq 32
-      expect(args[:items][:maxLength]).to eq 1024
+      expect(cs).not_to include(:minItems, :maxItems)
+      expect(args).not_to include(:maxItems)
+      expect(args[:items]).not_to include(:maxLength, :minLength)
+      expect(desc).not_to include(:maxLength)
     end
   end
 end
