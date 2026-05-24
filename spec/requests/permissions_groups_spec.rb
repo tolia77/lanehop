@@ -1,7 +1,7 @@
 require 'rails_helper'
 require_relative '../support/auth_helpers'
 
-RSpec.describe '/permissions_groups', type: :request do
+RSpec.describe '/permissions-groups', type: :request do
   include AuthHelpers
 
   let(:password) { 'Password123' }

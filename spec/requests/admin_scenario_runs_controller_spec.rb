@@ -3,7 +3,7 @@
 require_relative "../support/auth_helpers"
 require "rails_helper"
 
-RSpec.describe "GET /admin/scenario_runs", type: :request do
+RSpec.describe "GET /admin/scenario-runs", type: :request do
   include AuthHelpers
 
   let!(:admin)  { create(:user, :admin) }
@@ -17,7 +17,7 @@ RSpec.describe "GET /admin/scenario_runs", type: :request do
 
   describe "authorization" do
     it "returns 403 for non-admin" do
-      get "/admin/scenario_runs", headers: headers_for(client)
+      get "/admin/scenario-runs", headers: headers_for(client)
       expect(response).to have_http_status(:forbidden)
     end
   end
@@ -47,7 +47,7 @@ RSpec.describe "GET /admin/scenario_runs", type: :request do
     end
 
     it "returns aggregates grouped by (user_id, device_id, status, day) with count" do
-      get "/admin/scenario_runs", headers: headers_for(admin)
+      get "/admin/scenario-runs", headers: headers_for(admin)
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
       expect(body).to be_an(Array)
@@ -60,7 +60,7 @@ RSpec.describe "GET /admin/scenario_runs", type: :request do
     end
 
     it "response body NEVER contains scenario_name_snapshot (SAFETY-06)" do
-      get "/admin/scenario_runs", headers: headers_for(admin)
+      get "/admin/scenario-runs", headers: headers_for(admin)
       expect(response.body).not_to include("scenario_name_snapshot")
       expect(response.body).not_to include("Daily routine")
     end

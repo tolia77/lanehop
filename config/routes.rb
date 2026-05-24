@@ -1,15 +1,14 @@
 Rails.application.routes.draw do
-  resources :permissions_groups
-  # TODO: change routes to kebab-case
-  get "device_shares/me", to: "device_shares#me"
-  resources :device_shares
+  resources :permissions_groups, path: "permissions-groups"
+  get "device-shares/me", to: "device_shares#me", as: :device_shares_me
+  resources :device_shares, path: "device-shares"
   mount ActionCable.server => "/cable"
   get "devices/me", to: "devices#me"
   resources :devices
   resources :users
   resources :scenarios do
     member do
-      get  :policy_preview
+      get  :policy_preview, path: "policy-preview"
       post :duplicate
     end
   end
@@ -22,15 +21,15 @@ Rails.application.routes.draw do
     post :drafts, to: "drafts#create"
   end
 
-  resources :scenario_runs, only: %i[index show destroy] do
+  resources :scenario_runs, only: %i[index show destroy], path: "scenario-runs" do
     collection do
-      delete :destroy_all, action: :destroy_all
+      delete "destroy-all", action: :destroy_all
     end
   end
 
   namespace :admin do
-    get "ai_usage", to: "ai_usage#index"
-    get "scenario_runs", to: "scenario_runs#index"
+    get "ai-usage", to: "ai_usage#index"
+    get "scenario-runs", to: "scenario_runs#index"
   end
 
   post "auth/login"
@@ -38,7 +37,7 @@ Rails.application.routes.draw do
   post "auth/logout"
   post "auth/refresh"
 
-  get "turn_credentials", to: "turn_credentials#show"
+  get "turn-credentials", to: "turn_credentials#show"
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.

@@ -3,7 +3,7 @@
 require_relative "../support/auth_helpers"
 require "rails_helper"
 
-RSpec.describe "GET /scenarios/:id/policy_preview", type: :request do
+RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
   include AuthHelpers
 
   let!(:owner)   { create(:user) }
@@ -35,7 +35,7 @@ RSpec.describe "GET /scenarios/:id/policy_preview", type: :request do
   }
 
   it "returns per-step verdicts using platform-specific resolution (POLICY-01)" do
-    get "/scenarios/#{scenario.id}/policy_preview", headers: owner_headers, params: { device_id: device.id }
+    get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:ok)
     body = JSON.parse(response.body)
     expect(body["steps"].length).to eq(2)
@@ -46,7 +46,7 @@ RSpec.describe "GET /scenarios/:id/policy_preview", type: :request do
   end
 
   it "returns current_policy_version matching CommandPolicy::VERSION" do
-    get "/scenarios/#{scenario.id}/policy_preview", headers: owner_headers, params: { device_id: device.id }
+    get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
     body = JSON.parse(response.body)
     expect(body["current_policy_version"]).to eq(CommandPolicy::VERSION)
   end
@@ -65,13 +65,13 @@ RSpec.describe "GET /scenarios/:id/policy_preview", type: :request do
     end
     scenario.update_column(:command_steps, drifted_steps)
 
-    get "/scenarios/#{scenario.id}/policy_preview", headers: owner_headers, params: { device_id: device.id }
+    get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
     body = JSON.parse(response.body)
     expect(body["policy_drift"]).to be(true)
   end
 
   it "returns 404 when stranger (not in visible_to scope) tries to preview (SHARE-05)" do
-    get "/scenarios/#{scenario.id}/policy_preview", headers: stranger_headers, params: { device_id: device.id }
+    get "/scenarios/#{scenario.id}/policy-preview", headers: stranger_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:not_found)
   end
 end

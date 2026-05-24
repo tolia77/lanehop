@@ -3,7 +3,7 @@
 require_relative "../../support/auth_helpers"
 require "rails_helper"
 
-RSpec.describe "GET /admin/ai_usage", type: :request do
+RSpec.describe "GET /admin/ai-usage", type: :request do
   include AuthHelpers
 
   let(:admin) { create(:user, :admin) }
@@ -11,14 +11,14 @@ RSpec.describe "GET /admin/ai_usage", type: :request do
 
   describe "authorization" do
     it "returns 401 without JWT headers" do
-      get "/admin/ai_usage"
+      get "/admin/ai-usage"
       expect(response).to have_http_status(:unauthorized)
       expect(JSON.parse(response.body)).to eq("error" => "Unauthorized")
     end
 
     it "returns 403 for non-admin users" do
       signed = sign_in_user(client_user, client_type: "web")
-      get "/admin/ai_usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
+      get "/admin/ai-usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
       expect(response).to have_http_status(:forbidden)
       expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
     end
@@ -64,7 +64,7 @@ RSpec.describe "GET /admin/ai_usage", type: :request do
 
     it "returns admin daily usage rows with required fields and deterministic top_model" do
       signed = sign_in_user(admin, client_type: "web")
-      get "/admin/ai_usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
+      get "/admin/ai-usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
 
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)

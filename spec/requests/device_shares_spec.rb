@@ -1,7 +1,7 @@
 require 'rails_helper'
 require_relative '../support/auth_helpers'
 
-RSpec.describe '/device_shares', type: :request do
+RSpec.describe '/device-shares', type: :request do
   include AuthHelpers
 
   let(:password) { 'Password123' }

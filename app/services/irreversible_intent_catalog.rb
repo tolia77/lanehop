@@ -4,7 +4,7 @@
 # -------------------------
 # Single source-of-truth set of patterns that flag a command step as
 # "irreversible" for the pre-approve modal (POLICY-03). Backend uses these to
-# annotate verdicts in `/policy_preview`; the frontend mirror at
+# annotate verdicts in `/policy-preview`; the frontend mirror at
 # `recontrol_frontend/src/services/scenarios/irreversibleIntentCatalog.ts`
 # (shipped in Plan 22.02) must remain in sync, asserted by a CI parity test
 # mirroring the SAFETY-04 `command_policy_version_spec.rb` hash-snapshot pattern.
