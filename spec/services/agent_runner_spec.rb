@@ -200,23 +200,23 @@ RSpec.describe AgentRunner do
   # Test 8-9: AGENT-07 user_stopped (two scenarios)
   # ──────────────────────────────────────────────────────────────────────────
   describe "user_stopped (AGENT-07)" do
-    it "halts at the next turn boundary after request_stop" do
+    it "emits user_stopped when stop is requested during a single-turn stream (no tool calls)" do
+      # Reproduces the operator-visible bug: pressing stop during a plain text
+      # answer (the common case) must end the run as user_stopped, not completed.
+      # Previously the loop only re-checked @stop_flag at the *next* turn boundary,
+      # which never arrives for a single-turn response, so stop was silently dropped.
       runner = make_runner
-      allow(client).to receive(:stream_chat_completion) do |&block|
-        runner.request_stop  # set the flag DURING the call, before next iteration
-        block&.call(:token, "...")
-        ["stop", { "role" => "assistant", "content" => "..." }]
+      allow(client).to receive(:stream_chat_completion) do |**_kw, &block|
+        block&.call(:token, "partial answer")
+        runner.request_stop  # operator presses stop mid-stream
+        ["stop", { "role" => "assistant", "content" => "partial answer" }]
       end
 
       runner.run
 
-      # In this stub the flag is set during the first call which returns "stop"
-      # (completed), so the implementation may emit "completed" because the
-      # finish_reason check sits inside the same iteration. Per AGENT-07 contract:
-      # "halt after the in-flight tool call returns, never mid-command". Spec
-      # asserts that exactly one done envelope appears.
       dones = captured.select { |_, p| p[:type] == "done" }
       expect(dones.length).to eq(1)
+      expect(dones.first[1][:stop_reason]).to eq("user_stopped")
     end
 
     it "emits user_stopped when stop_flag is set BEFORE first call" do
@@ -349,7 +349,7 @@ RSpec.describe AgentRunner do
         ["stop", { "role" => "assistant", "content" => "x" }]
       end
       # RSpec passes kwargs-only methods through; capture via the receive block.
-      allow(client).to receive(:stream_chat_completion) do |messages:, tools:, model:, &_block|
+      allow(client).to receive(:stream_chat_completion) do |messages:, tools:, model:, abort_check: nil, &_block|
         captured_messages = messages
         ["stop", { "role" => "assistant", "content" => "x" }]
       end

@@ -164,10 +164,13 @@ class AgentRunner
       AiUsage.refuse_if_exceeded!(@user)
 
       # AGENT-02 / AGENT-09: call OpenRouter with the running message history.
+      # abort_check lets a stop requested mid-stream interrupt the in-flight SSE
+      # read instead of streaming the whole response (AGENT-07).
       finish_reason, assistant_msg, usage = @client.stream_chat_completion(
-        messages: @messages,
-        tools:    AiTools.all_definitions,
-        model:    @model
+        messages:    @messages,
+        tools:       AiTools.all_definitions,
+        model:       @model,
+        abort_check: -> { @stop_flag.true? }
       ) do |type, payload|
         push_token_to_buffer(payload) if type == :token
       end
@@ -182,6 +185,12 @@ class AgentRunner
         @session_output_tokens += output_tokens
         maybe_emit_quota_warning(new_total)
       end
+
+      # AGENT-07: honor a stop requested DURING the stream. The top-of-loop check
+      # only fires at the next turn boundary, which never arrives for a single-turn
+      # response -- so without this, pressing stop on a plain answer did nothing and
+      # the run mislabeled itself :completed.
+      return broadcast_done(:user_stopped) if @stop_flag.true?
 
       if finish_reason == "tool_calls"
         handled = handle_tool_calls(assistant_msg["tool_calls"])

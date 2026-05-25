@@ -162,6 +162,25 @@ RSpec.describe OpenRouterClient do
         client.stream_chat_completion(messages: messages, tools: tools, model: "evil/llm")
       }.to raise_error(ArgumentError, /ALLOWED_MODELS/)
     end
+
+    it "stops yielding further tokens once abort_check is satisfied (cooperative mid-stream stop)" do
+      # AGENT-07: an operator stop must interrupt the in-flight SSE read, not run
+      # the whole response to completion. abort_check is polled per network chunk.
+      drive_stream(OpenRouterStub.token_stream(fragments: %w[alpha beta gamma delta]), chunk_size: 16)
+      yielded = []
+      stop_requested = false
+      finish_reason, msg = client.stream_chat_completion(
+        messages: messages, tools: tools, abort_check: -> { stop_requested }
+      ) do |type, payload|
+        yielded << payload if type == :token
+        stop_requested = true # request stop right after the first token batch
+      end
+
+      expect(yielded).not_to be_empty
+      expect(yielded.length).to be < 4          # did NOT stream all four fragments
+      expect(finish_reason).to be_nil           # aborted before the finish_reason line
+      expect(msg["content"]).not_to include("delta")
+    end
   end
 
   describe "Phase 19: SYSTEM_PROMPT_TEMPLATE interpolation (D-05)" do

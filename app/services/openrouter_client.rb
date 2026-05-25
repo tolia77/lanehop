@@ -112,7 +112,7 @@ class OpenRouterClient
   #         NetworkError   on Faraday connection / read failures
   #         RateLimitError on HTTP 429
   #         ArgumentError  on disallowed model
-  def stream_chat_completion(messages:, tools:, model: @model)
+  def stream_chat_completion(messages:, tools:, model: @model, abort_check: nil)
     unless ALLOWED_MODELS.include?(model)
       raise ArgumentError, "model not in ALLOWED_MODELS: #{model}"
     end
@@ -124,6 +124,7 @@ class OpenRouterClient
                             #                            "arguments" => +"" } }
     finish_reason     = nil
     captured_usage    = nil
+    response          = nil
 
     body = {
       model:    model,
@@ -133,56 +134,71 @@ class OpenRouterClient
     }
 
     raw_capture = +""  # diagnostic buffer for empty-stream forensics
-    # Path is relative (NO leading slash) so it joins onto BASE_URL's path.
-    response = @conn.post("chat/completions") do |req|
-      req.headers["Authorization"] = "Bearer #{@api_key}"
-      req.headers["Content-Type"]  = "application/json"
-      req.headers["Accept"]        = "text/event-stream"
-      req.body                     = body.to_json
-      req.options.on_data          = proc do |chunk, _bytes, _env|
-        raw_capture << chunk if raw_capture.bytesize < 2_000
-        parser.feed(chunk) do |_type, data, _id, _retry|
-          next if data.nil? || data.empty?
-          next if data == "[DONE]"
+    # AGENT-07 cooperative stop: when abort_check fires (operator pressed stop),
+    # unwind the in-flight SSE read via throw -- not an exception -- so Faraday's
+    # error middleware can't intercept it. We return what we accumulated so far;
+    # AgentRunner sees the same stop flag and broadcasts done(:user_stopped).
+    aborted = catch(:openrouter_stream_abort) do
+      # Path is relative (NO leading slash) so it joins onto BASE_URL's path.
+      response = @conn.post("chat/completions") do |req|
+        req.headers["Authorization"] = "Bearer #{@api_key}"
+        req.headers["Content-Type"]  = "application/json"
+        req.headers["Accept"]        = "text/event-stream"
+        req.body                     = body.to_json
+        req.options.on_data          = proc do |chunk, _bytes, _env|
+          throw :openrouter_stream_abort, true if abort_check&.call
+          raw_capture << chunk if raw_capture.bytesize < 2_000
+          parser.feed(chunk) do |_type, data, _id, _retry|
+            next if data.nil? || data.empty?
+            next if data == "[DONE]"
 
-          json   = JSON.parse(data)
-          choice = json.dig("choices", 0)
-          next unless choice
+            json   = JSON.parse(data)
+            choice = json.dig("choices", 0)
+            next unless choice
 
-          delta = choice["delta"] || {}
+            delta = choice["delta"] || {}
 
-          if (txt = delta["content"]) && !txt.empty?
-            accumulated_text << txt
-            yield(:token, txt) if block_given?
-          end
-
-          (delta["tool_calls"] || []).each do |tc|
-            idx = tc["index"]
-            next if idx.nil?
-
-            tool_calls_buffer[idx] ||= {
-              "id"       => nil,
-              "type"     => "function",
-              "function" => { "name" => nil, "arguments" => +"" }
-            }
-            tool_calls_buffer[idx]["id"]   ||= tc["id"]
-            tool_calls_buffer[idx]["function"]["name"] ||= tc.dig("function", "name")
-            if (args_frag = tc.dig("function", "arguments"))
-              tool_calls_buffer[idx]["function"]["arguments"] << args_frag
+            if (txt = delta["content"]) && !txt.empty?
+              accumulated_text << txt
+              yield(:token, txt) if block_given?
             end
-          end
 
-          if (fr = choice["finish_reason"])
-            finish_reason = fr
-            if fr == "error"
-              msg = json.dig("error", "message") || "openrouter mid-stream error"
-              raise MidStreamError, msg
+            (delta["tool_calls"] || []).each do |tc|
+              idx = tc["index"]
+              next if idx.nil?
+
+              tool_calls_buffer[idx] ||= {
+                "id"       => nil,
+                "type"     => "function",
+                "function" => { "name" => nil, "arguments" => +"" }
+              }
+              tool_calls_buffer[idx]["id"]   ||= tc["id"]
+              tool_calls_buffer[idx]["function"]["name"] ||= tc.dig("function", "name")
+              if (args_frag = tc.dig("function", "arguments"))
+                tool_calls_buffer[idx]["function"]["arguments"] << args_frag
+              end
             end
-          end
 
-          captured_usage = json["usage"] if json["usage"].is_a?(Hash)
+            if (fr = choice["finish_reason"])
+              finish_reason = fr
+              if fr == "error"
+                msg = json.dig("error", "message") || "openrouter mid-stream error"
+                raise MidStreamError, msg
+              end
+            end
+
+            captured_usage = json["usage"] if json["usage"].is_a?(Hash)
+          end
         end
       end
+      false
+    end
+
+    # AGENT-07: an operator stop unwound the read mid-stream. Return the partial
+    # transcript with a nil finish_reason; the empty-stream guard below is skipped
+    # because an abort is not an upstream failure.
+    if aborted
+      return [finish_reason, build_assistant_message(accumulated_text, tool_calls_buffer), captured_usage]
     end
 
     # Defensive: a successful HTTP response that yielded zero SSE events is
