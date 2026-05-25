@@ -93,9 +93,14 @@ RSpec.describe AgentRunner do
       @turn = 0
       allow(client).to receive(:stream_chat_completion) do
         @turn += 1
+        # `ls` is on CommandPolicy::ALLOW_LIST so the verdict is :allow and the
+        # turn runs without an operator confirmation. A non-allow-listed binary
+        # (e.g. echo) would return :needs_confirm and block await_confirmation for
+        # the full wall-clock budget, so the loop would hit :wall_clock long before
+        # MAX_TURNS. Varying args per turn keeps the loop-detector from tripping.
         tc = { "id" => "tc-#{@turn}", "type" => "function",
                "function" => { "name" => "run_command",
-                               "arguments" => { binary: "echo", args: [@turn.to_s], cwd: "/tmp" }.to_json } }
+                               "arguments" => { binary: "ls", args: [@turn.to_s], cwd: "/tmp" }.to_json } }
         ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }]
       end
 
