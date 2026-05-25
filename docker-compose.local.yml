@@ -17,10 +17,13 @@ services:
     # Override/set specific variables for the container environment
     environment:
       RAILS_ENV: development
-      # Override the host to use the Docker service name 'db'
+      # Point the DB hosts at the Docker service name 'db'.
+      # No DATABASE_URL here: it overrides database.yml for ALL environments
+      # (including test), which would force specs onto the development DB. Dev
+      # connects via the development: section (DB_DEV_* + this host); tests use
+      # the test: section (DB_TEST_* + this host).
       DB_DEV_HOST: db
-      # Set DATABASE_URL (if your app uses it)
-      DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
+      DB_TEST_HOST: db
       # Undo the production bundler config baked into the image so dev can
       # install/update gems freely against the mounted bundle volume.
       BUNDLE_DEPLOYMENT: "0"
@@ -45,7 +48,7 @@ services:
     environment:
       RAILS_ENV: development
       DB_DEV_HOST: db
-      DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
+      DB_TEST_HOST: db
       BUNDLE_DEPLOYMENT: "0"
       BUNDLE_FROZEN: "0"
       BUNDLE_WITHOUT: ""
@@ -66,7 +69,7 @@ services:
     environment:
       RAILS_ENV: development
       DB_DEV_HOST: db
-      DATABASE_URL: "postgres://${DB_DEV_USER}:${DB_DEV_PASSWORD}@db:5432/${DB_DEV_NAME}"
+      DB_TEST_HOST: db
       BUNDLE_DEPLOYMENT: "0"
       BUNDLE_FROZEN: "0"
       BUNDLE_WITHOUT: ""
