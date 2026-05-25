@@ -49,6 +49,9 @@ group :development, :test do
   gem "rspec-rails", "~> 8.0"
   gem "factory_bot_rails"
   gem "faker"
+  # Block real HTTP in the test suite so an unstubbed external call fails fast
+  # and loud instead of silently hitting the network (see rails_helper).
+  gem "webmock", require: false
   # Static analysis for security vulnerabilities [https://brakemanscanner.org/]
   gem "brakeman", require: false
 

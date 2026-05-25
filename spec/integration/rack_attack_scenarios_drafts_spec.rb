@@ -27,6 +27,24 @@ RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request
     Rack::Attack.enabled     = prev_enabled
   end
 
+  # This spec only exercises the throttle middleware, but the requests that fall
+  # through (1..10) reach the real DraftsController, which calls OpenRouter. Stub
+  # it so no spec hits the network: real calls made each request ~5s, which both
+  # slowed the suite and pushed the 11-request burst past the 60s throttle window,
+  # intermittently resetting the counter so the 429 never fired.
+  before do
+    allow_any_instance_of(OpenRouterClient).to receive(:complete_json).and_return(
+      content: {
+        "name"          => "Throttle probe",
+        "description"   => "noop",
+        "command_steps" => [
+          { "binary" => "ls", "args" => ["-la"], "cwd" => "/tmp", "description" => "list" }
+        ]
+      },
+      usage: { "prompt_tokens" => 1, "completion_tokens" => 1, "total_tokens" => 2 }
+    )
+  end
+
   let(:user_a) { create(:user) }
   let(:user_b) { create(:user) }
 
