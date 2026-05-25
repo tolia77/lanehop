@@ -261,7 +261,7 @@ class OpenRouterClient
     rescue JSON::ParserError => e
       Rails.logger.warn "[OpenRouter] complete_json outer non-json " \
                         "status=#{response.status} " \
-                        "ct=#{response.headers['content-type'].inspect} " \
+                        "ct=#{response.headers&.[]('content-type').inspect} " \
                         "body=#{response.body.to_s.byteslice(0, 500).inspect}"
       raise NetworkError, "openrouter non-json content: #{e.message}"
     end
