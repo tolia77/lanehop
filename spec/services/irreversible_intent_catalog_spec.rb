@@ -3,7 +3,7 @@
 require "rails_helper"
 
 RSpec.describe IrreversibleIntentCatalog do
-  EXPECTED_IDS = %w[
+  IRREVERSIBLE_EXPECTED_IDS = %w[
     rm
     truncate
     dd_of_dev
@@ -36,7 +36,7 @@ RSpec.describe IrreversibleIntentCatalog do
 
   describe ".ids" do
     it "returns the nine canonical ids in the documented order" do
-      expect(described_class.ids).to eq(EXPECTED_IDS)
+      expect(described_class.ids).to eq(IRREVERSIBLE_EXPECTED_IDS)
     end
 
     it "returns a frozen array (single source-of-truth for Plan 22.02 parity test)" do

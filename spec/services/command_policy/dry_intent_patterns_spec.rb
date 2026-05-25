@@ -11,7 +11,7 @@ require "rails_helper"
 #   - Plan must_haves enumerate the specific positive + negative cases each
 #     pattern must honor; this spec encodes them executably.
 RSpec.describe CommandPolicy::DryIntentPatterns do
-  EXPECTED_IDS = %w[
+  DRY_INTENT_EXPECTED_IDS = %w[
     find_delete
     dd_of_dev
     chmod_777_recursive
@@ -42,7 +42,7 @@ RSpec.describe CommandPolicy::DryIntentPatterns do
 
   describe "IDS" do
     it "returns the seven canonical ids in the documented order" do
-      expect(described_class::IDS).to eq(EXPECTED_IDS)
+      expect(described_class::IDS).to eq(DRY_INTENT_EXPECTED_IDS)
     end
 
     it "is frozen (single source-of-truth for Plan 23-07 frontend locale parity)" do
