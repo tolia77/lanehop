@@ -5,30 +5,32 @@ require "rails_helper"
 RSpec.describe AiUsage, type: :model do
   let(:user) { create(:user, role: :client) }
 
-  describe "ROLE_LIMITS" do
-    it "matches locked role quotas" do
-      expect(described_class::ROLE_LIMITS).to eq(
-        "client" => 100_000,
-        "admin" => 100_000
-      )
-      expect(described_class::ROLE_LIMITS).to be_frozen
-    end
-  end
-
   describe ".charge!" do
     it "returns cumulative token usage across calls" do
       expect(described_class.charge!(user, input_tokens: 50, output_tokens: 50)).to eq(100)
       expect(described_class.charge!(user, input_tokens: 25, output_tokens: 25)).to eq(150)
     end
 
-    it "raises QuotaExceededError with post-update totals" do
-      described_class.create!(user: user, usage_date: Date.current, tokens_used: 99_900)
+    it "raises QuotaExceededError when a single delta exceeds the Free 2000-token cap" do
+      expect do
+        described_class.charge!(user, input_tokens: 2001, output_tokens: 0)
+      end.to raise_error(AiUsage::QuotaExceededError) { |err|
+        expect(err.limit).to eq(2000)
+      }
+    end
+
+    it "succeeds for Free user with exactly 1000 tokens and returns 1000" do
+      expect(described_class.charge!(user, input_tokens: 1000, output_tokens: 0)).to eq(1000)
+    end
+
+    it "raises QuotaExceededError when cumulative usage crosses the Free 2000-token cap" do
+      described_class.create!(user: user, usage_date: Date.current, tokens_used: 1_900)
 
       expect do
         described_class.charge!(user, input_tokens: 200, output_tokens: 0)
       end.to raise_error(AiUsage::QuotaExceededError) { |err|
-        expect(err.tokens_used).to eq(100_100)
-        expect(err.limit).to eq(100_000)
+        expect(err.tokens_used).to eq(2_100)
+        expect(err.limit).to eq(2000)
       }
     end
 
@@ -51,6 +53,17 @@ RSpec.describe AiUsage, type: :model do
       expect(merged).to include("RETURNING")
       expect(merged).to include("tokens_used")
     end
+
+    context "with an admin user" do
+      let(:admin_user) { create(:user, :admin) }
+
+      it "succeeds for a large token count and is never quota-blocked" do
+        # Admin limit is Float::INFINITY via PlanEntitlements; charging well over
+        # any paid-tier cap must succeed and return the correct cumulative total.
+        result = described_class.charge!(admin_user, input_tokens: 300_000, output_tokens: 0)
+        expect(result).to eq(300_000)
+      end
+    end
   end
 
   describe ".current_total" do
@@ -62,10 +75,10 @@ RSpec.describe AiUsage, type: :model do
   end
 
   describe ".refuse_if_exceeded!" do
-    it "raises only when usage is at or over limit" do
+    it "raises only when usage is at or over the Free 2000-token limit" do
       expect(described_class.refuse_if_exceeded!(user)).to eq(0)
 
-      described_class.where(user: user, usage_date: Date.current).update_all(tokens_used: 100_000)
+      described_class.where(user: user, usage_date: Date.current).update_all(tokens_used: 2_000)
 
       expect do
         described_class.refuse_if_exceeded!(user)
@@ -108,13 +121,13 @@ RSpec.describe AiUsage, type: :model do
     end
 
     it "VERIFY-07: caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
-      # Exhaust tokens cap fully.
-      described_class.create!(user: user, usage_date: Date.current, tokens_used: 100_000)
+      # Exhaust tokens cap fully (Free = 2000).
+      described_class.create!(user: user, usage_date: Date.current, tokens_used: 2_000)
 
       # Tokens are at cap, but drafts are still 0 → charge_draft! succeeds.
       expect(described_class.current_drafts_count(user)).to eq(0)
       expect(described_class.charge_draft!(user)).to eq(1)
-      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).tokens_used).to eq(100_000)
+      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).tokens_used).to eq(2_000)
 
       # Now exhaust drafts cap on a fresh user; tokens stay at 0 and charge! still works.
       other = create(:user, role: :client)
@@ -197,7 +210,7 @@ RSpec.describe AiUsage, type: :model do
   end
 
   describe "concurrent load", :concurrent do
-    it "never overshoots the client limit under four racing writers" do
+    it "never overshoots the Free 2000-token limit under four racing writers" do
       expect(ActiveRecord::Base.connection_pool.size).to be >= 5
 
       concurrency_level = 4
@@ -225,16 +238,16 @@ RSpec.describe AiUsage, type: :model do
       threads.each(&:join)
 
       final_total = described_class.current_total(user)
-      expect(final_total).to be <= AiUsage::ROLE_LIMITS["client"]
+      expect(final_total).to be <= PlanEntitlements.for(user).ai_daily_token_limit
     ensure
       ActiveRecord::Base.connection_pool.disconnect!
     end
 
     it "VERIFY-03: 4 concurrent sessions near 80% threshold never observe over-limit usage" do
       # Per CONTEXT D-09 / D-10: VERIFY-03 extends this existing describe in place.
-      # Seed the user near 80% of the client role limit so the race window is at
-      # the precise quota boundary the operator would hit in production.
-      described_class.create!(user: user, usage_date: Date.current, tokens_used: 79_500)
+      # Seed the user near 80% of the Free plan limit (2000 tokens) so the race window
+      # is at the precise quota boundary.
+      described_class.create!(user: user, usage_date: Date.current, tokens_used: 1_600)
 
       concurrency_level = 4
       delta_per_call    = 100
@@ -249,7 +262,7 @@ RSpec.describe AiUsage, type: :model do
               begin
                 described_class.charge!(user, input_tokens: delta_per_call, output_tokens: 0)
               rescue AiUsage::QuotaExceededError
-                # Expected once total crosses the role limit; loop continues so we
+                # Expected once total crosses the plan limit; loop continues so we
                 # confirm the post-overflow total still does not exceed the cap.
                 nil
               end
@@ -262,7 +275,7 @@ RSpec.describe AiUsage, type: :model do
       threads.each(&:join)
 
       final_total = described_class.current_total(user)
-      expect(final_total).to be <= AiUsage::ROLE_LIMITS["client"]
+      expect(final_total).to be <= PlanEntitlements.for(user).ai_daily_token_limit
     ensure
       ActiveRecord::Base.connection_pool.disconnect!
     end
