@@ -29,3 +29,16 @@
 
 en:
   hello: "Hello world"
+  subscription_mailer:
+    payment_failure:
+      subject: "Payment failed — action required"
+      greeting: "Hello, %{name}!"
+      body: "Your payment for ReControl failed. Your subscription is now past due."
+      cta: "Re-subscribe now"
+      footer: "If you have questions, contact support."
+    payment_reminder:
+      subject: "Reminder: subscription past due"
+      greeting: "Hello, %{name}!"
+      body: "This is a reminder that your ReControl subscription is still past due."
+      cta: "Re-subscribe now"
+      footer: "If you have questions, contact support."

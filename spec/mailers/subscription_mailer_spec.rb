@@ -54,14 +54,13 @@ RSpec.describe SubscriptionMailer, type: :mailer do
     end
 
     context "when user locale is nil (fallback to :en)" do
-      let(:nil_locale_user) { build(:user, locale: "en") }
-
       it "does not raise and renders an en subject" do
-        # locale default is 'en' at DB level; force nil in-memory to test fallback
-        nil_locale_user.locale = nil
-        nil_locale_user.save!(validate: false)
-        subscription = create(:subscription, :past_due, user: nil_locale_user)
-        mail = described_class.payment_failure(subscription)
+        # The DB enforces not-null on locale, but the || :en guard in the mailer
+        # protects against in-memory nil (e.g., object built without locale).
+        # Simulate by building a subscription with a regular user then stub locale.
+        sub   = create(:subscription, :past_due, user: user)
+        allow(user).to receive(:locale).and_return(nil)
+        mail  = described_class.payment_failure(sub)
         expect(mail.subject).to eq(I18n.t("subscription_mailer.payment_failure.subject", locale: :en))
       end
     end
