@@ -43,6 +43,10 @@ gem "faraday", "~> 2.14"
 gem "event_stream_parser", "~> 1.0" # spec-compliant SSE parser (Shopify); use with Faraday's req.options.on_data hook
 gem "rack-attack", "~> 6.7"
 
+group :development do
+  gem "letter_opener", "~> 1.10"
+end
+
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"
