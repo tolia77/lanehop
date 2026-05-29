@@ -4,6 +4,7 @@ class User < ApplicationRecord
   has_many :device_shares, dependent: :destroy
   has_many :shared_devices, through: :device_shares, source: :device
   has_many :subscriptions, dependent: :destroy
+  belongs_to :plan
   has_secure_password validations: false
   validates :username, uniqueness: true, presence: true, length: { minimum: 3, maximum: 20 }
   validates :email, uniqueness: true, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP, message: "Invalid email format" }

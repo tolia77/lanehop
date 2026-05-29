@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_30_000001) do
+ActiveRecord::Schema[8.0].define(version: 2026_05_30_000004) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -173,14 +173,17 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_000001) do
   create_table "subscriptions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "user_id", null: false
     t.integer "state", null: false
-    t.string "plan", null: false
     t.datetime "period_start"
     t.datetime "period_end"
     t.string "liqpay_order_id"
     t.string "liqpay_token"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "plan_id", null: false
+    t.uuid "scheduled_plan_id"
     t.index ["liqpay_order_id"], name: "index_subscriptions_on_liqpay_order_id", unique: true, where: "(liqpay_order_id IS NOT NULL)"
+    t.index ["plan_id"], name: "index_subscriptions_on_plan_id"
+    t.index ["scheduled_plan_id"], name: "index_subscriptions_on_scheduled_plan_id"
     t.index ["user_id"], name: "index_subscriptions_on_user_id"
   end
 
@@ -191,7 +194,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_000001) do
     t.integer "role"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.string "plan_name", default: "free", null: false
+    t.uuid "plan_id", default: "8749705f-417b-4c58-b3e4-5e4caac9fc7a", null: false
+    t.index ["plan_id"], name: "index_users_on_plan_id"
   end
 
   add_foreign_key "ai_sessions", "devices", on_delete: :nullify
@@ -212,5 +216,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_000001) do
   add_foreign_key "sessions", "users"
   add_foreign_key "subscription_events", "subscriptions"
   add_foreign_key "subscription_events", "users"
+  add_foreign_key "subscriptions", "plans"
+  add_foreign_key "subscriptions", "plans", column: "scheduled_plan_id"
   add_foreign_key "subscriptions", "users"
+  add_foreign_key "users", "plans"
 end

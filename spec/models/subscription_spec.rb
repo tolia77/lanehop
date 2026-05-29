@@ -4,6 +4,7 @@ require "rails_helper"
 
 RSpec.describe Subscription, type: :model do
   let(:user) { create(:user) }
+  let(:plan) { create(:plan) }
 
   describe "enum states" do
     it "maps the six states to integers 0..5" do
@@ -18,7 +19,7 @@ RSpec.describe Subscription, type: :model do
     end
 
     it "defaults state to pending" do
-      sub = described_class.new(user: user, plan: "pro")
+      sub = described_class.new(user: user, plan: plan)
       expect(sub.state).to eq("pending")
     end
   end
@@ -29,7 +30,7 @@ RSpec.describe Subscription, type: :model do
       expect(sub).to be_valid
     end
 
-    it "requires plan to be present" do
+    it "requires plan association to be present" do
       sub = build(:subscription, user: user, plan: nil)
       expect(sub).not_to be_valid
       expect(sub.errors[:plan]).to be_present
@@ -38,7 +39,7 @@ RSpec.describe Subscription, type: :model do
 
   describe "partial unique index on liqpay_order_id" do
     it "allows two subscriptions with liqpay_order_id: nil" do
-      sub1 = create(:subscription, user: user, liqpay_order_id: nil)
+      create(:subscription, user: user, liqpay_order_id: nil)
       sub2 = build(:subscription, user: user, liqpay_order_id: nil)
       expect { sub2.save! }.not_to raise_error
     end
