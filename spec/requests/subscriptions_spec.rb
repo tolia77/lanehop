@@ -237,4 +237,320 @@ RSpec.describe "/subscriptions", type: :request do
       end
     end
   end
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # DELETE /subscriptions/cancel
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  describe "DELETE /subscriptions/cancel" do
+    let!(:active_sub) do
+      sub = create(:subscription, user: user, plan: pro_plan, state: :active,
+                   period_end: 1.month.from_now)
+      sub.update!(liqpay_order_id: sub.id)
+      sub
+    end
+
+    context "when authenticated with an active subscription" do
+      before { with_liqpay_keys }
+
+      it "returns 200 with cancellation_requested status" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(response).to have_http_status(:ok)
+        body = JSON.parse(response.body)
+        expect(body["status"]).to eq("cancellation_requested")
+      end
+
+      it "transitions the subscription to cancelled" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(active_sub.reload.state).to eq("cancelled")
+      end
+
+      it "does not revert current_user.plan to free (period-end job handles that)" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        original_plan_id = user.plan_id
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(user.reload.plan_id).to eq(original_plan_id)
+      end
+
+      it "calls LiqPay api_call with unsubscribe and the subscription order_id" do
+        expect_any_instance_of(LiqPayClient).to receive(:api_call)
+          .with("unsubscribe", "order_id" => active_sub.liqpay_order_id)
+          .and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+      end
+
+      context "when LiqPay API call fails" do
+        it "returns 502 bad_gateway" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          delete cancel_subscriptions_path, headers: headers, as: :json
+          expect(response).to have_http_status(:bad_gateway)
+        end
+
+        it "does not transition subscription state (row left untouched)" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          delete cancel_subscriptions_path, headers: headers, as: :json
+          expect(active_sub.reload.state).to eq("active")
+        end
+      end
+    end
+
+    context "when the subscription belongs to another user" do
+      before { with_liqpay_keys }
+
+      let!(:other_user) { create(:user, plan: free_plan, password: password) }
+      let!(:other_sub) do
+        sub = create(:subscription, user: other_user, plan: pro_plan, state: :active,
+                     period_end: 1.month.from_now)
+        sub.update!(liqpay_order_id: sub.id)
+        sub
+      end
+
+      it "returns 404 for the requesting user (who has no active sub)" do
+        # user has an active sub themselves; delete active_sub to simulate no active sub
+        active_sub.update!(state: :cancelled)
+        expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it "does not cancel the other user's subscription" do
+        # user has no active sub; other_user has one — other_user's sub must be untouched
+        active_sub.update!(state: :cancelled)
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(other_sub.reload.state).to eq("active")
+      end
+    end
+
+    context "when user has no active subscription" do
+      it "returns 404 with an error body" do
+        # active_sub is active by default; put it in cancelled
+        active_sub.update!(state: :cancelled)
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+        expect(response).to have_http_status(:not_found)
+        body = JSON.parse(response.body)
+        expect(body).to have_key("error")
+      end
+
+      it "makes no LiqPay API call" do
+        active_sub.update!(state: :cancelled)
+        expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+        headers = auth_for(user)
+        delete cancel_subscriptions_path, headers: headers, as: :json
+      end
+    end
+
+    context "when not authenticated" do
+      it "returns 401" do
+        delete cancel_subscriptions_path, as: :json
+        expect(response).to have_http_status(:unauthorized)
+      end
+    end
+  end
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # POST /subscriptions/upgrade-downgrade
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  describe "POST /subscriptions/upgrade-downgrade" do
+    let!(:business_plan) { Plan.find_by(name: "business") || create(:plan, :business) }
+
+    let!(:active_sub) do
+      sub = create(:subscription, user: user, plan: pro_plan, state: :active,
+                   period_end: 1.month.from_now)
+      sub.update!(liqpay_order_id: sub.id)
+      sub
+    end
+
+    before { with_liqpay_keys }
+
+    # ── UPGRADE branch (target price > current price) ──
+
+    context "when upgrading (advanced > pro)" do
+      let(:target_plan) { advanced_plan }
+
+      it "returns 200 with a checkout blob" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        allow_any_instance_of(LiqPayClient).to receive(:checkout_params).and_return({
+          "data" => "encoded", "signature" => "sig", "action_url" => "https://www.liqpay.ua/api/3/checkout"
+        })
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(response).to have_http_status(:ok)
+        body = JSON.parse(response.body)
+        expect(body).to have_key("data")
+        expect(body).to have_key("signature")
+      end
+
+      it "sets the active subscription to upgrading BEFORE calling unsubscribe" do
+        call_order = []
+        allow_any_instance_of(Subscription).to receive(:mark_upgrading!).and_wrap_original do |method, *args|
+          call_order << :mark_upgrading
+          method.call(*args)
+        end
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_wrap_original do |method, *args|
+          call_order << :api_call
+          { "status" => "ok" }
+        end
+        allow_any_instance_of(LiqPayClient).to receive(:checkout_params).and_return({
+          "data" => "encoded", "signature" => "sig", "action_url" => "https://www.liqpay.ua/api/3/checkout"
+        })
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(call_order).to eq([ :mark_upgrading, :api_call ])
+      end
+
+      it "creates a new pending subscription for the target plan" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        allow_any_instance_of(LiqPayClient).to receive(:checkout_params).and_return({
+          "data" => "encoded", "signature" => "sig", "action_url" => "https://www.liqpay.ua/api/3/checkout"
+        })
+        headers = auth_for(user)
+        expect {
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+        }.to change(Subscription, :count).by(1)
+        new_sub = user.subscriptions.where(plan: target_plan, state: "pending").last
+        expect(new_sub).to be_present
+      end
+
+      context "when LiqPay unsubscribe fails during upgrade" do
+        it "returns 502 bad_gateway" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(response).to have_http_status(:bad_gateway)
+        end
+
+        it "restores the subscription to active (not left as upgrading)" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(active_sub.reload.state).to eq("active")
+        end
+
+        it "does not create a new pending subscription" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          expect {
+            post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+                 headers: headers, as: :json
+          }.not_to change(Subscription, :count)
+        end
+      end
+    end
+
+    # ── DOWNGRADE branch (target price < current price) ──
+
+    context "when downgrading (free < pro)" do
+      let(:target_plan) { free_plan }
+
+      it "returns 200 with downgrade_scheduled status" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(response).to have_http_status(:ok)
+        body = JSON.parse(response.body)
+        expect(body["status"]).to eq("downgrade_scheduled")
+        expect(body["scheduled_plan"]).to eq(target_plan.name)
+      end
+
+      it "sets scheduled_plan_id on the active subscription" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(active_sub.reload.scheduled_plan).to eq(target_plan)
+      end
+
+      it "does not start a new checkout (no new subscription row)" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        expect {
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+        }.not_to change(Subscription, :count)
+      end
+
+      it "does not change user.plan (current tier serves until period end)" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        original_plan_id = user.plan_id
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(user.reload.plan_id).to eq(original_plan_id)
+      end
+
+      it "does not set the subscription to upgrading state" do
+        allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "status" => "ok" })
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+             headers: headers, as: :json
+        expect(active_sub.reload.state).not_to eq("upgrading")
+      end
+
+      context "when LiqPay unsubscribe fails during downgrade" do
+        it "returns 502 bad_gateway" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(response).to have_http_status(:bad_gateway)
+        end
+
+        it "reverts scheduled_plan to nil" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(active_sub.reload.scheduled_plan).to be_nil
+        end
+      end
+    end
+
+    # ── Same-tier rejection ──
+
+    context "when target plan is the same as current plan" do
+      it "returns 422 unprocessable_entity" do
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: pro_plan.id },
+             headers: headers, as: :json
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+    end
+
+    # ── Ownership guard ──
+
+    context "when user has no active subscription" do
+      it "returns 404" do
+        active_sub.update!(state: :cancelled)
+        headers = auth_for(user)
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: advanced_plan.id },
+             headers: headers, as: :json
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    context "when not authenticated" do
+      it "returns 401" do
+        post upgrade_downgrade_subscriptions_path, params: { plan_id: advanced_plan.id }, as: :json
+        expect(response).to have_http_status(:unauthorized)
+      end
+    end
+  end
 end
