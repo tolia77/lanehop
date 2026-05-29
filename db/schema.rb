@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_21_154042) do
+ActiveRecord::Schema[8.0].define(version: 2026_05_29_112032) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -149,6 +149,32 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_21_154042) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "subscription_events", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "subscription_id", null: false
+    t.uuid "user_id", null: false
+    t.string "event_type", null: false
+    t.string "from_state"
+    t.string "to_state"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["subscription_id"], name: "index_subscription_events_on_subscription_id"
+    t.index ["user_id"], name: "index_subscription_events_on_user_id"
+  end
+
+  create_table "subscriptions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.integer "state", null: false
+    t.string "plan", null: false
+    t.datetime "period_start"
+    t.datetime "period_end"
+    t.string "liqpay_order_id"
+    t.string "liqpay_token"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["liqpay_order_id"], name: "index_subscriptions_on_liqpay_order_id", unique: true, where: "(liqpay_order_id IS NOT NULL)"
+    t.index ["user_id"], name: "index_subscriptions_on_user_id"
+  end
+
   create_table "users", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.string "username"
     t.string "email"
@@ -156,6 +182,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_21_154042) do
     t.integer "role"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "plan_name", default: "free", null: false
   end
 
   add_foreign_key "ai_sessions", "devices", on_delete: :nullify
@@ -174,4 +201,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_21_154042) do
   add_foreign_key "scenarios", "users"
   add_foreign_key "sessions", "devices"
   add_foreign_key "sessions", "users"
+  add_foreign_key "subscription_events", "subscriptions"
+  add_foreign_key "subscription_events", "users"
+  add_foreign_key "subscriptions", "users"
 end
