@@ -4,6 +4,8 @@ require_relative "../../support/auth_helpers"
 require "rails_helper"
 
 # Phase 23 / Plan 23-06 — POST /scenarios/drafts request spec.
+# Phase 30 / Plan 30-05 — enforcement wiring: ai_access gate, draft pre-check,
+#   migrated 402 plan_limit_reached envelope (D-01/D-09/D-11/ENF-04/ENF-05).
 #
 # Covers the full controller orchestration locked by AI-SPEC §4 "Core Pattern":
 #   - 401 without JWT
@@ -11,8 +13,9 @@ require "rails_helper"
 #   - 200 happy path including dry_intent_warning annotation + quota envelope
 #   - 422 draft_unparseable (Layer 2 dry-schema re-validation)
 #   - 422 draft_unsafe (per-step CommandPolicy deny)
-#   - 429 tokens_exceeded (refuse_if_exceeded! pre-check)
-#   - 429 draft_attempts_exceeded (proves rescue order — subclass before parent)
+#   - 402 ai_draft_limit (D-09 pre-LLM Free refusal — no OpenRouter call)
+#   - 402 ai_token_limit (migrated from 429 tokens_exceeded, D-01)
+#   - 402 ai_access (D-11 passive gate)
 #   - 429 upstream_rate_limited (OpenRouterClient::RateLimitError)
 #   - 502 ai_service_unreachable (OpenRouterClient::NetworkError)
 #   - Locale threading (Accept-Language → SystemPromptRenderer)
@@ -24,8 +27,19 @@ require "rails_helper"
 RSpec.describe "POST /scenarios/drafts", type: :request do
   include AuthHelpers
 
-  let!(:user)    { create(:user) }
-  let(:headers)  { headers_for(user) }
+  # Free user (plan_name "free", ai_draft_daily_limit 0) — hits the draft gate.
+  let!(:user)      { create(:user) }
+  let(:headers)    { headers_for(user) }
+
+  # Pro user — finite limits (30 drafts/day, 10_000 tokens/day) suitable for
+  # saturation tests. Admin users have Float::INFINITY limits which can't be
+  # inserted into an integer column for setup.
+  let!(:pro_user)    { create(:user, plan_name: "pro") }
+  let(:pro_headers)  { headers_for(pro_user) }
+
+  # Admin user — unlimited; used only where no saturation is needed.
+  let!(:admin_user)    { create(:user, :admin) }
+  let(:admin_headers)  { headers_for(admin_user) }
 
   def headers_for(u, accept_language: nil)
     signed = sign_in_user(u, client_type: "web")
@@ -72,7 +86,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
   # ── 2 ─────────────────────────────────────────────────────────────────────
   it "returns 400 prompt_required on empty prompt" do
-    stub_complete_json
+    # prompt_required guard fires before ai_access / draft pre-check — no plan needed.
     post "/scenarios/drafts", headers: headers, params: { prompt: "" }
     expect(response).to have_http_status(:bad_request)
     expect(JSON.parse(response.body)).to include("error" => "prompt_required")
@@ -80,17 +94,18 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
   # ── 3 ─────────────────────────────────────────────────────────────────────
   it "returns 400 prompt_required on whitespace-only prompt" do
-    stub_complete_json
     post "/scenarios/drafts", headers: headers, params: { prompt: "   \n\t  " }
     expect(response).to have_http_status(:bad_request)
     expect(JSON.parse(response.body)).to include("error" => "prompt_required")
   end
 
   # ── 4 ─────────────────────────────────────────────────────────────────────
+  # Happy path uses a pro user (finite limits) to avoid the Free 0-draft cap
+  # and to allow meaningful quota envelope assertions.
   it "returns 200 with draft + quota envelope + dry_intent_warning on a find -delete step" do
     stub_complete_json
-    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "free disk space" } }
-      .to change { AiUsage.current_drafts_count(user) }.by(1)
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "free disk space" } }
+      .to change { AiUsage.current_drafts_count(pro_user) }.by(1)
 
     expect(response).to have_http_status(:ok)
     body = JSON.parse(response.body)
@@ -107,8 +122,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("find_delete")
 
     # Quota envelope shape.
-    expect(body["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(user).ai_draft_daily_limit)
-    expect(body["quota"]["tokens_limit"]).to eq(PlanEntitlements.for(user).ai_daily_token_limit)
+    expect(body["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(pro_user).ai_draft_daily_limit)
+    expect(body["quota"]["tokens_limit"]).to eq(PlanEntitlements.for(pro_user).ai_daily_token_limit)
     expect(body["quota"]["drafts_used"]).to eq(1)
     expect(body["quota"]["tokens_used"]).to be >= 360
   end
@@ -118,14 +133,14 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     malformed = { "name" => "x", "description" => "", "command_steps" => [] } # minItems: 1 violation
     stub_complete_json(content: malformed)
 
-    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
-      .not_to change { AiUsage.current_drafts_count(user) }
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" } }
+      .not_to change { AiUsage.current_drafts_count(pro_user) }
 
     expect(response).to have_http_status(:unprocessable_entity)
     body = JSON.parse(response.body)
     expect(body["error"]).to eq("draft_unparseable")
     expect(body).to have_key("details")
-    expect(AiUsage.current_total(user)).to eq(0)
+    expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
   # ── 6 ─────────────────────────────────────────────────────────────────────
@@ -142,53 +157,68 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     }
     stub_complete_json(content: unsafe)
 
-    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
-      .not_to change { AiUsage.current_drafts_count(user) }
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" } }
+      .not_to change { AiUsage.current_drafts_count(pro_user) }
 
     expect(response).to have_http_status(:unprocessable_entity)
     body = JSON.parse(response.body)
     expect(body["error"]).to eq("draft_unsafe")
     expect(body["step_index"]).to eq(1)
     expect(body["reason"]).to eq("metacharacter")
-    expect(AiUsage.current_total(user)).to eq(0)
+    expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
   # ── 7 ─────────────────────────────────────────────────────────────────────
-  it "returns 429 tokens_exceeded WITHOUT calling OpenRouter when token cap already hit" do
-    # Pre-populate AiUsage at the cap for `user` so refuse_if_exceeded! fires.
-    AiUsage.charge!(user, input_tokens: PlanEntitlements.for(user).ai_daily_token_limit, output_tokens: 0)
+  # D-01: legacy code "tokens_exceeded" is gone; the migrated branch renders
+  # plan_limit_reached with limit_name "ai_token_limit" (D-03).
+  it "returns 402 ai_token_limit (not 429 tokens_exceeded) WITHOUT calling OpenRouter when token cap already hit" do
+    # Pre-populate AiUsage at the cap for pro_user so refuse_if_exceeded! fires.
+    # Pro token limit is 10_000 — a finite integer, safe to pass to AiUsage.charge!.
+    token_limit = PlanEntitlements.for(pro_user).ai_daily_token_limit
+    AiUsage.charge!(pro_user, input_tokens: token_limit, output_tokens: 0)
 
     expect(OpenRouterClient).not_to receive(:new)
-    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
-      .not_to change { AiUsage.current_drafts_count(user) }
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" } }
+      .not_to change { AiUsage.current_drafts_count(pro_user) }
 
-    expect(response).to have_http_status(:too_many_requests)
+    expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("tokens_exceeded")
+    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["limit_name"]).to eq("ai_token_limit")
     expect(body).to have_key("reset_at")
+    # D-01: legacy code must not appear on the wire.
+    expect(response.body).not_to include("tokens_exceeded")
   end
 
   # ── 8 ─────────────────────────────────────────────────────────────────────
-  it "returns 429 draft_attempts_exceeded — proving DraftAttemptsExceededError rescue ordering" do
-    # Pre-populate scenario_drafts_count at the cap. The token-cap pre-check
-    # passes (token usage is zero) but charge_draft! raises the SUBCLASS
-    # AiUsage::DraftAttemptsExceededError. If the rescue chain checked the
-    # parent QuotaExceededError first this would be reported as
-    # "tokens_exceeded" — proving the lock-in order.
+  # D-01: legacy code "draft_attempts_exceeded" is gone; the migrated branch
+  # renders plan_limit_reached with limit_name "ai_draft_limit" (D-03).
+  # Subclass rescue ordering is preserved (DraftAttemptsExceededError before QuotaExceededError).
+  it "returns 402 ai_draft_limit (not 429 draft_attempts_exceeded) — proving DraftAttemptsExceededError rescue ordering" do
+    # Saturate the pro_user draft cap directly.
+    # Pro draft limit is 30 — a finite integer, safe to insert into the integer column.
+    # Token-cap pre-check passes (token usage is zero). OpenRouter is called (gates pass for
+    # pro_user), then the post-generation charge_draft! raises DraftAttemptsExceededError.
+    # If the rescue chain checked the parent QuotaExceededError first it would be reported
+    # as "ai_token_limit" instead of "ai_draft_limit" — proving the lock-in order.
+    draft_limit = PlanEntitlements.for(pro_user).ai_draft_daily_limit
     AiUsage.connection.exec_query(
       "INSERT INTO ai_usages (user_id, usage_date, scenario_drafts_count, created_at, updated_at) " \
       "VALUES ($1, $2, $3, NOW(), NOW())",
       "Setup",
-      [ user.id, Date.current, AiUsage::DRAFTS_DAILY_LIMIT ]
+      [ pro_user.id, Date.current, draft_limit ]
     )
-    stub_complete_json # OpenRouter still called — controller proceeds past gates.
+    stub_complete_json # OpenRouter still called — draft pre-check sees used==limit, raises
 
-    post "/scenarios/drafts", headers: headers, params: { prompt: "anything" }
+    post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
 
-    expect(response).to have_http_status(:too_many_requests)
+    expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("draft_attempts_exceeded")
+    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["limit_name"]).to eq("ai_draft_limit")
     expect(body).to have_key("reset_at")
+    # D-01: legacy code must not appear on the wire.
+    expect(response.body).not_to include("draft_attempts_exceeded")
   end
 
   # ── 9 ─────────────────────────────────────────────────────────────────────
@@ -196,7 +226,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     allow_any_instance_of(OpenRouterClient)
       .to receive(:complete_json).and_raise(OpenRouterClient::RateLimitError.new("rate_limited"))
 
-    post "/scenarios/drafts", headers: headers, params: { prompt: "anything" }
+    post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
 
     expect(response).to have_http_status(:too_many_requests)
     expect(JSON.parse(response.body)).to include("error" => "upstream_rate_limited")
@@ -207,7 +237,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     allow_any_instance_of(OpenRouterClient)
       .to receive(:complete_json).and_raise(OpenRouterClient::NetworkError.new("openrouter unreachable"))
 
-    post "/scenarios/drafts", headers: headers, params: { prompt: "anything" }
+    post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
 
     expect(response).to have_http_status(:bad_gateway)
     expect(JSON.parse(response.body)).to include("error" => "ai_service_unreachable")
@@ -219,7 +249,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     stub_complete_json(captured: ->(kwargs) { captured_messages = kwargs[:messages] })
 
     post "/scenarios/drafts",
-         headers: headers_for(create(:user), accept_language: "uk-UA,en;q=0.5"),
+         headers: headers_for(create(:user, :admin), accept_language: "uk-UA,en;q=0.5"),
          params: { prompt: "покажи вільне місце" }
 
     expect(response).to have_http_status(:ok)
@@ -235,7 +265,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     stub_complete_json(captured: ->(kwargs) { captured_messages = kwargs[:messages] })
 
     post "/scenarios/drafts",
-         headers: headers_for(create(:user), accept_language: "fr-FR,fr;q=0.9"),
+         headers: headers_for(create(:user, :admin), accept_language: "fr-FR,fr;q=0.9"),
          params: { prompt: "anything" }
 
     expect(response).to have_http_status(:ok)
@@ -245,36 +275,105 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
   end
 
   # ── 13a (VERIFY-07 tokens-cap dependency) ─────────────────────────────────
+  # D-01: response now uses plan_limit_reached envelope (not 429 tokens_exceeded).
   it "VERIFY-07 — exhausted tokens cap blocks drafts AND does NOT increment scenario_drafts_count" do
-    AiUsage.charge!(user, input_tokens: PlanEntitlements.for(user).ai_daily_token_limit, output_tokens: 0)
+    token_limit = PlanEntitlements.for(pro_user).ai_daily_token_limit
+    AiUsage.charge!(pro_user, input_tokens: token_limit, output_tokens: 0)
 
-    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
-      .not_to change { AiUsage.current_drafts_count(user) }
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" } }
+      .not_to change { AiUsage.current_drafts_count(pro_user) }
 
-    expect(response).to have_http_status(:too_many_requests)
-    expect(JSON.parse(response.body)["error"]).to eq("tokens_exceeded")
-    expect(AiUsage.current_drafts_count(user)).to eq(0)
+    expect(response).to have_http_status(:payment_required)
+    body = JSON.parse(response.body)
+    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["limit_name"]).to eq("ai_token_limit")
+    expect(AiUsage.current_drafts_count(pro_user)).to eq(0)
+    expect(response.body).not_to include("tokens_exceeded")
   end
 
   # ── 13b (VERIFY-07 drafts-cap independence) ───────────────────────────────
   it "VERIFY-07 — exhausted drafts cap does NOT block AiUsage.charge! (token ledger still operable)" do
     # Saturate drafts cap directly (independent of the controller flow).
+    draft_limit = PlanEntitlements.for(pro_user).ai_draft_daily_limit
     AiUsage.connection.exec_query(
       "INSERT INTO ai_usages (user_id, usage_date, scenario_drafts_count, created_at, updated_at) " \
       "VALUES ($1, $2, $3, NOW(), NOW())",
       "Setup",
-      [ user.id, Date.current, AiUsage::DRAFTS_DAILY_LIMIT ]
+      [ pro_user.id, Date.current, draft_limit ]
     )
 
     # v1.4 assistant token-charging path must remain operable.
-    expect { AiUsage.charge!(user, input_tokens: 50, output_tokens: 50) }
+    expect { AiUsage.charge!(pro_user, input_tokens: 50, output_tokens: 50) }
       .not_to raise_error
-    expect(AiUsage.current_total(user)).to eq(100)
+    expect(AiUsage.current_total(pro_user)).to eq(100)
 
     # Confirm drafts cap is in fact exhausted (proves independence in the
     # opposite direction — the token charge above did NOT reset the drafts
     # counter, and a new draft attempt is correctly refused).
-    expect { AiUsage.charge_draft!(user) }
+    expect { AiUsage.charge_draft!(pro_user) }
       .to raise_error(AiUsage::DraftAttemptsExceededError)
+  end
+
+  # ── 14 (D-09 pre-LLM Free refusal — denial-of-cost) ──────────────────────
+  # ROADMAP success 4: Free users (ai_draft_daily_limit 0) are refused with
+  # 402 plan_limit_reached / ai_draft_limit BEFORE any OpenRouter call.
+  it "D-09 — Free user is refused with 402 ai_draft_limit and OpenRouter is never called" do
+    # `user` is Free (plan_name "free", ai_draft_daily_limit 0).
+    expect_any_instance_of(OpenRouterClient).not_to receive(:complete_json)
+
+    expect { post "/scenarios/drafts", headers: headers, params: { prompt: "show free disk space" } }
+      .not_to change { AiUsage.current_drafts_count(user) }
+
+    expect(response).to have_http_status(:payment_required)
+    body = JSON.parse(response.body)
+    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["limit_name"]).to eq("ai_draft_limit")
+    expect(body["current"]).to eq(0)
+    expect(body["plan_name"]).to eq("free")
+    # reset_at is present for AI daily dimensions (D-03).
+    expect(body).to have_key("reset_at")
+    # D-01: legacy code must not appear on the wire.
+    expect(response.body).not_to include("draft_attempts_exceeded")
+  end
+
+  # ── 15 (D-01 info-disclosure — envelope reflects only requesting user) ─────
+  it "D-01 — 402 envelope plan_name and current reflect only the requesting Free user" do
+    post "/scenarios/drafts", headers: headers, params: { prompt: "anything" }
+
+    expect(response).to have_http_status(:payment_required)
+    body = JSON.parse(response.body)
+    # plan_name is the requesting user's own tier.
+    expect(body["plan_name"]).to eq("free")
+    # current usage for a brand-new Free user with no prior drafts is 0.
+    expect(body["current"]).to eq(0)
+    # limit is the Free tier's daily cap (0 drafts).
+    expect(body["limit"]).to eq(0)
+  end
+
+  # ── 16 (D-11 passive ai_access gate) ─────────────────────────────────────
+  it "D-11 — ai_access false returns 402 ai_access without calling OpenRouter" do
+    # Stub PlanEntitlements to return ai_access false for the requesting user.
+    fake_entitlements = instance_double(
+      PlanEntitlements::Entitlements,
+      ai_access:            false,
+      ai_draft_daily_limit: 30,
+      ai_daily_token_limit: 10_000,
+      device_limit:         10,
+      scenario_limit:       25,
+      device_sharing:       true
+    )
+    allow(PlanEntitlements).to receive(:for).with(pro_user).and_return(fake_entitlements)
+
+    expect_any_instance_of(OpenRouterClient).not_to receive(:complete_json)
+
+    post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
+
+    expect(response).to have_http_status(:payment_required)
+    body = JSON.parse(response.body)
+    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["limit_name"]).to eq("ai_access")
+    # D-01: no OpenRouter call was made — no AI code on the wire.
+    expect(response.body).not_to include("draft_attempts_exceeded")
+    expect(response.body).not_to include("tokens_exceeded")
   end
 end
