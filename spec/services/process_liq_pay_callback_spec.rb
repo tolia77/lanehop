@@ -3,9 +3,10 @@
 require "rails_helper"
 
 RSpec.describe ProcessLiqPayCallback, type: :model do
-  # Plans are seeded via migration; look them up directly.
-  let(:free_plan) { Plan.find_by!(name: "free") }
-  let(:pro_plan)  { Plan.find_by!(name: "pro") }
+  # Plans are seeded inline in the migration but schema.rb does not capture seed rows.
+  # Use find_or_create to ensure they exist in the test DB regardless of setup method.
+  let(:free_plan) { Plan.find_by(name: "free")  || create(:plan, :free) }
+  let(:pro_plan)  { Plan.find_by(name: "pro")   || create(:plan) }
 
   let(:user) { create(:user, plan: free_plan) }
   let(:subscription) do
