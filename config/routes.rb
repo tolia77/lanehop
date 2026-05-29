@@ -38,6 +38,17 @@ Rails.application.routes.draw do
   post "auth/refresh"
 
   get "turn-credentials", to: "turn_credentials#show"
+
+  resources :subscriptions, only: [] do
+    collection do
+      post :checkout
+      get  :status
+      # 31-05 appends cancel + upgrade-downgrade routes here
+    end
+  end
+
+  post "liqpay/callback", to: "liqpay_callbacks#create"
+
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
