@@ -95,6 +95,6 @@ module PlanEntitlements
     return ADMIN_ENTITLEMENTS if user.admin?
 
     attrs = PLAN_LIMITS.fetch(user.plan_name)
-    Entitlements.new(**attrs)
+    Entitlements.new(**attrs).freeze
   end
 end
