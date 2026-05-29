@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_30_000005) do
+ActiveRecord::Schema[8.0].define(version: 2026_05_30_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -195,7 +195,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_000005) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.uuid "plan_id", null: false
+    t.string "locale", default: "en", null: false
     t.index ["plan_id"], name: "index_users_on_plan_id"
+    t.check_constraint "locale::text = ANY (ARRAY['en'::character varying, 'uk'::character varying]::text[])", name: "users_locale_check"
   end
 
   add_foreign_key "ai_sessions", "devices", on_delete: :nullify
