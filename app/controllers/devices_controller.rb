@@ -44,11 +44,22 @@ class DevicesController < ApplicationController
   # POST /devices
   def create
     device = build_device
+    owner  = device.user
 
-    if device.save
-      render json: device, status: :created, location: device
-    else
-      render json: device.errors, status: :unprocessable_entity
+    with_count_limit_lock(user_id: owner.id, resource_type: "device") do
+      entitlements = PlanEntitlements.for(owner)
+      current      = owner.devices.count
+
+      if current >= entitlements.device_limit
+        render_plan_limit_reached(limit_name: "device_limit", entitlements: entitlements, current: current)
+        next
+      end
+
+      if device.save
+        render json: device, status: :created, location: device
+      else
+        render json: device.errors, status: :unprocessable_entity
+      end
     end
   end
 
