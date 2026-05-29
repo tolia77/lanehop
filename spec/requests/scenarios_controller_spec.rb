@@ -194,7 +194,7 @@ RSpec.describe "/scenarios", type: :request do
   # ── Scenario cap enforcement (ENF-02, ROADMAP success 2) ───────────────────
 
   describe "POST /scenarios — scenario cap (ENF-02)" do
-    let!(:free_owner) { create(:user, plan_name: "free") }
+    let!(:free_owner) { create(:user) }
     let(:free_headers) { headers_for(free_owner) }
 
     before do
@@ -267,7 +267,7 @@ RSpec.describe "/scenarios", type: :request do
 
   describe "POST /scenarios/:id/duplicate" do
     # Use a pro user so the scenario_limit (25) doesn't interfere with naming tests.
-    let!(:owner) { create(:user, plan_name: "pro") }
+    let!(:owner) { create(:user, plan: Plan.find_by(name: "pro") || create(:plan)) }
     let!(:src) { Scenario.create!(user: owner, name: "Original", command_steps: [valid_step]) }
 
     it "first copy is named '<name> (copy)'; subsequent are '(copy 2)' and '(copy 3)' (LIB-05)" do

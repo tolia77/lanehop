@@ -8,7 +8,8 @@ RSpec.describe PlanEntitlements do
   # --------------------------------------------------------------------------
   def user_with_plan(plan_name, admin: false)
     role = admin ? :admin : :client
-    create(:user, plan_name: plan_name, role: role)
+    plan = Plan.find_by(name: plan_name) || create(:plan, name: plan_name, monthly_price: 0, currency: "UAH")
+    create(:user, plan: plan, role: role)
   end
 
   # --------------------------------------------------------------------------
@@ -215,12 +216,15 @@ RSpec.describe PlanEntitlements do
   # --------------------------------------------------------------------------
   describe ".for — unknown plan_name" do
     it "raises KeyError for an unrecognised plan name" do
-      user = user_with_plan("gold")
+      # Stub user.plan to simulate a DB row with an invalid name (edge-case guard).
+      plan = instance_double(Plan, name: "gold")
+      user = instance_double(User, admin?: false, plan: plan)
       expect { described_class.for(user) }.to raise_error(KeyError)
     end
 
     it "does not return nil for unknown plan" do
-      user = user_with_plan("platinum")
+      plan = instance_double(Plan, name: "platinum")
+      user = instance_double(User, admin?: false, plan: plan)
       expect { described_class.for(user) }.to raise_error(KeyError)
     end
   end

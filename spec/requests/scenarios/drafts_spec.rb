@@ -34,7 +34,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
   # Pro user — finite limits (30 drafts/day, 10_000 tokens/day) suitable for
   # saturation tests. Admin users have Float::INFINITY limits which can't be
   # inserted into an integer column for setup.
-  let!(:pro_user)    { create(:user, plan_name: "pro") }
+  let!(:pro_user)    { create(:user, plan: Plan.find_by(name: "pro") || create(:plan)) }
   let(:pro_headers)  { headers_for(pro_user) }
 
   # Admin user — unlimited; used only where no saturation is needed.

@@ -41,7 +41,7 @@ module PlanLimitRenderable
       limit_name: limit_name,
       limit:      limit,
       current:    current,
-      plan_name:  current_user.plan_name
+      plan_name:  current_user.plan.name
     }
 
     # reset_at is present ONLY on AI daily dimensions (D-03).

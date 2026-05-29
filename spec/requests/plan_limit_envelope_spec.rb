@@ -72,7 +72,7 @@ RSpec.describe "Plan limit 402 envelope (device_limit gate)", type: :request do
 
   let(:password) { "Password123" }
   # Free tier: device_limit = 2 (PlanEntitlements::PLAN_LIMITS["free"])
-  let!(:free_user) { create(:user, plan_name: "free", password: password) }
+  let!(:free_user) { create(:user, password: password) }
 
   # Pre-populate 2 devices so the user is at the Free limit
   before do

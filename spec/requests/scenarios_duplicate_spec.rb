@@ -6,7 +6,7 @@ require "rails_helper"
 RSpec.describe "POST /scenarios/:id/duplicate (LIB-05/LIB-07)", type: :request do
   include AuthHelpers
 
-  let!(:owner) { create(:user, plan_name: "pro") }
+  let!(:owner) { create(:user, plan: Plan.find_by(name: "pro") || create(:plan)) }
   let(:owner_headers) {
     signed = sign_in_user(owner, client_type: "web")
     auth_headers(signed[:access_token], signed[:refresh_token])

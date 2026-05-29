@@ -284,7 +284,7 @@ RSpec.describe "/devices", type: :request do
   # ── Plan limit enforcement (ENF-01, D-07, D-08, ROADMAP success 1/5/6) ──────
 
   describe "POST /devices — device cap enforcement (ENF-01)" do
-    let!(:free_user) { create(:user, plan_name: "free", password: password) }
+    let!(:free_user) { create(:user, password: password) }
 
     before do
       # Pre-populate 2 devices so the user is at the Free limit (device_limit = 2)
@@ -339,7 +339,7 @@ RSpec.describe "/devices", type: :request do
   end
 
   describe "POST /devices — admin-owner semantics (D-08, ROADMAP success 1)" do
-    let!(:free_client) { create(:user, plan_name: "free", password: password) }
+    let!(:free_client) { create(:user, password: password) }
 
     before do
       # Pre-populate 2 devices for the free_client so they are at their limit
@@ -391,7 +391,7 @@ RSpec.describe "/devices", type: :request do
   describe "POST /devices — grandfathering (D-07, ROADMAP success 6)" do
     # A user who had 5 devices before a downgrade to Free still has them (grandfathered).
     # Only registering NEW devices is blocked; existing ones remain fully controllable.
-    let!(:free_user_over_limit) { create(:user, plan_name: "free", password: password) }
+    let!(:free_user_over_limit) { create(:user, password: password) }
 
     before do
       # Simulate post-downgrade: 5 devices inserted bypassing the gate
@@ -439,7 +439,7 @@ RSpec.describe "/devices", type: :request do
     # the rest should get 402.
     #
     # If the advisory lock is working, the final count must equal exactly 2.
-    let!(:free_user) { create(:user, plan_name: "free", password: password) }
+    let!(:free_user) { create(:user, password: password) }
 
     before { create(:device, user: free_user) }
 

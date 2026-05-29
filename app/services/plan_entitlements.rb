@@ -87,14 +87,14 @@ module PlanEntitlements
   #
   # Admin short-circuit (D-04 / T-29-05): the unlimited branch reads
   # user.admin? which derives from the role enum (server-controlled, not a
-  # request param). plan_name cannot influence the admin branch.
+  # request param). user.plan.name cannot influence the admin branch.
   #
-  # Raises KeyError for an unknown plan_name (T-29-07 — accepted risk; a bad
-  # plan_name is a data bug and should surface loudly, not grant nil limits).
+  # Raises KeyError for an unknown plan name (T-29-07 — accepted risk; a bad
+  # plan row is a data bug and should surface loudly, not grant nil limits).
   def for(user)
     return ADMIN_ENTITLEMENTS if user.admin?
 
-    attrs = PLAN_LIMITS.fetch(user.plan_name)
+    attrs = PLAN_LIMITS.fetch(user.plan.name)
     Entitlements.new(**attrs).freeze
   end
 end

@@ -5,7 +5,7 @@ RSpec.describe '/device-shares', type: :request do
   include AuthHelpers
 
   let(:password) { 'Password123' }
-  let!(:owner) { create(:user, plan_name: 'pro', password: password) }
+  let!(:owner) { create(:user, plan: Plan.find_by(name: "pro") || create(:plan), password: password) }
   let!(:recipient) { create(:user, password: password) }
   let!(:admin) { create(:user, :admin, password: password) }
   let!(:device) { create(:device, user: owner, name: 'Owner PC') }
@@ -110,7 +110,7 @@ RSpec.describe '/device-shares', type: :request do
     end
 
     context 'ENF-03: device_sharing boolean gate' do
-      let!(:free_owner) { create(:user, plan_name: 'free', password: password) }
+      let!(:free_owner) { create(:user, password: password) }
       let!(:free_device) { create(:device, user: free_owner, name: 'Free PC') }
       let!(:free_group) { create(:permissions_group, user: free_owner, name: 'Free PG', see_screen: true) }
 
