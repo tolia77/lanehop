@@ -3,11 +3,6 @@
 class AiUsage < ApplicationRecord
   belongs_to :user
 
-  ROLE_LIMITS = {
-    "client" => 100_000,
-    "admin"  => 100_000
-  }.freeze
-
   DRAFTS_DAILY_LIMIT = 30
 
   class QuotaExceededError < StandardError
@@ -24,7 +19,7 @@ class AiUsage < ApplicationRecord
   class DraftAttemptsExceededError < QuotaExceededError; end
 
   def self.charge!(user, input_tokens:, output_tokens:)
-    limit  = ROLE_LIMITS.fetch(user.role.to_s)
+    limit  = PlanEntitlements.for(user).ai_daily_token_limit
     delta  = input_tokens.to_i + output_tokens.to_i
     today  = Date.current
 
@@ -57,7 +52,12 @@ class AiUsage < ApplicationRecord
         COALESCE((SELECT applied FROM attempted), FALSE) AS applied
     SQL
 
-    result = connection.exec_query(sql, "AiUsage Charge", [user.id, today, delta, limit])
+    # Coerce Float::INFINITY to the max bigint sentinel for the SQL $4 parameter only.
+    # Postgres cannot bind a Ruby Float::INFINITY to a bigint comparison column; the
+    # Ruby-level `delta > limit` guard above still uses the true Float::INFINITY so
+    # admin/unlimited users are never blocked by that check (T-29-09).
+    sql_limit = limit == Float::INFINITY ? 9_223_372_036_854_775_807 : limit
+    result = connection.exec_query(sql, "AiUsage Charge", [user.id, today, delta, sql_limit])
     new_total, applied = result.rows.first
     new_total = new_total.to_i
     applied = ActiveModel::Type::Boolean.new.cast(applied)
@@ -87,7 +87,7 @@ class AiUsage < ApplicationRecord
   end
 
   def self.refuse_if_exceeded!(user)
-    limit = ROLE_LIMITS.fetch(user.role.to_s)
+    limit = PlanEntitlements.for(user).ai_daily_token_limit
     used  = current_total(user)
     if used >= limit
       raise QuotaExceededError.new(user_id: user.id, tokens_used: used, limit: limit)
