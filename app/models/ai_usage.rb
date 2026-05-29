@@ -3,8 +3,6 @@
 class AiUsage < ApplicationRecord
   belongs_to :user
 
-  DRAFTS_DAILY_LIMIT = 30
-
   class QuotaExceededError < StandardError
     attr_reader :user_id, :tokens_used, :limit
 
@@ -97,7 +95,14 @@ class AiUsage < ApplicationRecord
   end
 
   def self.charge_draft!(user)
+    limit = PlanEntitlements.for(user).ai_draft_daily_limit
     today = Date.current
+
+    # Coerce Float::INFINITY to the max bigint sentinel for the SQL $3 parameter only.
+    # Postgres cannot bind a Ruby Float::INFINITY to a bigint comparison column; the
+    # Ruby-level raise after a non-applied upsert still uses the true limit value so
+    # unlimited tiers (admin) are never spuriously blocked (T-30-07).
+    sql_limit = limit == Float::INFINITY ? 9_223_372_036_854_775_807 : limit
 
     sql = <<~SQL.squish
       WITH attempted AS (
@@ -124,13 +129,13 @@ class AiUsage < ApplicationRecord
         COALESCE((SELECT applied FROM attempted), FALSE) AS applied
     SQL
 
-    result = connection.exec_query(sql, "AiUsage ChargeDraft", [user.id, today, DRAFTS_DAILY_LIMIT])
+    result = connection.exec_query(sql, "AiUsage ChargeDraft", [user.id, today, sql_limit])
     new_count, applied = result.rows.first
     new_count = new_count.to_i
     applied = ActiveModel::Type::Boolean.new.cast(applied)
 
     unless applied
-      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: new_count, limit: DRAFTS_DAILY_LIMIT)
+      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: new_count, limit: limit)
     end
 
     new_count
@@ -141,9 +146,10 @@ class AiUsage < ApplicationRecord
   end
 
   def self.refuse_if_drafts_exceeded!(user)
-    used = current_drafts_count(user)
-    if used >= DRAFTS_DAILY_LIMIT
-      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: used, limit: DRAFTS_DAILY_LIMIT)
+    limit = PlanEntitlements.for(user).ai_draft_daily_limit
+    used  = current_drafts_count(user)
+    if used >= limit
+      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: used, limit: limit)
     end
 
     used
