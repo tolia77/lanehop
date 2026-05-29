@@ -87,50 +87,78 @@ RSpec.describe AiUsage, type: :model do
   end
 
   describe ".charge_draft!" do
+    # Pro users have ai_draft_daily_limit: 30 — use them for cap-boundary tests.
+    let(:pro_user) { create(:user, role: :client, plan_name: "pro") }
+
     it "inserts a row with scenario_drafts_count: 1 on the first call and returns 1" do
-      expect(described_class.charge_draft!(user)).to eq(1)
-      row = described_class.find_by(user_id: user.id, usage_date: Date.current)
+      expect(described_class.charge_draft!(pro_user)).to eq(1)
+      row = described_class.find_by(user_id: pro_user.id, usage_date: Date.current)
       expect(row).not_to be_nil
       expect(row.scenario_drafts_count).to eq(1)
     end
 
     it "increments scenario_drafts_count on subsequent same-day calls" do
-      described_class.charge_draft!(user)
-      expect(described_class.charge_draft!(user)).to eq(2)
-      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).scenario_drafts_count).to eq(2)
+      described_class.charge_draft!(pro_user)
+      expect(described_class.charge_draft!(pro_user)).to eq(2)
+      expect(described_class.find_by(user_id: pro_user.id, usage_date: Date.current).scenario_drafts_count).to eq(2)
     end
 
-    it "returns 30 at the 30th call (cap exactly)" do
-      29.times { described_class.charge_draft!(user) }
-      expect(described_class.charge_draft!(user)).to eq(30)
+    it "returns 30 at the 30th call (cap exactly, Pro limit)" do
+      29.times { described_class.charge_draft!(pro_user) }
+      expect(described_class.charge_draft!(pro_user)).to eq(30)
     end
 
     it "raises DraftAttemptsExceededError on the 31st call and the subclass is a QuotaExceededError" do
-      30.times { described_class.charge_draft!(user) }
+      30.times { described_class.charge_draft!(pro_user) }
 
       expect do
-        described_class.charge_draft!(user)
+        described_class.charge_draft!(pro_user)
       end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
         expect(err).to be_a(AiUsage::QuotaExceededError)
         expect(err.limit).to eq(30)
-        expect(err.user_id).to eq(user.id)
+        expect(err.user_id).to eq(pro_user.id)
       }
 
       # Subclass invariant: controller rescues can disambiguate via is_a?.
       expect(AiUsage::DraftAttemptsExceededError.ancestors).to include(AiUsage::QuotaExceededError)
     end
 
+    context "with a Free user (ai_draft_daily_limit: 0)" do
+      it "raises DraftAttemptsExceededError on the first charge attempt with limit 0 (ENF-05)" do
+        expect do
+          described_class.charge_draft!(user)
+        end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
+          expect(err.limit).to eq(0)
+          expect(err.user_id).to eq(user.id)
+        }
+      end
+    end
+
+    context "with an admin user (ai_draft_daily_limit: Float::INFINITY)" do
+      let(:admin_user) { create(:user, :admin) }
+
+      it "never raises within a small loop — exercises the INFINITY->integer sentinel SQL bind (T-30-07)" do
+        # Admin limit is Float::INFINITY; the sql_limit sentinel must bind cleanly as integer.
+        # If the sentinel coercion is missing or wrong, Postgres raises a bind error here.
+        expect do
+          5.times { described_class.charge_draft!(admin_user) }
+        end.not_to raise_error
+        expect(described_class.current_drafts_count(admin_user)).to eq(5)
+      end
+    end
+
     it "VERIFY-07: caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
-      # Exhaust tokens cap fully (Free = 2000).
-      described_class.create!(user: user, usage_date: Date.current, tokens_used: 2_000)
+      # Exhaust tokens cap fully for a Pro user (token limit 10_000).
+      pro2 = create(:user, role: :client, plan_name: "pro")
+      described_class.create!(user: pro2, usage_date: Date.current, tokens_used: 10_000)
 
       # Tokens are at cap, but drafts are still 0 → charge_draft! succeeds.
-      expect(described_class.current_drafts_count(user)).to eq(0)
-      expect(described_class.charge_draft!(user)).to eq(1)
-      expect(described_class.find_by(user_id: user.id, usage_date: Date.current).tokens_used).to eq(2_000)
+      expect(described_class.current_drafts_count(pro2)).to eq(0)
+      expect(described_class.charge_draft!(pro2)).to eq(1)
+      expect(described_class.find_by(user_id: pro2.id, usage_date: Date.current).tokens_used).to eq(10_000)
 
-      # Now exhaust drafts cap on a fresh user; tokens stay at 0 and charge! still works.
-      other = create(:user, role: :client)
+      # Now exhaust drafts cap on a separate Pro user; tokens stay at 0 and charge! still works.
+      other = create(:user, role: :client, plan_name: "pro")
       30.times { described_class.charge_draft!(other) }
       expect(described_class.current_drafts_count(other)).to eq(30)
       expect(described_class.find_by(user_id: other.id, usage_date: Date.current).tokens_used).to eq(0)
@@ -148,15 +176,15 @@ RSpec.describe AiUsage, type: :model do
       succeeded = Concurrent::AtomicFixnum.new(0)
       raised    = Concurrent::AtomicFixnum.new(0)
 
-      # Seed at 28 so 2 threads succeed, 6 race for the final slot.
-      described_class.create!(user: user, usage_date: Date.current, scenario_drafts_count: 28)
+      # Seed at 28 so 2 threads succeed, 6 race for the final slot (Pro cap = 30).
+      described_class.create!(user: pro_user, usage_date: Date.current, scenario_drafts_count: 28)
 
       threads = concurrency_level.times.map do
         Thread.new do
           ActiveRecord::Base.connection_pool.with_connection do
             gate.wait
             begin
-              described_class.charge_draft!(user)
+              described_class.charge_draft!(pro_user)
               succeeded.increment
             rescue AiUsage::DraftAttemptsExceededError
               raised.increment
@@ -168,7 +196,7 @@ RSpec.describe AiUsage, type: :model do
       gate.count_down
       threads.each(&:join)
 
-      final = described_class.find_by(user_id: user.id, usage_date: Date.current).scenario_drafts_count
+      final = described_class.find_by(user_id: pro_user.id, usage_date: Date.current).scenario_drafts_count
       # Cap MUST be honored: exactly 2 successes, 6 raises.
       expect(succeeded.value).to eq(2)
       expect(raised.value).to eq(6)
@@ -179,33 +207,50 @@ RSpec.describe AiUsage, type: :model do
   end
 
   describe ".current_drafts_count" do
+    let(:pro_user) { create(:user, role: :client, plan_name: "pro") }
+
     it "returns 0 when no row exists for today" do
       expect(described_class.current_drafts_count(user)).to eq(0)
     end
 
     it "returns the integer scenario_drafts_count for today after charge_draft!" do
-      described_class.charge_draft!(user)
-      described_class.charge_draft!(user)
-      expect(described_class.current_drafts_count(user)).to eq(2)
+      described_class.charge_draft!(pro_user)
+      described_class.charge_draft!(pro_user)
+      expect(described_class.current_drafts_count(pro_user)).to eq(2)
     end
   end
 
   describe ".refuse_if_drafts_exceeded!" do
-    it "raises DraftAttemptsExceededError when current count is already at DRAFTS_DAILY_LIMIT" do
-      described_class.create!(user: user, usage_date: Date.current, scenario_drafts_count: 30)
-
-      expect do
-        described_class.refuse_if_drafts_exceeded!(user)
-      end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
-        expect(err.limit).to eq(30)
-        expect(err.tokens_used).to eq(30)
-      }
+    context "with a Free user (ai_draft_daily_limit: 0, ENF-05)" do
+      it "raises DraftAttemptsExceededError immediately (0 used >= 0 limit) with limit 0" do
+        expect do
+          described_class.refuse_if_drafts_exceeded!(user)
+        end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
+          expect(err.limit).to eq(0)
+          expect(err.tokens_used).to eq(0)
+        }
+      end
     end
 
-    it "returns the current count silently when below cap" do
-      expect(described_class.refuse_if_drafts_exceeded!(user)).to eq(0)
-      described_class.charge_draft!(user)
-      expect(described_class.refuse_if_drafts_exceeded!(user)).to eq(1)
+    context "with a Pro user (ai_draft_daily_limit: 30)" do
+      let(:pro_user) { create(:user, role: :client, plan_name: "pro") }
+
+      it "raises DraftAttemptsExceededError when current count is already at the Pro cap" do
+        described_class.create!(user: pro_user, usage_date: Date.current, scenario_drafts_count: 30)
+
+        expect do
+          described_class.refuse_if_drafts_exceeded!(pro_user)
+        end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
+          expect(err.limit).to eq(30)
+          expect(err.tokens_used).to eq(30)
+        }
+      end
+
+      it "returns the current count silently when below cap" do
+        expect(described_class.refuse_if_drafts_exceeded!(pro_user)).to eq(0)
+        described_class.charge_draft!(pro_user)
+        expect(described_class.refuse_if_drafts_exceeded!(pro_user)).to eq(1)
+      end
     end
   end
 

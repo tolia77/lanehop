@@ -55,7 +55,7 @@ class AiUsage < ApplicationRecord
     # Ruby-level `delta > limit` guard above still uses the true Float::INFINITY so
     # admin/unlimited users are never blocked by that check (T-29-09).
     sql_limit = limit == Float::INFINITY ? 9_223_372_036_854_775_807 : limit
-    result = connection.exec_query(sql, "AiUsage Charge", [user.id, today, delta, sql_limit])
+    result = connection.exec_query(sql, "AiUsage Charge", [ user.id, today, delta, sql_limit ])
     new_total, applied = result.rows.first
     new_total = new_total.to_i
     applied = ActiveModel::Type::Boolean.new.cast(applied)
@@ -80,7 +80,7 @@ class AiUsage < ApplicationRecord
       RETURNING tokens_used
     SQL
 
-    result = connection.exec_query(sql, "AiUsage Read", [user.id, today])
+    result = connection.exec_query(sql, "AiUsage Read", [ user.id, today ])
     result.rows.first&.first.to_i
   end
 
@@ -98,11 +98,20 @@ class AiUsage < ApplicationRecord
     limit = PlanEntitlements.for(user).ai_draft_daily_limit
     today = Date.current
 
-    # Coerce Float::INFINITY to the max bigint sentinel for the SQL $3 parameter only.
-    # Postgres cannot bind a Ruby Float::INFINITY to a bigint comparison column; the
-    # Ruby-level raise after a non-applied upsert still uses the true limit value so
-    # unlimited tiers (admin) are never spuriously blocked (T-30-07).
-    sql_limit = limit == Float::INFINITY ? 9_223_372_036_854_775_807 : limit
+    # Pre-check: refuse immediately when one draft would exceed the cap.
+    # This mirrors the `delta > limit` upfront guard in charge! and is required
+    # for the zero-limit (Free) case — the CTE INSERT path succeeds without the
+    # WHERE filter when there is no existing row, so a zero-cap must be caught here.
+    if 1 > limit
+      used = current_drafts_count(user)
+      raise DraftAttemptsExceededError.new(user_id: user.id, tokens_used: used, limit: limit)
+    end
+
+    # Coerce Float::INFINITY to the max integer sentinel for the SQL $3 parameter only.
+    # scenario_drafts_count is an integer column (max 2_147_483_647); the Ruby-level raise
+    # after a non-applied upsert still uses the true limit value so unlimited tiers (admin)
+    # are never spuriously blocked (T-30-07).
+    sql_limit = limit == Float::INFINITY ? 2_147_483_647 : limit
 
     sql = <<~SQL.squish
       WITH attempted AS (
@@ -129,7 +138,7 @@ class AiUsage < ApplicationRecord
         COALESCE((SELECT applied FROM attempted), FALSE) AS applied
     SQL
 
-    result = connection.exec_query(sql, "AiUsage ChargeDraft", [user.id, today, sql_limit])
+    result = connection.exec_query(sql, "AiUsage ChargeDraft", [ user.id, today, sql_limit ])
     new_count, applied = result.rows.first
     new_count = new_count.to_i
     applied = ActiveModel::Type::Boolean.new.cast(applied)
