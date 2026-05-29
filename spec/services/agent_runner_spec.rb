@@ -629,4 +629,75 @@ RSpec.describe AgentRunner do
       expect(done[1][:stop_reason]).to eq("quota")
     end
   end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Phase 30 Plan 06: per-turn token enforcement (ENF-04, ROADMAP success 4)
+  # ──────────────────────────────────────────────────────────────────────────
+  describe "Phase 30: per-turn quota enforcement -> broadcast_done(:quota) (ENF-04)" do
+    it "terminates with broadcast_done(:quota,...) carrying limit and limit_name when refuse_if_exceeded! raises mid-loop" do
+      runner = make_runner
+
+      # Stub refuse_if_exceeded! to pass on the first call (AiSession create turn)
+      # then raise on the second (simulating mid-loop quota crossing).
+      call_count = 0
+      allow(AiUsage).to receive(:refuse_if_exceeded!) do
+        call_count += 1
+        if call_count > 1
+          raise AiUsage::QuotaExceededError.new(
+            user_id: user.id,
+            tokens_used: 2_050,
+            limit: 2_000
+          )
+        end
+      end
+
+      # First call returns tool_calls so the loop iterates at least once before the raise.
+      tc = { "id" => "tc-1", "type" => "function",
+             "function" => { "name" => "run_command",
+                             "arguments" => { binary: "ls", args: ["/tmp"], cwd: "/tmp" }.to_json } }
+      allow(client).to receive(:stream_chat_completion).and_return(
+        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }],
+        ["stop", { "role" => "assistant", "content" => "done" }]
+      )
+
+      runner.run
+
+      done = captured.reverse.find { |_, p| p[:type] == "done" }
+      expect(done).not_to be_nil
+      expect(done[1][:stop_reason]).to eq("quota")
+      expect(done[1][:tokens_used]).to eq(2_050)
+      expect(done[1][:limit]).to eq(2_000)
+      expect(done[1][:limit_name]).to eq("ai_token_limit")
+    end
+
+    it "stops the loop and makes no further OpenRouter call after quota raise (ENF-04)" do
+      runner = make_runner
+
+      call_count = 0
+      allow(AiUsage).to receive(:refuse_if_exceeded!) do
+        call_count += 1
+        raise AiUsage::QuotaExceededError.new(
+          user_id: user.id, tokens_used: 2_001, limit: 2_000
+        ) if call_count >= 1
+      end
+
+      expect(client).not_to receive(:stream_chat_completion)
+      runner.run
+
+      done = captured.reverse.find { |_, p| p[:type] == "done" }
+      expect(done[1][:stop_reason]).to eq("quota")
+    end
+
+    it "completes normally with broadcast_done(:completed) when quota is not exceeded (happy path, ENF-04)" do
+      allow(AiUsage).to receive(:refuse_if_exceeded!).and_return(100)
+      allow(client).to receive(:stream_chat_completion).and_return(
+        ["stop", { "role" => "assistant", "content" => "all good" }]
+      )
+
+      make_runner.run
+
+      done = captured.reverse.find { |_, p| p[:type] == "done" }
+      expect(done[1][:stop_reason]).to eq("completed")
+    end
+  end
 end

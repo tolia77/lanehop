@@ -43,6 +43,34 @@ RSpec.describe AssistantChannel, type: :channel do
         expect(subscription).to be_rejected
       end
     end
+
+    context "when ai_access is false for the subscribing user (D-11 / ENF-05)" do
+      before do
+        stub_connection current_user: owner, client_type: "web", target_device: device
+        entitlements = instance_double(PlanEntitlements::Entitlements, ai_access: false)
+        allow(PlanEntitlements).to receive(:for).with(owner).and_return(entitlements)
+      end
+
+      it "rejects the subscription before streaming begins" do
+        expect(Rails.logger).to receive(:warn).with(/\[AssistantChannel\] Rejecting subscription/).at_least(:once)
+        subscribe
+        expect(subscription).to be_rejected
+      end
+    end
+
+    context "when ai_access is true (default for all current tiers, D-11 passive gate)" do
+      before do
+        stub_connection current_user: owner, client_type: "web", target_device: device
+        entitlements = instance_double(PlanEntitlements::Entitlements, ai_access: true)
+        allow(PlanEntitlements).to receive(:for).with(owner).and_return(entitlements)
+      end
+
+      it "confirms the subscription and streams (ai_access gate transparent)" do
+        subscribe
+        expect(subscription).to be_confirmed
+        expect(subscription).to have_stream_for("assistant_#{owner.id}_to_#{device.id}")
+      end
+    end
   end
 
   describe "#run_prompt" do

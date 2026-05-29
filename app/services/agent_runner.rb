@@ -127,7 +127,7 @@ class AgentRunner
   def wall_clock_remaining
     return WALL_CLOCK_SECONDS unless @started_monotonic
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - @started_monotonic
-    [WALL_CLOCK_SECONDS - elapsed, 0].max
+    [ WALL_CLOCK_SECONDS - elapsed, 0 ].max
   end
 
   def emit_requires_confirmation(envelope)
@@ -284,7 +284,7 @@ class AgentRunner
 
       # AGENT-06 loop-detector (only meaningful for run_command):
       if name == "run_command" && args.is_a?(Hash)
-        triple = [args[:binary] || args["binary"], args[:args] || args["args"], args[:cwd] || args["cwd"]]
+        triple = [ args[:binary] || args["binary"], args[:args] || args["args"], args[:cwd] || args["cwd"] ]
         if triple == @last_tool_call_triple
           broadcast_done(:loop_detected, message: "Agent appears stuck -- try rephrasing")
           return :loop_detected
@@ -365,7 +365,7 @@ class AgentRunner
   # AGENT-04 wrap-up turn (best-effort; failure does not block max_turns broadcast)
   # ──────────────────────────────────────────────────────────────────────────
   def attempt_wrap_up_turn
-    wrap_up_msgs = @messages + [{ role: "user", content: "You have reached the 25-turn cap. Briefly synthesize what you found in 1-2 sentences." }]
+    wrap_up_msgs = @messages + [ { role: "user", content: "You have reached the 25-turn cap. Briefly synthesize what you found in 1-2 sentences." } ]
     @client.stream_chat_completion(messages: wrap_up_msgs, tools: [], model: @model) do |type, payload|
       push_token_to_buffer(payload) if type == :token
     end
@@ -399,14 +399,14 @@ class AgentRunner
     return unless new_total >= (0.8 * limit)
 
     should_emit = if @quota_warning_emitted.respond_to?(:compare_and_set)
-                    @quota_warning_emitted.compare_and_set(false, true)
-                  else
-                    @quota_warning_mutex.synchronize do
-                      next false if @quota_warning_emitted.true?
-                      @quota_warning_emitted.make_true
-                      true
-                    end
-                  end
+      @quota_warning_emitted.compare_and_set(false, true)
+    else
+      @quota_warning_mutex.synchronize do
+        next false if @quota_warning_emitted.true?
+        @quota_warning_emitted.make_true
+        true
+      end
+    end
     return unless should_emit
 
     emit(type: "quota_warning", percent: 80, tokens_used: new_total, limit: limit)
