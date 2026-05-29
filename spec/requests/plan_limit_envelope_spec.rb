@@ -79,7 +79,7 @@ RSpec.describe "Plan limit 402 envelope (device_limit gate)", type: :request do
     create_list(:device, 2, user: free_user)
   end
 
-  describe "POST /devices when free user is at device limit", skip: "device_limit gate lands in Plan 03" do
+  describe "POST /devices when free user is at device limit" do
     before do
       signed = sign_in_user(free_user, client_type: "web")
       headers = auth_headers(signed[:access_token], signed[:refresh_token])

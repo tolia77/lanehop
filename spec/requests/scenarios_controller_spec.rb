@@ -191,6 +191,80 @@ RSpec.describe "/scenarios", type: :request do
     end
   end
 
+  # ── Scenario cap enforcement (ENF-02, ROADMAP success 2) ───────────────────
+
+  describe "POST /scenarios — scenario cap (ENF-02)" do
+    let!(:free_owner) { create(:user, plan_name: "free") }
+    let(:free_headers) { headers_for(free_owner) }
+
+    before do
+      # Pre-populate 3 scenarios so the user is at the Free limit (scenario_limit = 3)
+      3.times { |i| Scenario.create!(user: free_owner, name: "Existing #{i}", command_steps: [valid_step]) }
+    end
+
+    context "Free user at scenario limit on #create" do
+      before do
+        post "/scenarios", headers: free_headers, params: valid_scenario_params(name: "Over Limit"), as: :json
+      end
+
+      it "returns 402 Payment Required" do
+        expect(response).to have_http_status(:payment_required)
+      end
+
+      it "sets error to plan_limit_reached" do
+        body = JSON.parse(response.body)
+        expect(body["error"]).to eq("plan_limit_reached")
+      end
+
+      it "sets limit_name to scenario_limit" do
+        body = JSON.parse(response.body)
+        expect(body["limit_name"]).to eq("scenario_limit")
+      end
+
+      it "sets limit to 3 (Free tier cap)" do
+        body = JSON.parse(response.body)
+        expect(body["limit"]).to eq(3)
+      end
+
+      it "sets current to 3" do
+        body = JSON.parse(response.body)
+        expect(body["current"]).to eq(3)
+      end
+
+      it "omits reset_at (count limit, not AI daily)" do
+        body = JSON.parse(response.body)
+        expect(body).not_to have_key("reset_at")
+      end
+
+      it "does not persist a new scenario" do
+        expect(Scenario.where(user_id: free_owner.id).count).to eq(3)
+      end
+    end
+
+    context "Free user at scenario limit on #duplicate (ENF-02 — both create paths gated)" do
+      let!(:src) { Scenario.create!(user: free_owner, name: "Fourth", command_steps: [valid_step]) }
+
+      before do
+        # src was inserted bypassing the gate (we're now at 4); try to duplicate
+        post "/scenarios/#{src.id}/duplicate", headers: free_headers
+      end
+
+      it "returns 402 Payment Required" do
+        expect(response).to have_http_status(:payment_required)
+      end
+
+      it "sets limit_name to scenario_limit" do
+        body = JSON.parse(response.body)
+        expect(body["limit_name"]).to eq("scenario_limit")
+      end
+
+      it "omits reset_at" do
+        body = JSON.parse(response.body)
+        expect(body).not_to have_key("reset_at")
+      end
+    end
+  end
+
   describe "POST /scenarios/:id/duplicate" do
     # Use a pro user so the scenario_limit (25) doesn't interfere with naming tests.
     let!(:owner) { create(:user, plan_name: "pro") }

@@ -280,4 +280,202 @@ RSpec.describe "/devices", type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
   end
+
+  # ── Plan limit enforcement (ENF-01, D-07, D-08, ROADMAP success 1/5/6) ──────
+
+  describe "POST /devices — device cap enforcement (ENF-01)" do
+    let!(:free_user) { create(:user, plan_name: "free", password: password) }
+
+    before do
+      # Pre-populate 2 devices so the user is at the Free limit (device_limit = 2)
+      create_list(:device, 2, user: free_user)
+    end
+
+    context "Free user at device limit" do
+      before do
+        signed = sign_in_user(free_user, client_type: "web")
+        headers = auth_headers(signed[:access_token], signed[:refresh_token])
+        post devices_url, params: { device: { name: "ExtraDevice" } }, headers: headers, as: :json
+      end
+
+      it "returns 402 Payment Required" do
+        expect(response).to have_http_status(:payment_required)
+      end
+
+      it "sets error to plan_limit_reached" do
+        body = JSON.parse(response.body)
+        expect(body["error"]).to eq("plan_limit_reached")
+      end
+
+      it "sets limit_name to device_limit" do
+        body = JSON.parse(response.body)
+        expect(body["limit_name"]).to eq("device_limit")
+      end
+
+      it "sets limit to 2 (Free tier cap)" do
+        body = JSON.parse(response.body)
+        expect(body["limit"]).to eq(2)
+      end
+
+      it "sets current to 2" do
+        body = JSON.parse(response.body)
+        expect(body["current"]).to eq(2)
+      end
+
+      it "includes plan_name" do
+        body = JSON.parse(response.body)
+        expect(body["plan_name"]).to eq("free")
+      end
+
+      it "omits reset_at (count limit, not AI daily)" do
+        body = JSON.parse(response.body)
+        expect(body).not_to have_key("reset_at")
+      end
+
+      it "does not create an extra device" do
+        expect(free_user.devices.count).to eq(2)
+      end
+    end
+  end
+
+  describe "POST /devices — admin-owner semantics (D-08, ROADMAP success 1)" do
+    let!(:free_client) { create(:user, plan_name: "free", password: password) }
+
+    before do
+      # Pre-populate 2 devices for the free_client so they are at their limit
+      create_list(:device, 2, user: free_client)
+    end
+
+    it "admin creating a 3rd device for a Free client at limit returns 402 (D-08)" do
+      signed = sign_in_user(admin, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      post devices_url,
+           params: { device: { name: "AdminForClient", user_id: free_client.id } },
+           headers: headers, as: :json
+
+      expect(response).to have_http_status(:payment_required)
+      body = JSON.parse(response.body)
+      expect(body["error"]).to eq("plan_limit_reached")
+      expect(body["limit_name"]).to eq("device_limit")
+      # The limit is the client's, not the admin's
+      expect(body["limit"]).to eq(2)
+    end
+
+    it "admin creating their OWN additional device succeeds (unlimited)" do
+      # Admin already has 0 devices; admins have unlimited entitlements
+      signed = sign_in_user(admin, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      post devices_url,
+           params: { device: { name: "AdminOwnDevice" } },
+           headers: headers, as: :json
+
+      expect(response).to have_http_status(:created)
+    end
+
+    it "admin can keep creating their own devices beyond Free cap" do
+      # Create 3 devices for the admin (beyond Free limit of 2)
+      create_list(:device, 2, user: admin)
+      signed = sign_in_user(admin, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      post devices_url,
+           params: { device: { name: "Admin3rdDevice" } },
+           headers: headers, as: :json
+
+      expect(response).to have_http_status(:created)
+    end
+  end
+
+  describe "POST /devices — grandfathering (D-07, ROADMAP success 6)" do
+    # A user who had 5 devices before a downgrade to Free still has them (grandfathered).
+    # Only registering NEW devices is blocked; existing ones remain fully controllable.
+    let!(:free_user_over_limit) { create(:user, plan_name: "free", password: password) }
+
+    before do
+      # Simulate post-downgrade: 5 devices inserted bypassing the gate
+      create_list(:device, 5, user: free_user_over_limit)
+    end
+
+    it "GET /devices/:id still works for an existing device (grandfathering)" do
+      existing = free_user_over_limit.devices.first
+      signed = sign_in_user(free_user_over_limit, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      get device_url(existing), headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["id"]).to eq(existing.id)
+    end
+
+    it "PATCH /devices/:id still works for an existing device (grandfathering)" do
+      existing = free_user_over_limit.devices.first
+      signed = sign_in_user(free_user_over_limit, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      patch device_url(existing), headers: headers, params: { device: { name: "Renamed" } }, as: :json
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "POST /devices returns 402 when already over limit (no new registration)" do
+      signed = sign_in_user(free_user_over_limit, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+
+      post devices_url, params: { device: { name: "NewDevice" } }, headers: headers, as: :json
+      expect(response).to have_http_status(:payment_required)
+      body = JSON.parse(response.body)
+      expect(body["error"]).to eq("plan_limit_reached")
+      expect(body["limit_name"]).to eq("device_limit")
+      # current reflects actual count (5), limit reflects the cap (2)
+      expect(body["current"]).to eq(5)
+      expect(body["limit"]).to eq(2)
+    end
+  end
+
+  describe "POST /devices — race-safety via advisory lock (ENF-07, ROADMAP success 5)" do
+    # Lightweight concurrency test: N threads each POST /devices for a Free user
+    # with 1 existing device (limit = 2). Only one extra device should succeed;
+    # the rest should get 402.
+    #
+    # If the advisory lock is working, the final count must equal exactly 2.
+    let!(:free_user) { create(:user, plan_name: "free", password: password) }
+
+    before { create(:device, user: free_user) }
+
+    it "concurrent creates never exceed device_limit (final count == 2)" do
+      n = 5
+      tokens = Array.new(n) do
+        signed = sign_in_user(free_user, client_type: "web")
+        auth_headers(signed[:access_token], signed[:refresh_token])
+      end
+
+      results = []
+      mutex = Mutex.new
+
+      threads = tokens.map do |headers|
+        Thread.new do
+          # Each thread uses its own Rails integration session
+          response_status = nil
+          app = Rails.application
+          session = ActionDispatch::Integration::Session.new(app)
+          session.post(
+            devices_url,
+            params: { device: { name: "RaceDevice #{SecureRandom.hex(4)}" } }.to_json,
+            headers: headers.merge("Content-Type" => "application/json", "Accept" => "application/json")
+          )
+          response_status = session.response.status
+          mutex.synchronize { results << response_status }
+        end
+      end
+      threads.each(&:join)
+
+      free_user.reload
+      expect(free_user.devices.count).to eq(2)
+      successes = results.count { |s| s == 201 }
+      conflicts = results.count { |s| s == 402 }
+      expect(successes).to eq(1)
+      expect(conflicts).to eq(4)
+    end
+  end
 end
