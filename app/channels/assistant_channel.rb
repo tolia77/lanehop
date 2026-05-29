@@ -103,7 +103,13 @@ class AssistantChannel < ApplicationCable::Channel
 
     # Owner-only gate for v1.4. The skeleton mirrors `CommandChannel#valid_web_subscription?`
     # so future shared-access widening is a one-line change.
-    device.user_id == user.id
+    return false unless device.user_id == user.id
+
+    # D-11 / ENF-05: passive ai_access gate. All tiers are true today, but the
+    # gate exists so a future AI-less tier or trial-flip rejects at subscribe time
+    # without re-touching this site. Channels cannot render HTTP; reject is the
+    # WS-native denial mechanism (transport split, 30-PATTERNS.md §assistant_channel).
+    PlanEntitlements.for(user).ai_access
   end
 
   def assistant_stream(user, device)
