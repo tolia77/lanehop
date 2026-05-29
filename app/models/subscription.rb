@@ -12,4 +12,43 @@ class Subscription < ApplicationRecord
   attribute :state, default: 0
 
   validates :state, presence: true
+
+  # Transitions to active from any prior state (pending→active on first subscribe,
+  # or past_due→active on recurring-success recovery). Sets token + period fields.
+  def activate!(token:, period_start:, period_end:)
+    update!(
+      state:        :active,
+      liqpay_token: token,
+      period_start: period_start,
+      period_end:   period_end
+    )
+  end
+
+  # Transitions to past_due (active→past_due on payment failure).
+  def mark_past_due!
+    update!(state: :past_due)
+  end
+
+  # Transitions to cancelled (from active or upgrading).
+  def cancel!
+    update!(state: :cancelled)
+  end
+
+  # Transitions to upgrading (active→upgrading before a plan change).
+  # Used by the upgrade orchestration (Plan 06) to guard against mid-upgrade Free revert.
+  def mark_upgrading!
+    update!(state: :upgrading)
+  end
+
+  # Transitions to expired (used by the period-end reconciliation job, Phase 32).
+  def expire!
+    update!(state: :expired)
+  end
+
+  # Updates period_end only; state is left unchanged (active row stays active).
+  # Only for recurring-success on an already-active row (D-10).
+  # Do NOT call this on a past_due row — use activate! instead to recover state.
+  def extend_period!(period_end:)
+    update!(period_end: period_end)
+  end
 end
