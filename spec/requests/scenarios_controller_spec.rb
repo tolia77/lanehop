@@ -192,6 +192,8 @@ RSpec.describe "/scenarios", type: :request do
   end
 
   describe "POST /scenarios/:id/duplicate" do
+    # Use a pro user so the scenario_limit (25) doesn't interfere with naming tests.
+    let!(:owner) { create(:user, plan_name: "pro") }
     let!(:src) { Scenario.create!(user: owner, name: "Original", command_steps: [valid_step]) }
 
     it "first copy is named '<name> (copy)'; subsequent are '(copy 2)' and '(copy 3)' (LIB-05)" do

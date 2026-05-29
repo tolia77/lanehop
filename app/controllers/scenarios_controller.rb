@@ -51,10 +51,21 @@ class ScenariosController < ApplicationController
     if verdicts.any? { |v| v[:decision] == "deny" }
       return render_policy_deny_422(verdicts)
     end
-    if scenario.save
-      render json: scenario_payload(scenario, verdicts), status: :created
-    else
-      render json: { errors: scenario.errors }, status: :unprocessable_entity
+
+    with_count_limit_lock(user_id: current_user.id, resource_type: "scenario") do
+      entitlements = PlanEntitlements.for(current_user)
+      current      = Scenario.where(user_id: current_user.id).count
+
+      if current >= entitlements.scenario_limit
+        render_plan_limit_reached(limit_name: "scenario_limit", entitlements: entitlements, current: current)
+        next
+      end
+
+      if scenario.save
+        render json: scenario_payload(scenario, verdicts), status: :created
+      else
+        render json: { errors: scenario.errors }, status: :unprocessable_entity
+      end
     end
   end
 
@@ -97,8 +108,19 @@ class ScenariosController < ApplicationController
     attrs["command_steps"] = (attrs["command_steps"] || []).map { |s| s.is_a?(Hash) ? s.merge("id" => nil) : s }
     copy = Scenario.new(attrs)
     verdicts = evaluate_verdicts(copy.command_steps)
-    copy.save!
-    render json: scenario_payload(copy, verdicts), status: :created
+
+    with_count_limit_lock(user_id: current_user.id, resource_type: "scenario") do
+      entitlements = PlanEntitlements.for(current_user)
+      current      = Scenario.where(user_id: current_user.id).count
+
+      if current >= entitlements.scenario_limit
+        render_plan_limit_reached(limit_name: "scenario_limit", entitlements: entitlements, current: current)
+        next
+      end
+
+      copy.save!
+      render json: scenario_payload(copy, verdicts), status: :created
+    end
   end
 
   # POLICY-01: per-step verdicts under the device's platform_name.
