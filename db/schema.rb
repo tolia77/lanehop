@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_30_000004) do
+ActiveRecord::Schema[8.0].define(version: 2026_05_30_000005) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -194,7 +194,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_000004) do
     t.integer "role"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.uuid "plan_id", default: "8749705f-417b-4c58-b3e4-5e4caac9fc7a", null: false
+    t.uuid "plan_id", null: false
     t.index ["plan_id"], name: "index_users_on_plan_id"
   end
 

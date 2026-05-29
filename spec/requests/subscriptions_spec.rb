@@ -105,6 +105,39 @@ RSpec.describe "/subscriptions", type: :request do
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, as: :json
           expect(response).to have_http_status(:unauthorized)
         end
+
+        # WR-07: result_url is attacker-controllable and signed into the blob, so it
+        # must be validated against a host allowlist before signing (open-redirect guard).
+        context "result_url validation" do
+          def signed_result_url(response)
+            data = JSON.parse(response.body)["data"]
+            JSON.parse(Base64.decode64(data))["result_url"]
+          end
+
+          it "includes an allowlisted-host result_url in the signed blob" do
+            headers = auth_for(user)
+            post checkout_subscriptions_path,
+                 params: { plan_id: pro_plan.id, result_url: "https://app.kokhan.me/billing/done" },
+                 headers: headers, as: :json
+            expect(signed_result_url(response)).to eq("https://app.kokhan.me/billing/done")
+          end
+
+          it "drops a result_url whose host is not allowlisted (open-redirect guard)" do
+            headers = auth_for(user)
+            post checkout_subscriptions_path,
+                 params: { plan_id: pro_plan.id, result_url: "https://evil.example.com/phish" },
+                 headers: headers, as: :json
+            expect(signed_result_url(response)).to be_nil
+          end
+
+          it "drops a malformed result_url" do
+            headers = auth_for(user)
+            post checkout_subscriptions_path,
+                 params: { plan_id: pro_plan.id, result_url: "javascript:alert(1)" },
+                 headers: headers, as: :json
+            expect(signed_result_url(response)).to be_nil
+          end
+        end
       end
 
       context "with the free plan" do

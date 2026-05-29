@@ -39,28 +39,9 @@ class SubscriptionsController < ApplicationController
       return
     end
 
-    # Create the pending subscription row before signing (D-09).
-    subscription = current_user.subscriptions.create!(plan: plan, state: :pending)
+    subscription = create_pending_subscription!(plan)
 
-    # Use the subscription UUID as the LiqPay order_id (Claude's Discretion / D-09).
-    # Must be set before the blob is signed so the webhook can correlate the callback.
-    subscription.update!(liqpay_order_id: subscription.id)
-
-    amount_uah = plan.monthly_price / 100.0
-
-    checkout_data = LiqPayClient.new.checkout_params(
-      "action"                => "subscribe",
-      "amount"                => format("%.2f", amount_uah),
-      "currency"              => "UAH",
-      "description"           => "ReControl #{plan.name.capitalize} — monthly",
-      "order_id"              => subscription.id,
-      "subscribe_date_start"  => Time.current.iso8601,
-      "subscribe_periodicity" => "month",
-      "result_url"            => params[:result_url],
-      "server_url"            => liqpay_callback_url
-    )
-
-    render json: checkout_data, status: :ok
+    render json: checkout_blob_for(plan, subscription), status: :ok
   end
 
   # GET /subscriptions/status
@@ -190,24 +171,9 @@ class SubscriptionsController < ApplicationController
     end
 
     # Create a new pending subscription for the target plan (D-08/D-09).
-    new_sub = current_user.subscriptions.create!(plan: target, state: :pending)
-    new_sub.update!(liqpay_order_id: new_sub.id)
+    new_sub = create_pending_subscription!(target)
 
-    amount_uah = target.monthly_price / 100.0
-
-    checkout_data = LiqPayClient.new.checkout_params(
-      "action"                => "subscribe",
-      "amount"                => format("%.2f", amount_uah),
-      "currency"              => "UAH",
-      "description"           => "ReControl #{target.name.capitalize} — monthly",
-      "order_id"              => new_sub.id,
-      "subscribe_date_start"  => Time.current.iso8601,
-      "subscribe_periodicity" => "month",
-      "result_url"            => params[:result_url],
-      "server_url"            => liqpay_callback_url
-    )
-
-    render json: checkout_data, status: :ok
+    render json: checkout_blob_for(target, new_sub), status: :ok
   end
 
   # DOWNGRADE: deferred to period end (D-11/D-14).
@@ -231,5 +197,53 @@ class SubscriptionsController < ApplicationController
     end
 
     render json: { status: "downgrade_scheduled", scheduled_plan: target.name }, status: :ok
+  end
+
+  # Creates a pending subscription whose id IS its liqpay_order_id, in a single INSERT.
+  # A non-atomic create-then-update could die between statements and strand a pending
+  # row with a NULL order_id the webhook can never correlate (CR-03).
+  def create_pending_subscription!(plan)
+    order_id = SecureRandom.uuid
+    current_user.subscriptions.create!(
+      id: order_id, liqpay_order_id: order_id, plan: plan, state: :pending
+    )
+  end
+
+  # Builds the server-signed LiqPay checkout blob. Amount is formatted straight from
+  # integer kopiyky (no intermediate float) to avoid money rounding drift (WR-01).
+  def checkout_blob_for(plan, subscription)
+    LiqPayClient.new.checkout_params(
+      "action"                => "subscribe",
+      "amount"                => format("%d.%02d", plan.monthly_price / 100, plan.monthly_price % 100),
+      "currency"              => "UAH",
+      "description"           => "ReControl #{plan.name.capitalize} — monthly",
+      "order_id"              => subscription.id,
+      "subscribe_date_start"  => Time.current.iso8601,
+      "subscribe_periodicity" => "month",
+      "result_url"            => safe_result_url,
+      "server_url"            => liqpay_callback_url
+    )
+  end
+
+  # The browser post-payment redirect target. Taken from the client but validated
+  # against a host allowlist before signing — an attacker-controlled result_url is an
+  # open-redirect/phishing vector (WR-07). Returns nil (LiqPay omits the redirect) when
+  # the URL is malformed or its host is not allowlisted. Status polling does not depend
+  # on it, so dropping it degrades gracefully.
+  def safe_result_url
+    raw = params[:result_url].to_s.strip
+    return nil if raw.blank?
+
+    uri = URI.parse(raw)
+    return nil unless %w[http https].include?(uri.scheme) && uri.host.present?
+
+    allowed = ENV.fetch("LIQPAY_RESULT_URL_HOSTS", "localhost,127.0.0.1,kokhan.me")
+                 .split(",").map(&:strip).reject(&:blank?)
+    return raw if allowed.any? { |h| uri.host == h || uri.host.end_with?(".#{h}") }
+
+    Rails.logger.warn "[LiqPay] rejected result_url with disallowed host: #{uri.host}"
+    nil
+  rescue URI::InvalidURIError
+    nil
   end
 end
