@@ -20,10 +20,18 @@ RSpec.describe "Rails.application.config.filter_parameters" do
     expect(out["user_id"]).to eq(1)
   end
 
-  it "filters nested hashes (e.g. messages: [{content: ...}])" do
+  it "filters nested hashes (e.g. payload: {messages: [{content: ...}]})" do
     pf = ActiveSupport::ParameterFilter.new(filters)
-    out = pf.filter("data" => { "messages" => [{ "content" => "leak", "role" => "user" }] })
-    expect(out.dig("data", "messages")).to eq("[FILTERED]")
+    out = pf.filter("payload" => { "messages" => [{ "content" => "leak", "role" => "user" }] })
+    expect(out.dig("payload", "messages")).to eq("[FILTERED]")
+  end
+
+  it "filters the Phase 31 LiqPay callback fields (:data, :signature) wholesale" do
+    pf = ActiveSupport::ParameterFilter.new(filters)
+    out = pf.filter("data" => "base64blob", "signature" => "sig", "order_id" => "ok")
+    expect(out["data"]).to eq("[FILTERED]")
+    expect(out["signature"]).to eq("[FILTERED]")
+    expect(out["order_id"]).to eq("ok")
   end
 
   it "still passes through non-sensitive params" do

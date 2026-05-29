@@ -15,8 +15,9 @@ RSpec.describe Plan, type: :model do
 
   describe "validations" do
     it "is valid with name, monthly_price, and currency" do
-      plan = build(:plan)
-      expect(plan).to be_valid
+      # The four tier names are seeded reference data, so a brand-new plan would
+      # collide on the uniqueness index. Assert a seeded row passes validations.
+      expect(Plan.find_by(name: "pro")).to be_valid
     end
 
     it "requires name to be present" do
@@ -55,8 +56,9 @@ RSpec.describe Plan, type: :model do
     end
 
     it "accepts monthly_price of 0 (free tier)" do
-      plan = build(:plan, :free)
-      expect(plan).to be_valid
+      # The seeded free tier has monthly_price 0 and is valid.
+      expect(Plan.free).to be_valid
+      expect(Plan.free.monthly_price).to eq(0)
     end
 
     it "requires currency to be present" do
@@ -68,14 +70,14 @@ RSpec.describe Plan, type: :model do
 
   describe "uniqueness" do
     it "rejects a duplicate name at the model-validation level" do
-      create(:plan, :free)
+      # free is already present as seeded reference data.
       duplicate = build(:plan, :free)
       expect(duplicate).not_to be_valid
       expect(duplicate.errors[:name]).to include("has already been taken")
     end
 
     it "raises ActiveRecord::RecordNotUnique at the DB level when validation is bypassed" do
-      create(:plan, :free)
+      # free is already present as seeded reference data.
       duplicate = build(:plan, :free)
       # Skip model validations to hit the DB unique index directly.
       expect { duplicate.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)

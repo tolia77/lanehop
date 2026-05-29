@@ -49,6 +49,14 @@ RSpec.configure do |config|
   ]
   config.include FactoryBot::Syntax::Methods
 
+  # Plans are reference data: the test DB is built from schema.rb (db:test:prepare),
+  # which never runs the inline seed in the create_plans migration. Without the four
+  # tiers present, the users.plan_id FK has nothing to point at. Seed them once,
+  # outside the per-example transaction, so every spec sees them.
+  config.before(:suite) do
+    Rails.application.load_seed
+  end
+
   # If you're not using ActiveRecord, or you'd prefer not to run each of your
   # examples within a transaction, remove the following line or assign false
   # instead of true.

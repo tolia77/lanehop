@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe Subscription, type: :model do
   let(:user) { create(:user) }
-  let(:plan) { create(:plan) }
+  let(:plan) { Plan.find_by(name: "pro") }
 
   describe "enum states" do
     it "maps the six states to integers 0..5" do

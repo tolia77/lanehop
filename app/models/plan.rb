@@ -12,6 +12,12 @@ class Plan < ApplicationRecord
             numericality: { greater_than_or_equal_to: 0, only_integer: true }
   validates :currency, presence: true
 
+  # The default tier every new user lands on. Resolved by name, not by a
+  # hardcoded UUID, so it survives plan re-seeds across environments.
+  def self.free
+    find_by(name: "free")
+  end
+
   # Predicate consumed by the checkout guard (free plan has no LiqPay checkout).
   def free?
     name == "free"
