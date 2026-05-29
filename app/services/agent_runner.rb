@@ -204,7 +204,10 @@ class AgentRunner
     end
   rescue AiUsage::QuotaExceededError => e
     Rails.logger.warn "[AgentRunner] quota exceeded: user=#{@user.id} used=#{e.tokens_used}/#{e.limit}"
-    broadcast_done(:quota, tokens_used: e.tokens_used, limit: e.limit)
+    # ENF-04: broadcast_done(:quota) is the WS equivalent of the HTTP 402 plan_limit_reached
+    # envelope. limit_name carries the same semantic key as the HTTP shape (D-03) WITHOUT
+    # forcing the HTTP renderer onto the WS transport (transport split, 30-PATTERNS.md).
+    broadcast_done(:quota, tokens_used: e.tokens_used, limit: e.limit, limit_name: "ai_token_limit")
   rescue OpenRouterClient::OpenRouterError => e
     Rails.logger.warn "[AgentRunner] openrouter error: #{e.class}"
     broadcast_error(source: "openrouter", message: e.message)
