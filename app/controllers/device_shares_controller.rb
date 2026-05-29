@@ -52,6 +52,12 @@ class DeviceSharesController < ApplicationController
       return
     end
 
+    entitlements = PlanEntitlements.for(device.user)
+    unless entitlements.device_sharing
+      render_plan_limit_reached(limit_name: "device_sharing", entitlements: entitlements, current: 0)
+      return
+    end
+
     attrs = build_share_attributes(create_params)
     return if performed? # user lookup failed
 
