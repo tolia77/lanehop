@@ -28,7 +28,7 @@ module CountLimitGuardable
       ActiveRecord::Base.connection.exec_query(
         "SELECT pg_advisory_xact_lock($1, $2)",
         "PlanLimit Lock",
-        [advisory_int4(user_id), RESOURCE_KEYS.fetch(resource_type)]
+        [ advisory_int4(user_id), RESOURCE_KEYS.fetch(resource_type) ]
       )
       yield
     end
@@ -39,6 +39,6 @@ module CountLimitGuardable
   # Zlib.crc32 collisions across distinct UUIDs only cause harmless
   # over-serialization, never a cap bypass (T-30-03 — accepted risk).
   def advisory_int4(uuid)
-    [Zlib.crc32(uuid.to_s)].pack("L").unpack1("l")
+    [ Zlib.crc32(uuid.to_s) ].pack("L").unpack1("l")
   end
 end
