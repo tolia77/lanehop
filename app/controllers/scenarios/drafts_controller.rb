@@ -7,19 +7,21 @@
 # Plans 23-01..23-05 in the exact order locked by AI-SPEC §4 "Core Pattern":
 #
 #   1. Empty-prompt guard (400 prompt_required)
-#   2. Locale resolution from Accept-Language (whitelist en|uk, default :en)
-#   3. Token-cap pre-check (AiUsage.refuse_if_exceeded! → 429 tokens_exceeded)
-#   4. OpenRouter strict-mode JSON-schema completion
-#   5. dry-schema re-validation (defense-in-depth — 422 draft_unparseable)
-#   6. Per-step CommandPolicy.evaluate gate (422 draft_unsafe on :deny)
-#   7. Per-step dry-intent annotation (amber-warning metadata)
-#   8. AiUsage.charge! tokens (shared ledger with v1.4 assistant)
-#   9. AiUsage.charge_draft! daily counter (AI-07 independent cap)
-#  10. Render 200 {draft:, quota:}
+#   2. ai_access gate (D-11) — passive; always passes today, gate exists for future
+#   3. Locale resolution from Accept-Language (whitelist en|uk, default :en)
+#   4. Draft cap pre-check (AiUsage.refuse_if_drafts_exceeded! → 402 ai_draft_limit, D-09)
+#   5. Token-cap pre-check (AiUsage.refuse_if_exceeded! → 402 ai_token_limit)
+#   6. OpenRouter strict-mode JSON-schema completion
+#   7. dry-schema re-validation (defense-in-depth — 422 draft_unparseable)
+#   8. Per-step CommandPolicy.evaluate gate (422 draft_unsafe on :deny)
+#   9. Per-step dry-intent annotation (amber-warning metadata)
+#  10. AiUsage.charge! tokens (shared ledger with v1.4 assistant)
+#  11. AiUsage.charge_draft! daily counter (AI-07 independent cap)
+#  12. Render 200 {draft:, quota:}
 #
 # Rescue order matters — AiUsage::DraftAttemptsExceededError MUST come before
-# its parent QuotaExceededError so the draft-cap 429 disambiguates from the
-# token-cap 429 (per Plan 23-02 design).
+# its parent QuotaExceededError so the draft-cap 402 disambiguates from the
+# token-cap 402 (per Plan 23-02 design).
 #
 # Locale plumbing (D-09 / VERIFY-09): no `set_locale` chain exists in the
 # backend (RESEARCH Pitfall #4). This controller parses Accept-Language inline:
@@ -36,7 +38,22 @@ class Scenarios::DraftsController < ApplicationController
     prompt = params[:prompt].to_s
     return render_error(:bad_request, "prompt_required") if prompt.strip.empty?
 
+    # ai_access gate (D-11) — passive; all tiers have ai_access true today,
+    # but the gate must exist so a future AI-less tier works without re-touching
+    # this controller. Returns 402 plan_limit_reached / ai_access if false.
+    entitlements = PlanEntitlements.for(current_user)
+    unless entitlements.ai_access
+      return render_plan_limit_reached(limit_name: "ai_access", entitlements: entitlements, current: 0)
+    end
+
     locale = resolve_locale_from_request
+
+    # Draft cap pre-check (D-09) — refuse before paying OpenRouter.
+    # Free users (ai_draft_daily_limit 0) are refused here with 402
+    # plan_limit_reached / ai_draft_limit before any OpenRouter call,
+    # so no API cost is burned. Raises DraftAttemptsExceededError (subclass
+    # of QuotaExceededError) — caught by the migrated rescue below.
+    AiUsage.refuse_if_drafts_exceeded!(current_user)
 
     # Token-cap pre-check — refuse before paying OpenRouter (AI-06).
     AiUsage.refuse_if_exceeded!(current_user)
@@ -109,12 +126,18 @@ class Scenarios::DraftsController < ApplicationController
       }
     }
   rescue AiUsage::DraftAttemptsExceededError
-    # MUST come before QuotaExceededError — it's a subclass (Plan 23-02).
-    render_error(:too_many_requests, "draft_attempts_exceeded",
-                 reset_at: Date.current.next_day.beginning_of_day.iso8601)
+    # MUST come before QuotaExceededError — it's a subclass (Plan 23-02, D-01).
+    render_plan_limit_reached(
+      limit_name:   "ai_draft_limit",
+      entitlements: PlanEntitlements.for(current_user),
+      current:      AiUsage.current_drafts_count(current_user)
+    )
   rescue AiUsage::QuotaExceededError
-    render_error(:too_many_requests, "tokens_exceeded",
-                 reset_at: Date.current.next_day.beginning_of_day.iso8601)
+    render_plan_limit_reached(
+      limit_name:   "ai_token_limit",
+      entitlements: PlanEntitlements.for(current_user),
+      current:      AiUsage.current_total(current_user)
+    )
   rescue OpenRouterClient::RateLimitError
     render_error(:too_many_requests, "upstream_rate_limited")
   rescue OpenRouterClient::NetworkError
