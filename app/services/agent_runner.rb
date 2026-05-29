@@ -392,7 +392,7 @@ class AgentRunner
   end
 
   def maybe_emit_quota_warning(new_total)
-    limit = AiUsage::ROLE_LIMITS.fetch(@user.role.to_s)
+    limit = PlanEntitlements.for(@user).ai_daily_token_limit
     return unless new_total >= (0.8 * limit)
 
     should_emit = if @quota_warning_emitted.respond_to?(:compare_and_set)

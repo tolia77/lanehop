@@ -138,7 +138,7 @@ RSpec.describe "AgentRunner safety and quota integration" do
     concurrency_level = 4
     calls_per_thread = 30
     delta_per_call = 100
-    role_limit = AiUsage::ROLE_LIMITS.fetch("client")
+    role_limit = PlanEntitlements.for(user).ai_daily_token_limit
 
     expect(ActiveRecord::Base.connection_pool.size).to be >= 5
 

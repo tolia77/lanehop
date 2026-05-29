@@ -97,9 +97,9 @@ class Scenarios::DraftsController < ApplicationController
       draft: draft.merge("command_steps" => annotated_steps),
       quota: {
         tokens_used:  AiUsage.current_total(current_user),
-        tokens_limit: AiUsage::ROLE_LIMITS.fetch(current_user.role.to_s),
+        tokens_limit: PlanEntitlements.for(current_user).ai_daily_token_limit,
         drafts_used:  AiUsage.current_drafts_count(current_user),
-        drafts_limit: AiUsage::DRAFTS_DAILY_LIMIT
+        drafts_limit: PlanEntitlements.for(current_user).ai_draft_daily_limit
       },
       # Phase 23 / Plan 23-11 (AI-10): surface the OpenRouter per-call token
       # total so the frontend can forward it on [Accept and save] for

@@ -565,8 +565,9 @@ RSpec.describe AgentRunner do
       )
     end
 
+    # Seed at 80% of the Free plan limit (2000 * 0.8 = 1600) so the next charge crosses the threshold.
     before do
-      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 79_500)
+      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 1_580)
     end
 
     it "emits quota_warning exactly once when crossing 80%" do
@@ -575,10 +576,10 @@ RSpec.describe AgentRunner do
         invocations += 1
         if invocations == 1
           ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [] },
-           { "prompt_tokens" => 600, "completion_tokens" => 400 }]
+           { "prompt_tokens" => 10, "completion_tokens" => 15 }]
         else
           ["stop", { "role" => "assistant", "content" => "done" },
-           { "prompt_tokens" => 600, "completion_tokens" => 400 }]
+           { "prompt_tokens" => 10, "completion_tokens" => 15 }]
         end
       end
 
@@ -586,7 +587,7 @@ RSpec.describe AgentRunner do
       quota_warns = captured.select { |_, p| p[:type] == "quota_warning" }
       expect(quota_warns.size).to eq(1)
       expect(quota_warns.first[1][:percent]).to eq(80)
-      expect(quota_warns.first[1][:limit]).to eq(100_000)
+      expect(quota_warns.first[1][:limit]).to eq(PlanEntitlements.for(client_user).ai_daily_token_limit)
     end
   end
 
@@ -601,8 +602,9 @@ RSpec.describe AgentRunner do
       )
     end
 
+    # Seed near the Free plan limit (2000) so the next charge pushes past it.
     before do
-      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 99_900)
+      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 1_900)
     end
 
     it "broadcasts done(:quota) when AiUsage.charge! raises QuotaExceededError" do
@@ -613,13 +615,13 @@ RSpec.describe AgentRunner do
       make_client_runner.run
       done = captured.reverse.find { |_, p| p[:type] == "done" }
       expect(done[1][:stop_reason]).to eq("quota")
-      expect(done[1][:tokens_used]).to be >= 100_000
-      expect(done[1][:limit]).to eq(100_000)
+      expect(done[1][:tokens_used]).to be >= PlanEntitlements.for(client_user).ai_daily_token_limit
+      expect(done[1][:limit]).to eq(PlanEntitlements.for(client_user).ai_daily_token_limit)
     end
 
     it "refuses pre-call when already at limit (QUOTA-04 pre-call check)" do
       AiUsage.where(user: client_user, usage_date: Date.current).delete_all
-      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 100_001)
+      AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 2_001)
 
       expect(client).not_to receive(:stream_chat_completion)
       make_client_runner.run

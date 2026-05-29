@@ -107,8 +107,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("find_delete")
 
     # Quota envelope shape.
-    expect(body["quota"]["drafts_limit"]).to eq(30)
-    expect(body["quota"]["tokens_limit"]).to eq(AiUsage::ROLE_LIMITS.fetch("client"))
+    expect(body["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(user).ai_draft_daily_limit)
+    expect(body["quota"]["tokens_limit"]).to eq(PlanEntitlements.for(user).ai_daily_token_limit)
     expect(body["quota"]["drafts_used"]).to eq(1)
     expect(body["quota"]["tokens_used"]).to be >= 360
   end
@@ -156,7 +156,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
   # ── 7 ─────────────────────────────────────────────────────────────────────
   it "returns 429 tokens_exceeded WITHOUT calling OpenRouter when token cap already hit" do
     # Pre-populate AiUsage at the cap for `user` so refuse_if_exceeded! fires.
-    AiUsage.charge!(user, input_tokens: AiUsage::ROLE_LIMITS.fetch("client"), output_tokens: 0)
+    AiUsage.charge!(user, input_tokens: PlanEntitlements.for(user).ai_daily_token_limit, output_tokens: 0)
 
     expect(OpenRouterClient).not_to receive(:new)
     expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
@@ -246,7 +246,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
   # ── 13a (VERIFY-07 tokens-cap dependency) ─────────────────────────────────
   it "VERIFY-07 — exhausted tokens cap blocks drafts AND does NOT increment scenario_drafts_count" do
-    AiUsage.charge!(user, input_tokens: AiUsage::ROLE_LIMITS.fetch("client"), output_tokens: 0)
+    AiUsage.charge!(user, input_tokens: PlanEntitlements.for(user).ai_daily_token_limit, output_tokens: 0)
 
     expect { post "/scenarios/drafts", headers: headers, params: { prompt: "anything" } }
       .not_to change { AiUsage.current_drafts_count(user) }
