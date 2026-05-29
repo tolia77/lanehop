@@ -4,6 +4,8 @@ class ApplicationController < ActionController::API
   include JWTUtils
   include ActionController::Cookies
   include Authentication
+  include PlanLimitRenderable
+  include CountLimitGuardable
 
   def authenticate_user!
     unless authorized?
