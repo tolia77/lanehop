@@ -1,0 +1,348 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+RSpec.describe SubscriptionReconciliationJob, type: :job do
+  # ---------------------------------------------------------------------------
+  # Helpers
+  # ---------------------------------------------------------------------------
+
+  def free_plan
+    Plan.find_by(name: "free") || create(:plan, :free)
+  end
+
+  def pro_plan
+    Plan.find_by(name: "pro") || create(:plan)
+  end
+
+  def advanced_plan
+    Plan.find_by(name: "advanced") || create(:plan, :advanced)
+  end
+
+  # Create a subscription AND set the subscription owner's plan to match the
+  # subscription's plan (simulating how a real activation would work).
+  def subscribed_user_with(traits, plan: nil)
+    p = plan || pro_plan
+    user = create(:user, plan: p)
+    sub  = create(:subscription, *traits, user: user, plan: p)
+    [user, sub]
+  end
+
+  # Build a past_due clock-anchor event (the event mark_past_due! writes).
+  def past_due_event_for(sub, created_at:)
+    ev = create(:subscription_event,
+                subscription: sub,
+                user:         sub.user,
+                event_type:   "state_transitioned",
+                to_state:     "past_due",
+                created_at:   created_at)
+    SubscriptionEvent.where(id: ev.id).update_all(created_at: created_at)
+    ev
+  end
+
+  # Build a dunning-guard event.
+  def dunning_event_for(sub, event_type:, created_at:)
+    ev = create(:subscription_event,
+                subscription: sub,
+                user:         sub.user,
+                event_type:   event_type,
+                created_at:   created_at)
+    SubscriptionEvent.where(id: ev.id).update_all(created_at: created_at)
+    ev
+  end
+
+  # ---------------------------------------------------------------------------
+  # Constant checks
+  # ---------------------------------------------------------------------------
+
+  describe "named constants" do
+    it "GRACE_WINDOW is 36 hours" do
+      expect(described_class::GRACE_WINDOW).to eq(36.hours)
+    end
+
+    it "PAST_DUE_DAYS is 7" do
+      expect(described_class::PAST_DUE_DAYS).to eq(7)
+    end
+
+    it "REMINDER_DELAY is 3 days" do
+      expect(described_class::REMINDER_DELAY).to eq(3.days)
+    end
+
+    it "DUNNING_FAILURE_EVENT is a non-empty string" do
+      expect(described_class::DUNNING_FAILURE_EVENT).to be_a(String).and(be_present)
+    end
+
+    it "DUNNING_REMINDER_EVENT is a non-empty string" do
+      expect(described_class::DUNNING_REMINDER_EVENT).to be_a(String).and(be_present)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 1 — apply_scheduled_downgrades (D-01)
+  # ---------------------------------------------------------------------------
+
+  describe "Pass 1: apply_scheduled_downgrades (D-01)" do
+    it "applies the scheduled downgrade when period_end is past the grace window" do
+      adv = advanced_plan
+      user = create(:user, plan: adv)
+      sub  = create(:subscription, :active,
+                    user:              user,
+                    plan:              adv,
+                    scheduled_plan_id: pro_plan.id,
+                    period_end:        48.hours.ago)
+
+      described_class.new.perform
+
+      sub.reload
+      expect(sub.plan_id).to eq(pro_plan.id)
+      expect(sub.scheduled_plan_id).to be_nil
+      expect(sub.period_end).to be > Time.current   # rolled ~1 month forward
+      expect(sub.state).to eq("active")
+      user.reload
+      expect(user.plan_id).to eq(pro_plan.id)
+
+      ev = sub.subscription_events.find_by(event_type: "downgrade_applied")
+      expect(ev).to be_present
+      expect(ev.metadata["to_plan_id"]).to eq(pro_plan.id)
+    end
+
+    it "does not apply the downgrade if period_end is inside the grace window" do
+      adv = advanced_plan
+      user = create(:user, plan: adv)
+      sub  = create(:subscription, :active,
+                    user:              user,
+                    plan:              adv,
+                    scheduled_plan_id: pro_plan.id,
+                    period_end:        12.hours.ago)
+
+      described_class.new.perform
+
+      sub.reload
+      expect(sub.scheduled_plan_id).to eq(pro_plan.id)  # unchanged
+      expect(sub.state).to eq("active")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 2 — expire_lapsed_active (BILL-01)
+  # ---------------------------------------------------------------------------
+
+  describe "Pass 2: expire_lapsed_active (BILL-01)" do
+    it "expires an active sub whose period_end is beyond the grace window" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      # Force period_end outside grace window
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+      expect(user.reload.plan.name).to eq("free")
+    end
+
+    it "leaves an active sub inside the grace window untouched" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      Subscription.where(id: sub.id).update_all(period_end: 12.hours.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("active")
+      expect(user.reload.plan.name).to eq("pro")
+    end
+
+    it "appends an expired event with reason grace_window_elapsed" do
+      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      ev = sub.subscription_events.find_by(event_type: "expired")
+      expect(ev).to be_present
+      expect(ev.metadata["reason"]).to eq("grace_window_elapsed")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 3 — expire_aged_past_due (BILL-02)
+  # ---------------------------------------------------------------------------
+
+  describe "Pass 3: expire_aged_past_due (BILL-02)" do
+    it "expires a past_due sub whose past_due event is older than 7 days" do
+      user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      past_due_event_for(sub, created_at: 8.days.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+      expect(user.reload.plan.name).to eq("free")
+    end
+
+    it "leaves a past_due sub whose past_due event is only 2 days old untouched" do
+      user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      past_due_event_for(sub, created_at: 2.days.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("past_due")
+      expect(user.reload.plan.name).to eq("pro")
+    end
+
+    it "appends an expired event with reason 7_day_past_due_grace_elapsed" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      past_due_event_for(sub, created_at: 8.days.ago)
+
+      described_class.new.perform
+
+      ev = sub.subscription_events.find_by(event_type: "expired", from_state: "past_due")
+      expect(ev).to be_present
+      expect(ev.metadata["reason"]).to eq("7_day_past_due_grace_elapsed")
+    end
+
+    it "does not expire a past_due sub with no past_due event (clock not yet anchored)" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      # deliberately add no past_due clock event
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("past_due")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 4 — send_dunning_emails (BILL-03)
+  # ---------------------------------------------------------------------------
+
+  describe "Pass 4: send_dunning_emails (BILL-03)" do
+    before { ActionMailer::Base.delivery_method = :test }
+
+    it "enqueues a payment_failure email and writes a dunning_email_failure event when no prior failure event" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      # No dunning events yet
+
+      expect {
+        described_class.new.perform
+      }.to have_enqueued_mail(SubscriptionMailer, :payment_failure).with(sub)
+
+      ev = sub.subscription_events.find_by(event_type: described_class::DUNNING_FAILURE_EVENT)
+      expect(ev).to be_present
+    end
+
+    it "enqueues a payment_reminder when the failure event is >= 3 days old and no reminder yet" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      dunning_event_for(sub,
+                        event_type: described_class::DUNNING_FAILURE_EVENT,
+                        created_at: 4.days.ago)
+
+      expect {
+        described_class.new.perform
+      }.to have_enqueued_mail(SubscriptionMailer, :payment_reminder).with(sub)
+
+      ev = sub.subscription_events.find_by(event_type: described_class::DUNNING_REMINDER_EVENT)
+      expect(ev).to be_present
+    end
+
+    it "does NOT enqueue any mail when the failure event is only 1 hour old" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      dunning_event_for(sub,
+                        event_type: described_class::DUNNING_FAILURE_EVENT,
+                        created_at: 1.hour.ago)
+
+      expect {
+        described_class.new.perform
+      }.not_to have_enqueued_mail(SubscriptionMailer)
+    end
+
+    it "does NOT send a duplicate failure email when one already exists" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      dunning_event_for(sub,
+                        event_type: described_class::DUNNING_FAILURE_EVENT,
+                        created_at: 1.hour.ago)
+
+      described_class.new.perform
+
+      expect(
+        sub.subscription_events.where(event_type: described_class::DUNNING_FAILURE_EVENT).count
+      ).to eq(1)
+    end
+
+    it "does NOT send a duplicate reminder when one already exists" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      dunning_event_for(sub,
+                        event_type: described_class::DUNNING_FAILURE_EVENT,
+                        created_at: 4.days.ago)
+      dunning_event_for(sub,
+                        event_type: described_class::DUNNING_REMINDER_EVENT,
+                        created_at: 1.hour.ago)
+
+      expect {
+        described_class.new.perform
+      }.not_to have_enqueued_mail(SubscriptionMailer)
+    end
+
+    it "exercises the localized dunning path (uk locale)" do
+      user = create(:user, plan: pro_plan, locale: "uk")
+      sub  = create(:subscription, :past_due, user: user, plan: pro_plan)
+
+      expect {
+        described_class.new.perform
+      }.to have_enqueued_mail(SubscriptionMailer, :payment_failure).with(sub)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Idempotency
+  # ---------------------------------------------------------------------------
+
+  describe "idempotency" do
+    it "processes lapsed active rows on first run and zero on second run" do
+      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      first_result  = described_class.new.perform
+      second_result = described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+      # Second run is a no-op (already expired — excluded by state scope)
+      expect(
+        SubscriptionEvent.where(subscription: sub, event_type: "expired").count
+      ).to eq(1)
+    end
+
+    it "sends dunning email once and does not double-send on repeated runs" do
+      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+
+      described_class.new.perform
+      described_class.new.perform
+
+      expect(
+        sub.subscription_events.where(event_type: described_class::DUNNING_FAILURE_EVENT).count
+      ).to eq(1)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # D-02 non-destructive revert
+  # ---------------------------------------------------------------------------
+
+  describe "D-02: non-destructive revert to Free" do
+    it "expires the subscription but does NOT delete the user's devices" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      device = create(:device, user: user)
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+      expect(user.reload.plan.name).to eq("free")
+      expect(Device.exists?(device.id)).to be(true)
+    end
+
+    it "does not delete the user record itself" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(User.exists?(user.id)).to be(true)
+    end
+  end
+end
