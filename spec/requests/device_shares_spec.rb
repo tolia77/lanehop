@@ -5,7 +5,7 @@ RSpec.describe '/device-shares', type: :request do
   include AuthHelpers
 
   let(:password) { 'Password123' }
-  let!(:owner) { create(:user, password: password) }
+  let!(:owner) { create(:user, plan_name: 'pro', password: password) }
   let!(:recipient) { create(:user, password: password) }
   let!(:admin) { create(:user, :admin, password: password) }
   let!(:device) { create(:device, user: owner, name: 'Owner PC') }
@@ -107,6 +107,50 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { device_id: SecureRandom.uuid, user_id: recipient.id, permissions_group_id: group.id } }
       post device_shares_url, headers: headers, params: params, as: :json
       expect(response).to have_http_status(:not_found)
+    end
+
+    context 'ENF-03: device_sharing boolean gate' do
+      let!(:free_owner) { create(:user, plan_name: 'free', password: password) }
+      let!(:free_device) { create(:device, user: free_owner, name: 'Free PC') }
+      let!(:free_group) { create(:permissions_group, user: free_owner, name: 'Free PG', see_screen: true) }
+
+      it 'blocks a Free owner from creating a share (402 plan_limit_reached)' do
+        signed = sign_in_user(free_owner)
+        headers = auth_headers(signed[:access_token], signed[:refresh_token])
+        params = { device_share: { device_id: free_device.id, user_id: recipient.id, permissions_group_id: free_group.id } }
+        expect {
+          post device_shares_url, headers: headers, params: params, as: :json
+        }.not_to change(DeviceShare, :count)
+        expect(response).to have_http_status(:payment_required)
+        body = JSON.parse(response.body)
+        expect(body['error']).to eq('plan_limit_reached')
+        expect(body['limit_name']).to eq('device_sharing')
+        expect(body).not_to have_key('reset_at')
+      end
+
+      it 'allows a paid owner (pro) to create a share (gate transparent)' do
+        signed = sign_in_user(owner)
+        headers = auth_headers(signed[:access_token], signed[:refresh_token])
+        params = { device_share: { device_id: device.id, user_id: recipient.id, permissions_group_id: group.id } }
+        expect {
+          post device_shares_url, headers: headers, params: params, as: :json
+        }.to change(DeviceShare, :count).by(1)
+        expect(response).to have_http_status(:created)
+      end
+
+      it 'blocks admin acting on a Free owner device (D-08 owner-subject semantics)' do
+        signed = sign_in_user(admin)
+        headers = auth_headers(signed[:access_token], signed[:refresh_token])
+        params = { device_share: { device_id: free_device.id, user_id: recipient.id, permissions_group_id: free_group.id } }
+        expect {
+          post device_shares_url, headers: headers, params: params, as: :json
+        }.not_to change(DeviceShare, :count)
+        expect(response).to have_http_status(:payment_required)
+        body = JSON.parse(response.body)
+        expect(body['error']).to eq('plan_limit_reached')
+        expect(body['limit_name']).to eq('device_sharing')
+        expect(body).not_to have_key('reset_at')
+      end
     end
   end
 
