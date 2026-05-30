@@ -101,6 +101,15 @@ RSpec.describe "/subscriptions", type: :request do
           expect(body["action_url"]).to eq("https://www.liqpay.ua/api/3/checkout")
         end
 
+        it "sends subscribe_date_start in LiqPay's required 'YYYY-MM-DD HH:MM:SS' format" do
+          # LiqPay rejects ISO-8601 with err_code "Wrong date format. Use 2016-12-31 00:00:00".
+          headers = auth_for(user)
+          post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, headers: headers, as: :json
+          data = JSON.parse(response.body)["data"]
+          decoded = JSON.parse(Base64.strict_decode64(data))
+          expect(decoded["subscribe_date_start"]).to match(/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/)
+        end
+
         it "returns 401 without auth headers" do
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, as: :json
           expect(response).to have_http_status(:unauthorized)
