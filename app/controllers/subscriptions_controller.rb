@@ -253,8 +253,16 @@ class SubscriptionsController < ApplicationController
       "subscribe_date_start"  => Time.current.iso8601,
       "subscribe_periodicity" => "month",
       "result_url"            => safe_result_url,
-      "server_url"            => liqpay_callback_url
+      "server_url"            => liqpay_server_url
     )
+  end
+
+  # The server-to-server callback target LiqPay POSTs activation to (PAY-02). Defaults
+  # to the request-derived route (correct for prod behind a real domain), but an explicit
+  # LIQPAY_CALLBACK_URL overrides it for tunneled/proxied dev — where the app is reached
+  # via localhost yet LiqPay must POST to a public tunnel forwarding back to it.
+  def liqpay_server_url
+    ENV["LIQPAY_CALLBACK_URL"].presence || liqpay_callback_url
   end
 
   # The browser post-payment redirect target. Taken from the client but validated
