@@ -63,6 +63,32 @@ class SubscriptionsController < ApplicationController
     render json: subscription, serializer: SubscriptionStatusSerializer, status: :ok
   end
 
+  # GET /subscriptions/usage (D-10 / SUB-07)
+  #
+  # Returns a single flat object with the current user's usage counts and
+  # per-resource limits in one call, so the frontend usage bars never duplicate
+  # PlanEntitlements::PLAN_LIMITS client-side (D-10 Option A — the preferred path).
+  #
+  # All counts are scoped to current_user only — user_id is never accepted as a
+  # request param (T-33-01 Information Disclosure mitigation).
+  #
+  # Float::INFINITY limits are coerced to nil on the wire (D-11 / D-03 convention).
+  def usage
+    entitlements = PlanEntitlements.for(current_user)
+
+    render json: {
+      devices_used:   current_user.devices.count,
+      device_limit:   coerce_limit(entitlements.device_limit),
+      scenarios_used: Scenario.where(user_id: current_user.id).count,
+      scenario_limit: coerce_limit(entitlements.scenario_limit),
+      ai_tokens_used: AiUsage.current_total(current_user),
+      ai_token_limit: coerce_limit(entitlements.ai_daily_token_limit),
+      ai_drafts_used: AiUsage.current_drafts_count(current_user),
+      ai_draft_limit: coerce_limit(entitlements.ai_draft_daily_limit),
+      device_sharing: entitlements.device_sharing
+    }, status: :ok
+  end
+
   # DELETE /subscriptions/cancel (PAY-05)
   #
   # Stops future LiqPay charges by calling the LiqPay unsubscribe API.
@@ -127,6 +153,12 @@ class SubscriptionsController < ApplicationController
   end
 
   private
+
+  # Coerces Float::INFINITY to nil for JSON serialisation (D-11 / D-03).
+  # Mirrors the same rule used in PlanLimitRenderable#render_plan_limit_reached.
+  def coerce_limit(value)
+    value.is_a?(Float) && value.infinite? ? nil : value
+  end
 
   # Resolves the current_user's cancellable (active or past_due) subscription.
   # Scoped entirely to current_user — cross-user access is impossible by construction (T-31-18).

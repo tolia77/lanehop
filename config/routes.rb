@@ -45,6 +45,7 @@ Rails.application.routes.draw do
     collection do
       post :checkout
       get  :status
+      get  :usage
       delete :cancel
       post :upgrade_downgrade, path: "upgrade-downgrade"
     end
