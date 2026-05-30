@@ -47,13 +47,16 @@ class SubscriptionsController < ApplicationController
   # GET /subscriptions/status
   #
   # Returns the D-16 contract for the current user's most relevant subscription.
-  # Selection: most recently created subscription (covers the common single-subscription case;
-  # an active row created last is the representative row).
+  # Selection: most recently created NON-pending subscription. A pending row is a
+  # checkout-in-progress that has not been paid for — it must never be presented as the
+  # user's current plan (the webhook is the sole activation path). While only a pending
+  # row exists, this returns 404, which the frontend treats as "on Free / no subscription".
+  # The return-polling page tolerates that 404 and keeps polling until the webhook flips
+  # the row to active, at which point it becomes the representative (non-pending) row.
   #
-  # If no subscription exists: returns 404 with a stable error body.
-  # The frontend polls this endpoint after the LiqPay redirect until state == "active".
+  # If no non-pending subscription exists: returns 404 with a stable error body.
   def status
-    subscription = current_user.subscriptions.order(created_at: :desc).first
+    subscription = current_user.subscriptions.where.not(state: :pending).order(created_at: :desc).first
 
     if subscription.nil?
       render json: { error: "No subscription found" }, status: :not_found

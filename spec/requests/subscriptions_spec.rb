@@ -190,20 +190,35 @@ RSpec.describe "/subscriptions", type: :request do
       end
     end
 
-    context "when user has a pending subscription" do
+    context "when user has only a pending subscription" do
+      # A pending row is a checkout-in-progress that has not been paid for. It must never
+      # be presented as the user's current plan — the endpoint returns 404 (treated as
+      # "on Free / no subscription") until the webhook activates the row.
       let!(:subscription) do
         sub = create(:subscription, user: user, plan: pro_plan, state: :pending)
         sub.update!(liqpay_order_id: sub.id)
         sub
       end
 
-      it "returns 200" do
+      it "returns 404 (pending checkout is not the current plan)" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
+        expect(response).to have_http_status(:not_found)
+        body = JSON.parse(response.body)
+        expect(body).to have_key("error")
+      end
+    end
+
+    context "when user has an active subscription with a scheduled downgrade" do
+      let!(:subscription) do
+        sub = create(:subscription, user: user, plan: pro_plan, state: :active,
+                     scheduled_plan: free_plan,
+                     period_end: 1.month.from_now)
+        sub.update!(liqpay_order_id: sub.id)
+        sub
       end
 
-      it "returns state, plan_name, period_end, scheduled_plan, price, currency" do
+      it "returns the six D-16 contract fields" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         body = JSON.parse(response.body)
@@ -215,25 +230,13 @@ RSpec.describe "/subscriptions", type: :request do
         expect(body).to have_key("currency")
       end
 
-      it "returns correct values for the D-16 contract fields" do
+      it "returns correct D-16 values for the active row" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         body = JSON.parse(response.body)
-        expect(body["state"]).to eq("pending")
         expect(body["plan_name"]).to eq("pro")
         expect(body["price"]).to eq(19900)
         expect(body["currency"]).to eq("UAH")
-        expect(body["scheduled_plan"]).to be_nil
-      end
-    end
-
-    context "when user has an active subscription with a scheduled downgrade" do
-      let!(:subscription) do
-        sub = create(:subscription, user: user, plan: pro_plan, state: :active,
-                     scheduled_plan: free_plan,
-                     period_end: 1.month.from_now)
-        sub.update!(liqpay_order_id: sub.id)
-        sub
       end
 
       it "returns the scheduled_plan name" do
