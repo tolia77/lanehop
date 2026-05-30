@@ -39,6 +39,8 @@ Rails.application.routes.draw do
 
   get "turn-credentials", to: "turn_credentials#show"
 
+  resources :plans, only: [:index]
+
   resources :subscriptions, only: [] do
     collection do
       post :checkout
