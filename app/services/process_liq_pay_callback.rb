@@ -143,14 +143,38 @@ class ProcessLiqPayCallback
   # Preferred field: end_date (canonical per official LiqPay Go SDK Callback struct).
   # Fallback:        date_next (community-observed alias, not in official structs — RF-1).
   # Last resort:     1.month.from_now (safe fallback; logs a warning so the anomaly is visible).
+  #
+  # LiqPay sends these dates as epoch MILLISECONDS — and as a JSON Integer, not a string
+  # (confirmed live: subscribe_date_start => 1780166043000). Time.zone.parse only accepts
+  # strings, so an integer raised "no implicit conversion of Integer into String" and rolled
+  # back the whole activation. coerce_time handles integer/float epoch-ms, numeric strings,
+  # and ISO-8601 strings.
   def period_end_from_payload
     raw = @payload["end_date"].presence || @payload["date_next"].presence
+    parsed = coerce_time(raw)
 
-    if raw.present?
-      Time.zone.parse(raw)
-    else
-      Rails.logger.warn "[LiqPay] No end_date or date_next in callback for order_id: #{@order_id}; falling back to 1.month.from_now"
-      1.month.from_now
+    return parsed if parsed
+
+    Rails.logger.warn "[LiqPay] No usable end_date or date_next in callback for order_id: #{@order_id}; falling back to 1.month.from_now"
+    1.month.from_now
+  end
+
+  # Coerce a LiqPay date value to a Time. Returns nil if it cannot be parsed.
+  #   Integer/Float  → treated as epoch milliseconds
+  #   numeric String → treated as epoch milliseconds
+  #   ISO-8601 String→ Time.zone.parse
+  def coerce_time(raw)
+    case raw
+    when Numeric
+      Time.zone.at(raw / 1000.0)
+    when String
+      if raw.match?(/\A\d+\z/)
+        Time.zone.at(raw.to_i / 1000.0)
+      else
+        Time.zone.parse(raw)
+      end
     end
+  rescue ArgumentError, TypeError
+    nil
   end
 end

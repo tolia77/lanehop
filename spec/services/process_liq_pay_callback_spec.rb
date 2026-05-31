@@ -280,5 +280,27 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
       described_class.call(subscribe_payload)
       expect(subscription.reload.period_end).to be_within(5.seconds).of(1.month.from_now)
     end
+
+    # LiqPay sends dates as epoch-milliseconds INTEGERS (not strings). This previously
+    # raised "no implicit conversion of Integer into String" and rolled back activation.
+    it "parses an integer epoch-millisecond end_date" do
+      target = 1.month.from_now
+      payload = subscribe_payload.merge("end_date" => (target.to_f * 1000).to_i)
+      described_class.call(payload)
+      expect(subscription.reload.period_end).to be_within(5.seconds).of(target)
+    end
+
+    it "parses a numeric-string epoch-millisecond end_date" do
+      target = 1.month.from_now
+      payload = subscribe_payload.merge("end_date" => (target.to_f * 1000).to_i.to_s)
+      described_class.call(payload)
+      expect(subscription.reload.period_end).to be_within(5.seconds).of(target)
+    end
+
+    it "activates (does not roll back) on an integer-date subscribe callback" do
+      payload = subscribe_payload.merge("end_date" => (1.month.from_now.to_f * 1000).to_i)
+      described_class.call(payload)
+      expect(subscription.reload.state).to eq("active")
+    end
   end
 end
