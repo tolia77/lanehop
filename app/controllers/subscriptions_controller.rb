@@ -88,7 +88,8 @@ class SubscriptionsController < ApplicationController
       ai_token_limit: coerce_limit(entitlements.ai_daily_token_limit),
       ai_drafts_used: AiUsage.current_drafts_count(current_user),
       ai_draft_limit: coerce_limit(entitlements.ai_draft_daily_limit),
-      device_sharing: entitlements.device_sharing
+      device_sharing: entitlements.device_sharing,
+      ai_access:      entitlements.ai_access
     }, status: :ok
   end
 

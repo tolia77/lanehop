@@ -35,7 +35,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
           scenarios_used scenario_limit
           ai_tokens_used ai_token_limit
           ai_drafts_used ai_draft_limit
-          device_sharing
+          device_sharing ai_access
         ]
         expected_keys.each do |key|
           expect(body).to have_key(key), "missing key: #{key}"
@@ -52,6 +52,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
           expect(body["ai_token_limit"]).to eq(2_000)
           expect(body["ai_draft_limit"]).to eq(0)
           expect(body["device_sharing"]).to eq(false)
+          expect([true, false]).to include(body["ai_access"])
         end
       end
 
