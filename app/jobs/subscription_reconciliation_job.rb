@@ -3,7 +3,7 @@
 # SubscriptionReconciliationJob
 # -----------------------------
 # Daily Solid Queue sweep that keeps subscription state correct independently of
-# LiqPay callbacks.  Four passes per run:
+# LiqPay callbacks.  Five passes per run:
 #
 #   Pass 1 — apply_scheduled_downgrades (D-01)
 #     Active subscriptions past the grace window with a scheduled_plan_id have
@@ -22,6 +22,13 @@
 #     Past-due subscriptions receive a day-0 payment-failure email and, after
 #     REMINDER_DELAY, a reminder.  Deduplication is event-based (no re-send if
 #     the corresponding dunning event already exists).
+#
+#   Pass 5 — sweep_stale_pending (PAY-01)
+#     Pending subscriptions older than PENDING_TTL are abandoned checkouts: a
+#     pending row is created at /checkout but only the LiqPay webhook activates
+#     it, so a closed payment page strands the row forever.  These carry no
+#     liqpay_token and are never anyone's current plan, so they are deleted
+#     outright (no event written — there is no state to transition).
 #
 # Design invariants
 #   - All state mutations go through named transition methods (expire! /
@@ -51,6 +58,11 @@ class SubscriptionReconciliationJob < ApplicationJob
   # Delay after the initial payment-failure email before a reminder is sent.
   REMINDER_DELAY = 3.days
 
+  # Age after which an unpaid :pending subscription (abandoned checkout) is
+  # swept.  Comfortably longer than the ~45s checkout-return poll window (D-07),
+  # so a payment still in flight is never deleted out from under the webhook.
+  PENDING_TTL = 24.hours
+
   # event_type string constants shared between write and dedup-read to avoid
   # typo mismatches.
   DUNNING_FAILURE_EVENT  = "dunning_email_failure"
@@ -65,6 +77,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     expire_lapsed_active
     expire_aged_past_due
     send_dunning_emails
+    sweep_stale_pending
   end
 
   private
@@ -234,5 +247,25 @@ class SubscriptionReconciliationJob < ApplicationJob
     end
 
     Rails.logger.info "[SubscriptionReconciliation] sent #{count} dunning emails" if count.positive?
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 5: sweep stale pending subscriptions (PAY-01)
+  # ---------------------------------------------------------------------------
+  # Pending rows are checkout-in-progress: created at /checkout, activated only
+  # by the LiqPay webhook.  A row older than PENDING_TTL is an abandoned
+  # checkout — it has no liqpay_token, is never presented as a current plan,
+  # and references no live LiqPay subscription, so it is deleted outright.
+  #
+  # delete_all (not destroy_all) is intentional: there is no state transition to
+  # record and no dependent rows to cascade (a pending row never accrues
+  # subscription_events).  Scoping to :pending keeps re-runs idempotent.
+  def sweep_stale_pending
+    count = Subscription
+              .where(state: :pending)
+              .where("created_at < ?", PENDING_TTL.ago)
+              .delete_all
+
+    Rails.logger.info "[SubscriptionReconciliation] swept #{count} stale pending subscriptions" if count.positive?
   end
 end

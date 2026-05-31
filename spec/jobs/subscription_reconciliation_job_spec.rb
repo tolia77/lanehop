@@ -345,4 +345,39 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
       expect(User.exists?(user.id)).to be(true)
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # Pass 5: sweep_stale_pending (PAY-01)
+  # ---------------------------------------------------------------------------
+
+  describe "Pass 5: sweep_stale_pending (PAY-01)" do
+    it "deletes a pending sub older than PENDING_TTL" do
+      user = create(:user, plan: pro_plan)
+      sub  = create(:subscription, user: user, plan: pro_plan, state: :pending)
+      Subscription.where(id: sub.id).update_all(created_at: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(Subscription.exists?(sub.id)).to be(false)
+    end
+
+    it "leaves a pending sub younger than PENDING_TTL untouched" do
+      user = create(:user, plan: pro_plan)
+      sub  = create(:subscription, user: user, plan: pro_plan, state: :pending)
+      Subscription.where(id: sub.id).update_all(created_at: 1.hour.ago)
+
+      described_class.new.perform
+
+      expect(Subscription.exists?(sub.id)).to be(true)
+    end
+
+    it "does NOT delete an aged active sub (only :pending is in scope)" do
+      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      Subscription.where(id: sub.id).update_all(created_at: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(Subscription.exists?(sub.id)).to be(true)
+    end
+  end
 end
