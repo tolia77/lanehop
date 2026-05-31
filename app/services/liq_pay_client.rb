@@ -85,6 +85,10 @@ class LiqPayClient
 
   def build_connection
     Faraday.new(url: LIQPAY_API_URL) do |f|
+      # LiqPay's API expects application/x-www-form-urlencoded with `data` + `signature`
+      # fields. Without this middleware the Hash body reaches the adapter raw and raises
+      # "undefined method 'bytesize' for an instance of Hash".
+      f.request :url_encoded
       f.options.open_timeout = OPEN_TIMEOUT_S
       f.options.timeout      = READ_TIMEOUT_S
       f.response :raise_error

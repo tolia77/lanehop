@@ -134,6 +134,38 @@ RSpec.describe LiqPayClient do
     end
   end
 
+  describe "#api_call" do
+    let(:api_url) { "https://www.liqpay.ua/api/request" }
+
+    it "POSTs form-urlencoded data + signature (regression: Hash body raised bytesize error)" do
+      stub = stub_request(:post, api_url)
+             .with(
+               headers: { "Content-Type" => "application/x-www-form-urlencoded" },
+             ) do |req|
+               req.body.include?("data=") && req.body.include?("signature=")
+             end
+             .to_return(status: 200, body: { "result" => "ok" }.to_json)
+
+      result = client.api_call("unsubscribe", "order_id" => "order-123")
+
+      expect(result).to eq("result" => "ok")
+      expect(stub).to have_been_requested
+    end
+
+    it "signs the data blob with the configured private key" do
+      captured = nil
+      stub_request(:post, api_url)
+        .to_return(status: 200, body: "{}")
+        .with { |req| captured = req.body; true }
+
+      client.api_call("unsubscribe", "order_id" => "order-123")
+
+      data = URI.decode_www_form(captured).to_h["data"]
+      expected_sig = Base64.strict_encode64(Digest::SHA1.digest("#{private_key}#{data}#{private_key}"))
+      expect(URI.decode_www_form(captured).to_h["signature"]).to eq(expected_sig)
+    end
+  end
+
   describe "#decode" do
     it "round-trips a hash: decode(Base64.strict_encode64(hash.to_json)) == hash with string keys" do
       original = { "order_id" => "test-123", "status" => "subscribed" }
