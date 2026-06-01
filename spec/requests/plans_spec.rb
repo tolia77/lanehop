@@ -27,24 +27,23 @@ RSpec.describe "/plans", type: :request do
         get plans_path, headers: auth_for(user)
 
         expect(response).to have_http_status(:ok)
-        body = JSON.parse(response.body)
-        expect(body).to have_key("plans")
-        expect(body["plans"]).to be_an(Array)
+        plans = expect_success_envelope
+        expect(plans).to be_an(Array)
       end
 
       it "returns exactly the four seeded plans" do
         get plans_path, headers: auth_for(user)
 
-        body = JSON.parse(response.body)
-        names = body["plans"].map { |p| p["name"] }
+        plans = expect_success_envelope
+        names = plans.map { |p| p["name"] }
         expect(names).to match_array(%w[free pro advanced business])
       end
 
       it "returns plans with id, name, monthly_price, and currency" do
         get plans_path, headers: auth_for(user)
 
-        body = JSON.parse(response.body)
-        body["plans"].each do |plan|
+        plans = expect_success_envelope
+        plans.each do |plan|
           expect(plan["id"]).to be_present
           expect(plan["name"]).to be_in(%w[free pro advanced business])
           expect(plan["monthly_price"]).to be_a(Integer)
@@ -55,11 +54,11 @@ RSpec.describe "/plans", type: :request do
       it "returns plans ordered by monthly_price ascending (free first, business last)" do
         get plans_path, headers: auth_for(user)
 
-        body = JSON.parse(response.body)
-        prices = body["plans"].map { |p| p["monthly_price"] }
+        plans = expect_success_envelope
+        prices = plans.map { |p| p["monthly_price"] }
         expect(prices).to eq(prices.sort)
-        expect(body["plans"].first["name"]).to eq("free")
-        expect(body["plans"].last["name"]).to eq("business")
+        expect(plans.first["name"]).to eq("free")
+        expect(plans.last["name"]).to eq("business")
       end
     end
 
@@ -68,6 +67,7 @@ RSpec.describe "/plans", type: :request do
         get plans_path
 
         expect(response).to have_http_status(:unauthorized)
+        expect_error_envelope
       end
     end
   end

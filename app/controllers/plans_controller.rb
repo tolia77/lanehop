@@ -13,11 +13,11 @@ class PlansController < ApplicationController
   # GET /plans
   def index
     plans = Plan.order(:monthly_price)
-    render json: {
-      plans: ActiveModelSerializers::SerializableResource.new(
+    render_success(
+      ActiveModelSerializers::SerializableResource.new(
         plans,
         each_serializer: PlanSerializer
       ).as_json
-    }, status: :ok
+    )
   end
 end
