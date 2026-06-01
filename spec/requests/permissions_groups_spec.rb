@@ -194,4 +194,22 @@ RSpec.describe '/permissions-groups', type: :request do
       expect(data).not_to have_key('see_system_info')
     end
   end
+
+  describe 'broadcasts on update (Task 5)' do
+    let(:recipient) { create(:user, password: password) }
+    let(:device) { create(:device, user: user) }
+    let(:pg) { create(:permissions_group, user: user) }
+    let!(:share) { create(:device_share, user: recipient, device: device, permissions_group: pg) }
+
+    it 'broadcasts permissions.update after a successful group update' do
+      signed = sign_in_user(user)
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+      expect(PermissionsBroadcaster).to receive(:broadcast_for_group).with(an_instance_of(PermissionsGroup))
+      patch permissions_group_url(pg),
+            params: { permissions_group: { access_clipboard: true } },
+            headers: headers,
+            as: :json
+      expect(response).to have_http_status(:ok)
+    end
+  end
 end

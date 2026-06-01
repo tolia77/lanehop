@@ -39,6 +39,7 @@ class PermissionsGroupsController < ApplicationController
   # PATCH/PUT /permissions_groups/:id
   def update
     if @permissions_group.update(update_params)
+      PermissionsBroadcaster.broadcast_for_group(@permissions_group)
       render_success(@permissions_group.as_json(only: JSON_FIELDS))
     else
       render_error("validation_failed", "Validation failed", details: @permissions_group.errors, status: :unprocessable_entity)

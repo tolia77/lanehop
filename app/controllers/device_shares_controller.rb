@@ -76,6 +76,7 @@ class DeviceSharesController < ApplicationController
     return if performed? # user lookup failed
 
     if @device_share.update(attrs)
+      PermissionsBroadcaster.broadcast_for_share(@device_share.reload, @device_share.permissions_group)
       render_success(@device_share.as_json(include: JSON_INCLUDES))
     else
       render_error("validation_failed", "Validation failed", details: @device_share.errors, status: :unprocessable_entity)
@@ -84,6 +85,11 @@ class DeviceSharesController < ApplicationController
 
   # DELETE /device_shares/:id
   def destroy
+    # Push the all-false snapshot BEFORE destroying so an active peer
+    # connection loses access before the row disappears. The desktop's
+    # PermissionsUpdateCommand handler is idempotent, so a duplicate
+    # update on race-y reconnects is safe.
+    PermissionsBroadcaster.broadcast_revoke_for_share(@device_share)
     @device_share.destroy!
     head :no_content
   end
