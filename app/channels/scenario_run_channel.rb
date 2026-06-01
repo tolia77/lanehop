@@ -57,6 +57,15 @@ class ScenarioRunChannel < ApplicationCable::Channel
 
     device = connection.target_device
 
+    # Task 6: shared scenarios still execute binaries on the host. Require
+    # access_terminal for non-owners, matching the CommandChannel policy.
+    # Gate runs BEFORE registry/DB reservation so a denied run never
+    # occupies the single-in-flight slot.
+    unless terminal_access?(device, connection.current_user)
+      transmit({ type: "error", message: "permission_denied" })
+      return
+    end
+
     # RUN-04 tier 1: in-memory registry pre-check with Pitfall 1 cross-check.
     if ScenarioRunRegistry.registered?(device.id)
       if ScenarioRun.exists?(device_id: device.id, status: "running")
@@ -164,5 +173,11 @@ class ScenarioRunChannel < ApplicationCable::Channel
 
   def scenario_run_stream(user, device)
     "scenario_run_#{user.id}_to_#{device.id}"
+  end
+
+  def terminal_access?(device, user)
+    return true if device.user_id == user.id
+    share = DeviceShare.includes(:permissions_group).find_by(user_id: user.id, device_id: device.id)
+    !!share&.permissions_group&.access_terminal
   end
 end

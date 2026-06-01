@@ -122,6 +122,58 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
+  describe "#start_run access_terminal gate (Task 6)" do
+    let(:shared_scenario) do
+      Scenario.create!(
+        user: owner,
+        name: "Shared scenario",
+        command_steps: [ step_attrs ],
+        is_shared: true,
+        pinned_device_id: device.id
+      )
+    end
+
+    it "denies a recipient whose share lacks access_terminal" do
+      pg = create(:permissions_group, user: owner, access_terminal: false)
+      create(:device_share, user: recipient, device: device, permissions_group: pg)
+      stub_connection current_user: recipient, target_device: device
+      subscribe
+
+      transmitted = []
+      allow(subscription).to receive(:transmit) { |p| transmitted << p }
+
+      expect do
+        perform :start_run, "scenario_id" => shared_scenario.id
+      end.not_to change(ScenarioRun, :count)
+
+      err = transmitted.find { |t| t[:type] == "error" }
+      expect(err).not_to be_nil
+      expect(err[:message]).to eq("permission_denied")
+      expect(ScenarioRunner).not_to have_received(:new)
+    end
+
+    it "allows a recipient whose share grants access_terminal" do
+      pg = create(:permissions_group, user: owner, access_terminal: true)
+      create(:device_share, user: recipient, device: device, permissions_group: pg)
+      stub_connection current_user: recipient, target_device: device
+      subscribe
+
+      expect do
+        perform :start_run, "scenario_id" => shared_scenario.id
+      end.to change(ScenarioRun, :count).by(1)
+      subscription.instance_variable_get(:@runner_thread)&.join(1.0)
+    end
+
+    it "allows the owner regardless of share state" do
+      stub_connection current_user: owner, target_device: device
+      subscribe
+      expect do
+        perform :start_run, "scenario_id" => shared_scenario.id
+      end.to change(ScenarioRun, :count).by(1)
+      subscription.instance_variable_get(:@runner_thread)&.join(1.0)
+    end
+  end
+
   # ──────────────────────────────────────────────────────────────────────────
   # #start_run — happy path
   # ──────────────────────────────────────────────────────────────────────────
