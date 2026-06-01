@@ -25,13 +25,13 @@ class ApplicationController < ActionController::API
 
   def authenticate_user!
     unless authorized?
-      render json: { error: "Unauthorized" }, status: :unauthorized
+      render_error("unauthorized", "Unauthorized", status: :unauthorized)
     end
   end
 
   def check_is_admin!
     unless current_user&.admin?
-      render json: { error: "Forbidden" }, status: :forbidden
+      render_error("forbidden", "Forbidden", status: :forbidden)
     end
   end
 end
