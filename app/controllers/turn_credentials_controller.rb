@@ -15,7 +15,7 @@ class TurnCredentialsController < ApplicationController
 
     if token_id.blank? || api_token.blank?
       Rails.logger.error "[TurnCredentials] Cloudflare TURN env vars missing"
-      render json: { error: "TURN credentials not configured" }, status: :service_unavailable
+      render_error("service_unavailable", "TURN credentials not configured", status: :service_unavailable)
       return
     end
 
@@ -28,7 +28,7 @@ class TurnCredentialsController < ApplicationController
 
     unless response.success?
       Rails.logger.error "[TurnCredentials] Cloudflare API error: status=#{response.status} body=#{response.body}"
-      render json: { error: "Failed to mint TURN credentials" }, status: :bad_gateway
+      render_error("upstream_unavailable", "Failed to mint TURN credentials", status: :bad_gateway)
       return
     end
 
@@ -46,12 +46,12 @@ class TurnCredentialsController < ApplicationController
     when Hash  then ice_servers << cf_servers if cf_servers.any?
     end
 
-    render json: { ice_servers: ice_servers }, status: :ok
+    render_success({ ice_servers: ice_servers })
   rescue Faraday::Error => e
     Rails.logger.error "[TurnCredentials] Faraday error: #{e.class}: #{e.message}"
-    render json: { error: "TURN provider unreachable" }, status: :bad_gateway
+    render_error("upstream_unavailable", "TURN provider unreachable", status: :bad_gateway)
   rescue JSON::ParserError => e
     Rails.logger.error "[TurnCredentials] JSON parse error: #{e.message}"
-    render json: { error: "TURN provider returned invalid response" }, status: :bad_gateway
+    render_error("upstream_unavailable", "TURN provider returned invalid response", status: :bad_gateway)
   end
 end
