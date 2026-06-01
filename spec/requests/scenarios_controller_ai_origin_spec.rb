@@ -36,8 +36,8 @@ RSpec.describe "/scenarios AI origin token persistence", type: :request do
       post_scenario(created_via_ai: true, created_via_ai_token_count: 1234)
 
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      scenario = Scenario.find(body["scenario"]["id"])
+      data = expect_success_envelope
+      scenario = Scenario.find(data["scenario"]["id"])
       expect(scenario.created_via_ai).to be true
       expect(scenario.created_via_ai_token_count).to eq(1234)
     end
@@ -46,8 +46,8 @@ RSpec.describe "/scenarios AI origin token persistence", type: :request do
       post_scenario(created_via_ai: false, created_via_ai_token_count: 9999)
 
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      scenario = Scenario.find(body["scenario"]["id"])
+      data = expect_success_envelope
+      scenario = Scenario.find(data["scenario"]["id"])
       expect(scenario.created_via_ai).to be false
       expect(scenario.created_via_ai_token_count).to be_nil
     end
@@ -56,8 +56,8 @@ RSpec.describe "/scenarios AI origin token persistence", type: :request do
       post_scenario(created_via_ai: true)
 
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      scenario = Scenario.find(body["scenario"]["id"])
+      data = expect_success_envelope
+      scenario = Scenario.find(data["scenario"]["id"])
       expect(scenario.created_via_ai).to be true
       expect(scenario.created_via_ai_token_count).to be_nil
     end

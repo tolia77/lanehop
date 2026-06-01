@@ -37,18 +37,18 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
   it "returns per-step verdicts using platform-specific resolution (POLICY-01)" do
     get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:ok)
-    body = JSON.parse(response.body)
-    expect(body["steps"].length).to eq(2)
-    expect(body["steps"][0]["decision"]).to eq("allow")
-    expect(body["steps"][0]["resolved_binary"]).to eq("/usr/bin/ls")
+    data = expect_success_envelope
+    expect(data["steps"].length).to eq(2)
+    expect(data["steps"][0]["decision"]).to eq("allow")
+    expect(data["steps"][0]["resolved_binary"]).to eq("/usr/bin/ls")
     # second step: unknown binary on linux pathmap → :needs_confirm / :unverified
-    expect(body["steps"][1]["decision"]).to eq("needs_confirm")
+    expect(data["steps"][1]["decision"]).to eq("needs_confirm")
   end
 
   it "returns current_policy_version matching CommandPolicy::VERSION" do
     get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
-    body = JSON.parse(response.body)
-    expect(body["current_policy_version"]).to eq(CommandPolicy::VERSION)
+    data = expect_success_envelope
+    expect(data["current_policy_version"]).to eq(CommandPolicy::VERSION)
   end
 
   it "returns policy_drift: true when a step's snapshot policy_version differs from current (POLICY-06)" do
@@ -66,12 +66,13 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
     scenario.update_column(:command_steps, drifted_steps)
 
     get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
-    body = JSON.parse(response.body)
-    expect(body["policy_drift"]).to be(true)
+    data = expect_success_envelope
+    expect(data["policy_drift"]).to be(true)
   end
 
   it "returns 404 when stranger (not in visible_to scope) tries to preview (SHARE-05)" do
     get "/scenarios/#{scenario.id}/policy-preview", headers: stranger_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:not_found)
+    expect_error_envelope(code: "not_found")
   end
 end

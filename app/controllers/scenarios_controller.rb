@@ -29,14 +29,14 @@ class ScenariosController < ApplicationController
     total = base.count
     records = scope.offset((page - 1) * per_page).limit(per_page)
 
-    render json: {
-      scenarios: ActiveModelSerializers::SerializableResource.new(records, each_serializer: ScenarioSerializer).as_json,
+    render_success(
+      ActiveModelSerializers::SerializableResource.new(records, each_serializer: ScenarioSerializer).as_json,
       meta: { page: page, per_page: per_page, total: total }
-    }
+    )
   end
 
   def show
-    render json: @scenario, serializer: ScenarioSerializer
+    render_success(ActiveModelSerializers::SerializableResource.new(@scenario, serializer: ScenarioSerializer).as_json)
   end
 
   # EDIT-07 / POLICY-04 / D-09 / D-10:
@@ -45,7 +45,7 @@ class ScenariosController < ApplicationController
   def create
     scenario = Scenario.new(scenario_params.merge(user_id: current_user.id))
     if (share_error = share_pinned_error(scenario))
-      return render json: { errors: { is_shared: [ share_error ] } }, status: :unprocessable_entity
+      return render_error("validation_failed", "requires pinned_device_id to be set", details: { is_shared: [ share_error ] }, status: :unprocessable_entity)
     end
     verdicts = evaluate_verdicts(scenario.command_steps)
     if verdicts.any? { |v| v[:decision] == "deny" }
@@ -62,9 +62,9 @@ class ScenariosController < ApplicationController
       end
 
       if scenario.save
-        render json: scenario_payload(scenario, verdicts), status: :created
+        render_success(scenario_payload(scenario, verdicts), status: :created)
       else
-        render json: { errors: scenario.errors }, status: :unprocessable_entity
+        render_error("validation_failed", "Validation failed", details: scenario.errors, status: :unprocessable_entity)
       end
     end
   end
@@ -73,16 +73,16 @@ class ScenariosController < ApplicationController
     scenario = @scenario
     scenario.assign_attributes(scenario_params)
     if (share_error = share_pinned_error(scenario))
-      return render json: { errors: { is_shared: [ share_error ] } }, status: :unprocessable_entity
+      return render_error("validation_failed", "requires pinned_device_id to be set", details: { is_shared: [ share_error ] }, status: :unprocessable_entity)
     end
     verdicts = evaluate_verdicts(scenario.command_steps)
     if verdicts.any? { |v| v[:decision] == "deny" }
       return render_policy_deny_422(verdicts)
     end
     if scenario.save
-      render json: scenario_payload(scenario, verdicts), status: :ok
+      render_success(scenario_payload(scenario, verdicts))
     else
-      render json: { errors: scenario.errors }, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: scenario.errors, status: :unprocessable_entity)
     end
   end
 
@@ -119,7 +119,7 @@ class ScenariosController < ApplicationController
       end
 
       copy.save!
-      render json: scenario_payload(copy, verdicts), status: :created
+      render_success(scenario_payload(copy, verdicts), status: :created)
     end
   end
 
@@ -127,7 +127,7 @@ class ScenariosController < ApplicationController
   def policy_preview
     device = Device.find_by(id: params[:device_id])
     if device.nil?
-      render json: { error: "Device not found" }, status: :not_found
+      render_error("not_found", "Device not found", status: :not_found)
       return
     end
     steps = (@scenario.command_steps || []).each_with_index.map do |step, idx|
@@ -148,14 +148,14 @@ class ScenariosController < ApplicationController
       snap = s["classified_intent_at_save"] || s[:classified_intent_at_save]
       snap.is_a?(Hash) && (snap["policy_version"] || snap[:policy_version]) != CommandPolicy::VERSION
     end
-    render json: { steps: steps, current_policy_version: CommandPolicy::VERSION, policy_drift: drift }
+    render_success({ steps: steps, current_policy_version: CommandPolicy::VERSION, policy_drift: drift })
   end
 
   private
 
   def load_scenario
     @scenario = Scenario.visible_to(current_user).find_by(id: params[:id])
-    head(:not_found) and return unless @scenario
+    (render_error("not_found", "Scenario not found", status: :not_found) and return) unless @scenario
   end
 
   # SHARE-06: recipients (non-owner, non-admin) cannot update/destroy.
@@ -193,7 +193,7 @@ class ScenariosController < ApplicationController
       next unless v[:decision] == "deny"
       { step_index: idx, decision: v[:decision], reason: v[:reason] }
     end
-    render json: { errors: { command_steps: deny_errors } }, status: :unprocessable_entity
+    render_error("validation_failed", "Command steps not permitted", details: { command_steps: deny_errors }, status: :unprocessable_entity)
   end
 
   # D-10: response shape embeds verdict_at_save in each step.
