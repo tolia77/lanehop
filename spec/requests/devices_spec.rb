@@ -23,6 +23,7 @@ RSpec.describe "/devices", type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get "/devices", headers: headers
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
 
     it "returns all filtered devices for admin with user_id and last_active range + sorting" do
@@ -40,9 +41,9 @@ RSpec.describe "/devices", type: :request do
         sort_dir: "asc"
       }
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["devices"].all? { |d| d["user_id"] == other_user.id }).to be true
-      times = body["devices"].map { |d| Time.parse(d["last_active_at"]) }
+      data = expect_success_envelope
+      expect(data.all? { |d| d["user_id"] == other_user.id }).to be true
+      times = data.map { |d| Time.parse(d["last_active_at"]) }
       expect(times).to eq(times.sort) # asc order
     end
 
@@ -51,14 +52,15 @@ RSpec.describe "/devices", type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get devices_url, headers: headers, params: { sort_by: "___bad___", sort_dir: "asc", per_page: 5 }
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      created = body["devices"].map { |d| Time.parse(d["created_at"]) }
+      data = expect_success_envelope
+      created = data.map { |d| Time.parse(d["created_at"]) }
       expect(created).to eq(created.sort) # asc fallback
     end
 
     it "returns unauthorized for unauthenticated requests" do
       get devices_url, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: "unauthorized")
     end
   end
 
@@ -73,18 +75,18 @@ RSpec.describe "/devices", type: :request do
       signed = sign_in_user(user)
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get devices_me_url, headers: headers, params: { owner: "me" }
-      body = JSON.parse(response.body)
-      expect(body["devices"].length).to eq(2)
-      expect(body["devices"].all? { |d| d["user_id"] == user.id }).to be true
+      data = expect_success_envelope
+      expect(data.length).to eq(2)
+      expect(data.all? { |d| d["user_id"] == user.id }).to be true
     end
 
     it "filters by owner=shared" do
       signed = sign_in_user(user)
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get devices_me_url, headers: headers, params: { owner: "shared" }
-      body = JSON.parse(response.body)
-      expect(body["devices"].length).to eq(1)
-      expect(body["devices"].all? { |d| d["user_id"] == other_user.id }).to be true
+      data = expect_success_envelope
+      expect(data.length).to eq(1)
+      expect(data.all? { |d| d["user_id"] == other_user.id }).to be true
     end
 
     it "returns both when owner omitted and supports name + last_active range + sorting" do
@@ -99,8 +101,8 @@ RSpec.describe "/devices", type: :request do
         sort_by: "name",
         sort_dir: "asc"
       }
-      body = JSON.parse(response.body)
-      names = body["devices"].map { |d| d["name"] }
+      data = expect_success_envelope
+      names = data.map { |d| d["name"] }
       expect(names).to eq(names.sort) # asc by name
       expect(names).to include("SharedX")
     end
@@ -108,6 +110,7 @@ RSpec.describe "/devices", type: :request do
     it "requires authentication" do
       get devices_me_url, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: "unauthorized")
     end
   end
 
@@ -121,8 +124,9 @@ RSpec.describe "/devices", type: :request do
 
       get device_url(device), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["id"]).to eq(device.id)
+      data = expect_success_envelope
+      expect(data["id"]).to eq(device.id)
+      expect(data["user"]).to include("id" => user.id, "username" => user.username, "email" => user.email, "role" => user.role)
     end
 
     it "allows admin to view any device" do
@@ -131,8 +135,9 @@ RSpec.describe "/devices", type: :request do
 
       get device_url(other_device), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["id"]).to eq(other_device.id)
+      data = expect_success_envelope
+      expect(data["id"]).to eq(other_device.id)
+      expect(data["user"]).to include("id" => other_user.id, "username" => other_user.username, "email" => other_user.email, "role" => other_user.role)
     end
 
     it "returns forbidden for non-owner non-admin" do
@@ -141,6 +146,7 @@ RSpec.describe "/devices", type: :request do
 
       get device_url(device), headers: headers, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
 
     it "returns not_found for missing device" do
@@ -149,6 +155,7 @@ RSpec.describe "/devices", type: :request do
 
       get device_url(id: 0), headers: headers, as: :json
       expect(response).to have_http_status(:not_found)
+      expect_error_envelope(code: "not_found")
     end
   end
 
@@ -162,10 +169,9 @@ RSpec.describe "/devices", type: :request do
       }.to change(Device, :count).by(1)
 
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      p body
-      expect(body["user"]["id"]).to eq(user.id)
-      expect(body["name"]).to eq("New Device")
+      data = expect_success_envelope
+      expect(data["user"]["id"]).to eq(user.id)
+      expect(data["name"]).to eq("New Device")
     end
 
     it "allows admin to create device for another user using user_id" do
@@ -177,8 +183,8 @@ RSpec.describe "/devices", type: :request do
       }.to change(Device, :count).by(1)
 
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      expect(body["user"]["id"]).to eq(other_user.id)
+      data = expect_success_envelope
+      expect(data["user"]["id"]).to eq(other_user.id)
     end
 
     it "returns 422 for invalid params" do
@@ -187,13 +193,14 @@ RSpec.describe "/devices", type: :request do
 
       post devices_url, headers: headers, params: { device: { name: "" } }, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
-      body = JSON.parse(response.body)
-      expect(body).to have_key("name")
+      error = expect_error_envelope(code: "validation_failed")
+      expect(error["details"]).to have_key("name")
     end
 
     it "requires authentication" do
       post devices_url, params: { device: { name: "NoAuth" } }, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: "unauthorized")
     end
   end
 
@@ -206,9 +213,11 @@ RSpec.describe "/devices", type: :request do
 
       patch device_url(device), headers: headers, params: { device: { name: "Updated", status: "inactive" } }, as: :json
       expect(response).to have_http_status(:ok)
+      data = expect_success_envelope
       device.reload
       expect(device.name).to eq("Updated")
       expect(device.status).to eq("inactive")
+      expect(data["user"]).to include("id" => user.id)
     end
 
     it "allows admin to update any device" do
@@ -227,6 +236,7 @@ RSpec.describe "/devices", type: :request do
 
       patch device_url(device), headers: headers, params: { device: { name: "X" } }, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
 
     it "returns 422 for invalid update params" do
@@ -235,8 +245,8 @@ RSpec.describe "/devices", type: :request do
 
       patch device_url(device), headers: headers, params: { device: { name: "" } }, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
-      body = JSON.parse(response.body)
-      expect(body).to have_key("name")
+      error = expect_error_envelope(code: "validation_failed")
+      expect(error["details"]).to have_key("name")
     end
   end
 
@@ -273,11 +283,13 @@ RSpec.describe "/devices", type: :request do
         delete device_url(device3), headers: headers, as: :json
       }.to_not change(Device, :count)
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
 
     it "requires authentication" do
       delete device_url(device), as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: "unauthorized")
     end
   end
 
@@ -302,34 +314,34 @@ RSpec.describe "/devices", type: :request do
         expect(response).to have_http_status(:payment_required)
       end
 
-      it "sets error to plan_limit_reached" do
-        body = JSON.parse(response.body)
-        expect(body["error"]).to eq("plan_limit_reached")
+      it "sets error code to plan_limit_reached" do
+        error = expect_error_envelope(code: "plan_limit_reached")
+        expect(error["code"]).to eq("plan_limit_reached")
       end
 
       it "sets limit_name to device_limit" do
-        body = JSON.parse(response.body)
-        expect(body["limit_name"]).to eq("device_limit")
+        error = expect_error_envelope
+        expect(error["details"]["limit_name"]).to eq("device_limit")
       end
 
       it "sets limit to 2 (Free tier cap)" do
-        body = JSON.parse(response.body)
-        expect(body["limit"]).to eq(2)
+        error = expect_error_envelope
+        expect(error["details"]["limit"]).to eq(2)
       end
 
       it "sets current to 2" do
-        body = JSON.parse(response.body)
-        expect(body["current"]).to eq(2)
+        error = expect_error_envelope
+        expect(error["details"]["current"]).to eq(2)
       end
 
       it "includes plan_name" do
-        body = JSON.parse(response.body)
-        expect(body["plan_name"]).to eq("free")
+        error = expect_error_envelope
+        expect(error["details"]["plan_name"]).to eq("free")
       end
 
       it "omits reset_at (count limit, not AI daily)" do
-        body = JSON.parse(response.body)
-        expect(body).not_to have_key("reset_at")
+        error = expect_error_envelope
+        expect(error["details"]).not_to have_key("reset_at")
       end
 
       it "does not create an extra device" do
@@ -355,11 +367,10 @@ RSpec.describe "/devices", type: :request do
            headers: headers, as: :json
 
       expect(response).to have_http_status(:payment_required)
-      body = JSON.parse(response.body)
-      expect(body["error"]).to eq("plan_limit_reached")
-      expect(body["limit_name"]).to eq("device_limit")
+      error = expect_error_envelope(code: "plan_limit_reached")
+      expect(error["details"]["limit_name"]).to eq("device_limit")
       # The limit is the client's, not the admin's
-      expect(body["limit"]).to eq(2)
+      expect(error["details"]["limit"]).to eq(2)
     end
 
     it "admin creating their OWN additional device succeeds (unlimited)" do
@@ -405,8 +416,8 @@ RSpec.describe "/devices", type: :request do
 
       get device_url(existing), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["id"]).to eq(existing.id)
+      data = expect_success_envelope
+      expect(data["id"]).to eq(existing.id)
     end
 
     it "PATCH /devices/:id still works for an existing device (grandfathering)" do
@@ -424,12 +435,11 @@ RSpec.describe "/devices", type: :request do
 
       post devices_url, params: { device: { name: "NewDevice" } }, headers: headers, as: :json
       expect(response).to have_http_status(:payment_required)
-      body = JSON.parse(response.body)
-      expect(body["error"]).to eq("plan_limit_reached")
-      expect(body["limit_name"]).to eq("device_limit")
+      error = expect_error_envelope(code: "plan_limit_reached")
+      expect(error["details"]["limit_name"]).to eq("device_limit")
       # current reflects actual count (5), limit reflects the cap (2)
-      expect(body["current"]).to eq(5)
-      expect(body["limit"]).to eq(2)
+      expect(error["details"]["current"]).to eq(5)
+      expect(error["details"]["limit"]).to eq(2)
     end
   end
 

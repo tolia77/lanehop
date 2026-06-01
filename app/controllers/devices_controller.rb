@@ -14,14 +14,14 @@ class DevicesController < ApplicationController
   # GET /devices
   def index
     unless current_user.admin?
-      render json: { error: "Forbidden" }, status: :forbidden
+      render_error("forbidden", "Forbidden", status: :forbidden)
       return
     end
 
     devices = build_device_query(Device.all)
     result = paginate(apply_sort(devices, allowed_columns: SORTABLE_COLUMNS))
 
-    render json: { devices: result[:records], meta: result[:meta] }, status: :ok
+    render_success(result[:records], meta: result[:meta])
   end
 
   # GET /devices/me
@@ -30,15 +30,12 @@ class DevicesController < ApplicationController
     devices = build_device_query(devices.preload(:user))
     result = paginate(apply_sort(devices.distinct, allowed_columns: SORTABLE_COLUMNS))
 
-    render json: {
-      devices: result[:records].as_json(include: { user: { only: %i[username email] } }),
-      meta: result[:meta]
-    }, status: :ok
+    render_success(result[:records].as_json(include: { user: { only: %i[username email] } }), meta: result[:meta])
   end
 
   # GET /devices/:id
   def show
-    render json: @device, status: :ok
+    render_success(ActiveModelSerializers::SerializableResource.new(@device).as_json)
   end
 
   # POST /devices
@@ -56,9 +53,9 @@ class DevicesController < ApplicationController
       end
 
       if device.save
-        render json: device, status: :created, location: device
+        render_success(ActiveModelSerializers::SerializableResource.new(device).as_json, status: :created)
       else
-        render json: device.errors, status: :unprocessable_entity
+        render_error("validation_failed", "Validation failed", details: device.errors, status: :unprocessable_entity)
       end
     end
   end
@@ -66,9 +63,9 @@ class DevicesController < ApplicationController
   # PATCH/PUT /devices/:id
   def update
     if @device.update(device_params.except(:user_id))
-      render json: @device, status: :ok
+      render_success(ActiveModelSerializers::SerializableResource.new(@device).as_json)
     else
-      render json: @device.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @device.errors, status: :unprocessable_entity)
     end
   end
 
@@ -84,14 +81,14 @@ class DevicesController < ApplicationController
 
   def set_device
     @device = Device.find_by(id: params[:id])
-    render json: { error: "Device not found" }, status: :not_found unless @device
+    render_error("not_found", "Device not found", status: :not_found) unless @device
   end
 
   def authorize_owner_or_admin
     return if current_user.admin?
     return if @device.user_id == current_user.id
 
-    render json: { error: "Forbidden" }, status: :forbidden
+    render_error("forbidden", "Forbidden", status: :forbidden)
   end
 
   def device_params
