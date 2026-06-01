@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_05_30_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_06_01_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -70,7 +70,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_120000) do
 
   create_table "permissions_groups", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.boolean "see_screen"
-    t.boolean "see_system_info"
     t.boolean "access_mouse"
     t.boolean "access_keyboard"
     t.boolean "access_terminal"
@@ -79,6 +78,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_120000) do
     t.uuid "user_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "access_clipboard", default: false, null: false
+    t.boolean "files_read", default: false, null: false
+    t.boolean "files_write", default: false, null: false
     t.index ["user_id"], name: "index_permissions_groups_on_user_id"
   end
 
@@ -197,7 +199,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_05_30_120000) do
     t.uuid "plan_id", null: false
     t.string "locale", default: "en", null: false
     t.index ["plan_id"], name: "index_users_on_plan_id"
-    t.check_constraint "locale::text = ANY (ARRAY['en'::character varying, 'uk'::character varying]::text[])", name: "users_locale_check"
+    t.check_constraint "locale::text = ANY (ARRAY['en'::character varying::text, 'uk'::character varying::text])", name: "users_locale_check"
   end
 
   add_foreign_key "ai_sessions", "devices", on_delete: :nullify
