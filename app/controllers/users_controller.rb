@@ -8,13 +8,13 @@ class UsersController < ApplicationController
   # Admin only
   def index
     users = User.all
-    render json: users.as_json(except: [:password_digest])
+    render_success(users.as_json(except: [:password_digest]))
   end
 
   # GET /users/:id
   # Admin can see anyone; user can see self
   def show
-    render json: @user.as_json(except: [:password_digest])
+    render_success(@user.as_json(except: [:password_digest]))
   end
 
   # POST /users
@@ -22,9 +22,9 @@ class UsersController < ApplicationController
   def create
     user = User.new(user_params_create)
     if user.save
-      render json: user.as_json(except: [:password_digest]), status: :created
+      render_success(user.as_json(except: [:password_digest]), status: :created)
     else
-      render json: user.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: user.errors, status: :unprocessable_entity)
     end
   end
 
@@ -33,9 +33,9 @@ class UsersController < ApplicationController
   def update
     permitted = current_user.admin? ? user_params_update_admin : user_params_update_self
     if @user.update(permitted)
-      render json: @user.as_json(except: [:password_digest])
+      render_success(@user.as_json(except: [:password_digest]))
     else
-      render json: @user.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @user.errors, status: :unprocessable_entity)
     end
   end
 
@@ -45,7 +45,7 @@ class UsersController < ApplicationController
     if @user.destroy
       head :no_content
     else
-      render json: { error: "Failed to delete user" }, status: :unprocessable_entity
+      render_error("validation_failed", "Failed to delete user", status: :unprocessable_entity)
     end
   end
 
@@ -56,12 +56,12 @@ class UsersController < ApplicationController
   end
 
   def authorize_admin!
-    render json: { error: "Forbidden" }, status: :forbidden unless current_user&.admin?
+    render_error("forbidden", "Forbidden", status: :forbidden) unless current_user&.admin?
   end
 
   def authorize_access!
     return if current_user&.admin?
-    render json: { error: "Forbidden" }, status: :forbidden unless @user.id == current_user&.id
+    render_error("forbidden", "Forbidden", status: :forbidden) unless @user.id == current_user&.id
   end
 
   # Strong params

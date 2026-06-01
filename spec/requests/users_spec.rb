@@ -19,8 +19,8 @@ RSpec.describe "Users API", type: :request do
         user # create regular user
         get '/users', headers: headers
         expect(response).to have_http_status(:ok)
-        json = JSON.parse(response.body)
-        expect(json.length).to be >= 2
+        data = expect_success_envelope
+        expect(data.length).to be >= 2
       end
     end
 
@@ -29,6 +29,7 @@ RSpec.describe "Users API", type: :request do
       it 'is forbidden' do
         get '/users', headers: headers
         expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
       end
     end
   end
@@ -39,8 +40,8 @@ RSpec.describe "Users API", type: :request do
       it 'returns own data' do
         get "/users/#{user.id}", headers: headers
         expect(response).to have_http_status(:ok)
-        json = JSON.parse(response.body)
-        expect(json['id']).to eq(user.id)
+        data = expect_success_envelope
+        expect(data['id']).to eq(user.id)
       end
     end
 
@@ -49,6 +50,7 @@ RSpec.describe "Users API", type: :request do
       it 'is forbidden' do
         get "/users/#{admin.id}", headers: headers
         expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
       end
     end
 
@@ -57,6 +59,39 @@ RSpec.describe "Users API", type: :request do
       it 'returns data' do
         get "/users/#{user.id}", headers: headers
         expect(response).to have_http_status(:ok)
+        expect_success_envelope
+      end
+    end
+
+    context 'user not found' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns 404 envelope' do
+        get "/users/00000000-0000-0000-0000-000000000000", headers: headers
+        expect(response).to have_http_status(:not_found)
+        expect_error_envelope(code: "not_found")
+      end
+    end
+  end
+
+  describe 'POST /users' do
+    context 'admin creates user with valid params' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'creates and returns user' do
+        post '/users', params: { user: { username: 'newuser', email: 'newuser@example.com', password: 'password123', role: 'client' } }, headers: headers
+        expect(response).to have_http_status(:created)
+        data = expect_success_envelope
+        expect(data['username']).to eq('newuser')
+        expect(data).not_to have_key('password_digest')
+      end
+    end
+
+    context 'admin creates user with invalid params' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns validation error envelope' do
+        post '/users', params: { user: { username: '', email: 'not-an-email', password: '' } }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        error = expect_error_envelope(code: "validation_failed")
+        expect(error['details']).to be_present
       end
     end
   end
@@ -67,6 +102,8 @@ RSpec.describe "Users API", type: :request do
       it 'updates allowed fields' do
         patch "/users/#{user.id}", params: { user: { username: 'newname' } }, headers: headers
         expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data['username']).to eq('newname')
         expect(user.reload.username).to eq('newname')
       end
     end
@@ -76,6 +113,7 @@ RSpec.describe "Users API", type: :request do
       it 'ignores role change' do
         patch "/users/#{user.id}", params: { user: { role: 'admin' } }, headers: headers
         expect(response).to have_http_status(:ok)
+        expect_success_envelope
         expect(user.reload.role).not_to eq('admin')
       end
     end
@@ -85,7 +123,19 @@ RSpec.describe "Users API", type: :request do
       it 'changes role' do
         patch "/users/#{user.id}", params: { user: { role: 'admin' } }, headers: headers
         expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data['role']).to eq('admin')
         expect(user.reload.role).to eq('admin')
+      end
+    end
+
+    context 'update with invalid params' do
+      let(:access_token) { issue_token_for(user) }
+      it 'returns validation error envelope' do
+        patch "/users/#{user.id}", params: { user: { email: 'not-an-email' } }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        error = expect_error_envelope(code: "validation_failed")
+        expect(error['details']).to be_present
       end
     end
   end
@@ -105,8 +155,8 @@ RSpec.describe "Users API", type: :request do
       it 'forbidden' do
         delete "/users/#{user.id}", headers: headers
         expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
       end
     end
   end
 end
-
