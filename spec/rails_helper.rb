@@ -15,6 +15,7 @@ require 'rspec/rails'
 # request specs and any local services keep working.
 require 'webmock/rspec'
 WebMock.disable_net_connect!(allow_localhost: true)
+require_relative "support/envelope_helpers"
 
 # Add additional requires below this line. Rails is not loaded until this point!
 
@@ -48,6 +49,7 @@ RSpec.configure do |config|
     Rails.root.join('spec/fixtures')
   ]
   config.include FactoryBot::Syntax::Methods
+  config.include EnvelopeHelpers, type: :request
 
   # Plans are reference data: the test DB is built from schema.rb (db:test:prepare),
   # which never runs the inline seed in the create_plans migration. Without the four
