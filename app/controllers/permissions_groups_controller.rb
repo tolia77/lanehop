@@ -3,7 +3,7 @@
 class PermissionsGroupsController < ApplicationController
   include Paginatable
 
-  JSON_FIELDS = %i[id name see_screen see_system_info access_mouse access_keyboard access_terminal manage_power user_id].freeze
+  JSON_FIELDS = %i[id name see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write user_id].freeze
 
   before_action :authenticate_user!
   before_action :set_permissions_group, only: %i[show update destroy]
@@ -66,10 +66,10 @@ class PermissionsGroupsController < ApplicationController
   end
 
   def create_params
-    params.require(:permissions_group).permit(:name, :see_screen, :see_system_info, :access_mouse, :access_keyboard, :access_terminal, :manage_power, :user_id)
+    params.require(:permissions_group).permit(:name, :see_screen, :access_mouse, :access_keyboard, :access_terminal, :manage_power, :access_clipboard, :files_read, :files_write, :user_id)
   end
 
   def update_params
-    params.require(:permissions_group).permit(:name, :see_screen, :see_system_info, :access_mouse, :access_keyboard, :access_terminal, :manage_power)
+    params.require(:permissions_group).permit(:name, :see_screen, :access_mouse, :access_keyboard, :access_terminal, :manage_power, :access_clipboard, :files_read, :files_write)
   end
 end

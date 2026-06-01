@@ -157,4 +157,41 @@ RSpec.describe '/permissions-groups', type: :request do
       expect(response).to have_http_status(:no_content)
     end
   end
+
+  describe 'permission key surface (Task 2)' do
+    it 'accepts and persists the new permission keys on create' do
+      signed = sign_in_user(user)
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+      post permissions_groups_url,
+           headers: headers,
+           params: {
+             permissions_group: {
+               name: 'files-rw',
+               access_clipboard: true,
+               files_read: true,
+               files_write: false
+             }
+           },
+           as: :json
+
+      expect(response).to have_http_status(:created)
+      data = expect_success_envelope
+      expect(data['access_clipboard']).to eq(true)
+      expect(data['files_read']).to eq(true)
+      expect(data['files_write']).to eq(false)
+      expect(data).not_to have_key('see_system_info')
+    end
+
+    it 'silently drops see_system_info from create input' do
+      signed = sign_in_user(user)
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+      post permissions_groups_url,
+           headers: headers,
+           params: { permissions_group: { name: 'legacy', see_system_info: true } },
+           as: :json
+      expect(response).to have_http_status(:created)
+      data = expect_success_envelope
+      expect(data).not_to have_key('see_system_info')
+    end
+  end
 end
