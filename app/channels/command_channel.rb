@@ -11,6 +11,11 @@ class CommandChannel < ApplicationCable::Channel
     "power." => :manage_power
   }.freeze
 
+  # All-true snapshot for owners; otherwise the recipient's permissions_group
+  # projected to the 8 permission keys the desktop consumes. Returns a hash
+  # with symbol keys so ActionCable serializes uniformly.
+  PERMISSION_KEYS = %i[see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write].freeze
+
   def subscribed
     connection.client_type == "desktop" ? subscribe_desktop : subscribe_web
   end
@@ -83,12 +88,21 @@ class CommandChannel < ApplicationCable::Channel
       return
     end
 
-    broadcast_to_device(connection.target_device, {
+    envelope = {
       from: connection.current_user.username,
       id: message_id,
       command: command,
       payload: payload
-    })
+    }
+
+    # The desktop reads `permissions` off the `webrtc.offer` envelope and
+    # stores it on the active peer connection. Sending it only on offer
+    # (not every keystroke) keeps the broadcast payload small.
+    if command == "webrtc.offer"
+      envelope[:permissions] = permission_snapshot_for(connection.current_user, connection.target_device)
+    end
+
+    broadcast_to_device(connection.target_device, envelope)
   end
 
   def handle_desktop_message(data)
@@ -192,6 +206,16 @@ class CommandChannel < ApplicationCable::Channel
       user_id: connection.current_user.id,
       device_id: connection.target_device.id
     )
+  end
+
+  def permission_snapshot_for(user, device)
+    if device_owner?(device, user)
+      PERMISSION_KEYS.index_with { true }
+    else
+      share = find_device_share
+      group = share&.permissions_group
+      PERMISSION_KEYS.index_with { |k| group ? group.public_send(k) : false }
+    end
   end
 
   # ──────────────────────────────────────────────────────────────────────────────

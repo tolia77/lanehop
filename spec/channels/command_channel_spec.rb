@@ -65,6 +65,47 @@ RSpec.describe CommandChannel, type: :channel do
         expect(subscription).to have_stream_for("user_#{owner.id}_to_#{device.id}")
       end
     end
+
+    describe 'webrtc.offer permission snapshot (Task 4)' do
+      let(:current_user) { owner }
+
+      it 'attaches an all-true snapshot for the owner' do
+        stub_connection current_user: owner, client_type: 'web', target_device: device
+        subscribe
+
+        expect(ActionCable.server).to receive(:broadcast).with(
+          "device_#{device.id}",
+          hash_including(
+            command: 'webrtc.offer',
+            permissions: hash_including(
+              see_screen: true, access_mouse: true, access_keyboard: true,
+              access_terminal: true, manage_power: true,
+              access_clipboard: true, files_read: true, files_write: true
+            )
+          )
+        )
+        perform :receive, { 'command' => 'webrtc.offer', 'payload' => { 'sdp' => 'v=0' }, 'id' => '1' }
+      end
+
+      it 'attaches the shared permissions snapshot for a recipient' do
+        pg = create(:permissions_group, user: owner, see_screen: true, access_clipboard: true, files_read: true)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        stub_connection current_user: shared_user, client_type: 'web', target_device: device
+        subscribe
+
+        expect(ActionCable.server).to receive(:broadcast).with(
+          "device_#{device.id}",
+          hash_including(
+            command: 'webrtc.offer',
+            permissions: hash_including(
+              see_screen: true, access_clipboard: true, files_read: true,
+              files_write: false, access_terminal: false
+            )
+          )
+        )
+        perform :receive, { 'command' => 'webrtc.offer', 'payload' => { 'sdp' => 'v=0' }, 'id' => '2' }
+      end
+    end
   end
 
   context 'desktop client' do
