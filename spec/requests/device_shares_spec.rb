@@ -198,5 +198,36 @@ RSpec.describe '/device-shares', type: :request do
       expect(response).to have_http_status(:forbidden)
     end
   end
+
+  describe "permission key surface (Task 3)" do
+    it "passes new permission keys through nested permissions_group_attributes" do
+      signed = sign_in_user(owner)
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+      post device_shares_url,
+           params: {
+             device_share: {
+               device_id: device.id,
+               user_id: recipient.id,
+               permissions_group_attributes: {
+                 name: "rw",
+                 access_clipboard: true,
+                 files_read: true,
+                 files_write: true
+               }
+             }
+           },
+           headers: headers,
+           as: :json
+
+      expect(response).to have_http_status(:created)
+      data = expect_success_envelope
+      pg = data["permissions_group"]
+      expect(pg).not_to be_nil
+      expect(pg["access_clipboard"]).to eq(true)
+      expect(pg["files_read"]).to eq(true)
+      expect(pg["files_write"]).to eq(true)
+      expect(pg).not_to have_key("see_system_info")
+    end
+  end
 end
 

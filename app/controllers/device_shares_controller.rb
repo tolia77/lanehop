@@ -9,7 +9,7 @@ class DeviceSharesController < ApplicationController
   JSON_INCLUDES = {
     device: { only: %i[id name] },
     user: { only: %i[id username email] },
-    permissions_group: { only: %i[id name see_screen see_system_info access_mouse access_keyboard access_terminal manage_power] }
+    permissions_group: { only: %i[id name see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write] }
   }.freeze
 
   before_action :authenticate_user!
@@ -233,14 +233,14 @@ class DeviceSharesController < ApplicationController
   def create_params
     params.require(:device_share).permit(
       :device_id, :user_id, :user_email, :status, :expires_at, :permissions_group_id,
-      permissions_group_attributes: %i[name see_screen see_system_info access_mouse access_keyboard access_terminal manage_power user_id]
+      permissions_group_attributes: %i[name see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write user_id]
     )
   end
 
   def update_params
     params.require(:device_share).permit(
       :user_id, :user_email, :status, :expires_at, :permissions_group_id,
-      permissions_group_attributes: %i[name see_screen see_system_info access_mouse access_keyboard access_terminal manage_power user_id]
+      permissions_group_attributes: %i[name see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write user_id]
     )
   end
 end
