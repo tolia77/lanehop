@@ -20,10 +20,10 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get permissions_groups_url, headers: headers, params: { page: 1, per_page: 2 }
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['items'].length).to eq(2)
-      expect(body['meta']['total']).to eq(3)
-      expect(body['items'].all? { |g| g['user_id'] == user.id }).to be true
+      data = expect_success_envelope
+      expect(data.length).to eq(2)
+      expect(json_body['meta']['total']).to eq(3)
+      expect(data.all? { |g| g['user_id'] == user.id }).to be true
     end
 
     it 'returns all groups for admin' do
@@ -31,13 +31,14 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get permissions_groups_url, headers: headers, params: { per_page: 10 }
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['meta']['total']).to eq(5)
+      expect_success_envelope
+      expect(json_body['meta']['total']).to eq(5)
     end
 
     it 'requires authentication' do
       get permissions_groups_url, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: 'unauthorized')
     end
   end
 
@@ -49,8 +50,8 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get permissions_group_url(group), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['item']['id']).to eq(group.id)
+      data = expect_success_envelope
+      expect(data['id']).to eq(group.id)
     end
 
     it 'allows admin to view any group' do
@@ -58,6 +59,7 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get permissions_group_url(group), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
+      expect_success_envelope
     end
 
     it 'forbids non-owner non-admin' do
@@ -65,6 +67,7 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get permissions_group_url(group), headers: headers, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
   end
 
@@ -74,9 +77,9 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       post permissions_groups_url, headers: headers, params: { permissions_group: { name: 'NewPG', user_id: other_user.id, see_screen: true } }, as: :json
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      expect(body['item']['user_id']).to eq(user.id)
-      expect(body['item']['see_screen']).to eq(true)
+      data = expect_success_envelope
+      expect(data['user_id']).to eq(user.id)
+      expect(data['see_screen']).to eq(true)
     end
 
     it 'allows admin to create group with specified user_id' do
@@ -84,14 +87,15 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       post permissions_groups_url, headers: headers, params: { permissions_group: { name: 'AdminPG', user_id: other_user.id, access_terminal: true } }, as: :json
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      expect(body['item']['user_id']).to eq(other_user.id)
-      expect(body['item']['access_terminal']).to eq(true)
+      data = expect_success_envelope
+      expect(data['user_id']).to eq(other_user.id)
+      expect(data['access_terminal']).to eq(true)
     end
 
     it 'requires authentication' do
       post permissions_groups_url, params: { permissions_group: { name: 'NoAuth' } }, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: 'unauthorized')
     end
   end
 
@@ -103,9 +107,9 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       patch permissions_group_url(group), headers: headers, params: { permissions_group: { see_screen: true, name: 'Updated' } }, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['item']['see_screen']).to eq(true)
-      expect(body['item']['name']).to eq('Updated')
+      data = expect_success_envelope
+      expect(data['see_screen']).to eq(true)
+      expect(data['name']).to eq('Updated')
     end
 
     it 'forbids other user non-admin from updating' do
@@ -113,6 +117,7 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       patch permissions_group_url(group), headers: headers, params: { permissions_group: { see_screen: true } }, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
 
     it 'allows admin to update any group' do
@@ -120,8 +125,8 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       patch permissions_group_url(group), headers: headers, params: { permissions_group: { access_mouse: true } }, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['item']['access_mouse']).to eq(true)
+      data = expect_success_envelope
+      expect(data['access_mouse']).to eq(true)
     end
   end
 
@@ -141,6 +146,7 @@ RSpec.describe '/permissions-groups', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       expect { delete permissions_group_url(group2), headers: headers, as: :json }.not_to change(PermissionsGroup, :count)
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
 
     it 'allows admin to destroy any group' do
@@ -152,4 +158,3 @@ RSpec.describe '/permissions-groups', type: :request do
     end
   end
 end
-

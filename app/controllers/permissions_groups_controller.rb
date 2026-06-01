@@ -14,12 +14,12 @@ class PermissionsGroupsController < ApplicationController
     groups = current_user.admin? ? PermissionsGroup.all : PermissionsGroup.where(user_id: current_user.id)
     result = paginate(groups.order(created_at: :desc))
 
-    render json: { items: result[:records].as_json(only: JSON_FIELDS), meta: result[:meta] }, status: :ok
+    render_success(result[:records].as_json(only: JSON_FIELDS), meta: result[:meta])
   end
 
   # GET /permissions_groups/:id
   def show
-    render json: { item: @permissions_group.as_json(only: JSON_FIELDS) }, status: :ok
+    render_success(@permissions_group.as_json(only: JSON_FIELDS))
   end
 
   # POST /permissions_groups
@@ -30,18 +30,18 @@ class PermissionsGroupsController < ApplicationController
     @permissions_group = PermissionsGroup.new(attrs)
 
     if @permissions_group.save
-      render json: { item: @permissions_group.as_json(only: JSON_FIELDS) }, status: :created, location: @permissions_group
+      render_success(@permissions_group.as_json(only: JSON_FIELDS), status: :created)
     else
-      render json: @permissions_group.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @permissions_group.errors, status: :unprocessable_entity)
     end
   end
 
   # PATCH/PUT /permissions_groups/:id
   def update
     if @permissions_group.update(update_params)
-      render json: { item: @permissions_group.as_json(only: JSON_FIELDS) }, status: :ok
+      render_success(@permissions_group.as_json(only: JSON_FIELDS))
     else
-      render json: @permissions_group.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @permissions_group.errors, status: :unprocessable_entity)
     end
   end
 
@@ -55,14 +55,14 @@ class PermissionsGroupsController < ApplicationController
 
   def set_permissions_group
     @permissions_group = PermissionsGroup.find_by(id: params[:id])
-    render json: { error: "PermissionsGroup not found" }, status: :not_found unless @permissions_group
+    render_error("not_found", "PermissionsGroup not found", status: :not_found) unless @permissions_group
   end
 
   def authorize_access!
     return if current_user.admin?
     return if @permissions_group.user_id == current_user.id
 
-    render json: { error: "Forbidden" }, status: :forbidden
+    render_error("forbidden", "Forbidden", status: :forbidden)
   end
 
   def create_params
