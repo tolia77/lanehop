@@ -28,20 +28,20 @@ class SubscriptionsController < ApplicationController
   def checkout
     if ENV["LIQPAY_PUBLIC_KEY"].blank?
       Rails.logger.error "[LiqPay] LIQPAY_PUBLIC_KEY env var missing"
-      render json: { error: "LiqPay not configured" }, status: :service_unavailable
+      render_error("service_unavailable", "LiqPay not configured", status: :service_unavailable)
       return
     end
 
     plan = Plan.find(params.require(:plan_id))
 
     if plan.free?
-      render json: { error: "Free plan has no checkout" }, status: :unprocessable_entity
+      render_error("validation_failed", "Free plan has no checkout", status: :unprocessable_entity)
       return
     end
 
     subscription = create_pending_subscription!(plan)
 
-    render json: checkout_blob_for(plan, subscription), status: :ok
+    render_success(checkout_blob_for(plan, subscription))
   end
 
   # GET /subscriptions/status
@@ -59,11 +59,11 @@ class SubscriptionsController < ApplicationController
     subscription = current_user.subscriptions.where.not(state: :pending).order(created_at: :desc).first
 
     if subscription.nil?
-      render json: { error: "No subscription found" }, status: :not_found
+      render_error("not_found", "No subscription found", status: :not_found)
       return
     end
 
-    render json: subscription, serializer: SubscriptionStatusSerializer, status: :ok
+    render_success(ActiveModelSerializers::SerializableResource.new(subscription, serializer: SubscriptionStatusSerializer).as_json)
   end
 
   # GET /subscriptions/usage (D-10 / SUB-07)
@@ -79,7 +79,7 @@ class SubscriptionsController < ApplicationController
   def usage
     entitlements = PlanEntitlements.for(current_user)
 
-    render json: {
+    render_success({
       devices_used:   current_user.devices.count,
       device_limit:   coerce_limit(entitlements.device_limit),
       scenarios_used: Scenario.where(user_id: current_user.id).count,
@@ -90,7 +90,7 @@ class SubscriptionsController < ApplicationController
       ai_draft_limit: coerce_limit(entitlements.ai_draft_daily_limit),
       device_sharing: entitlements.device_sharing,
       ai_access:      entitlements.ai_access
-    }, status: :ok
+    })
   end
 
   # DELETE /subscriptions/cancel (PAY-05)
@@ -112,12 +112,12 @@ class SubscriptionsController < ApplicationController
       LiqPayClient.new.api_call("unsubscribe", "order_id" => subscription.liqpay_order_id)
     rescue Faraday::Error => e
       Rails.logger.error "[LiqPay] unsubscribe API error: #{e.class}: #{e.message}"
-      render json: { error: "LiqPay unreachable" }, status: :bad_gateway
+      render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
       return
     end
 
     subscription.cancel!
-    render json: { status: "cancellation_requested" }, status: :ok
+    render_success({ status: "cancellation_requested" })
   end
 
   # POST /subscriptions/upgrade-downgrade (PAY-06)
@@ -143,7 +143,7 @@ class SubscriptionsController < ApplicationController
     target = Plan.find(params.require(:plan_id))
 
     if target.id == subscription.plan_id
-      render json: { error: "Already on this plan" }, status: :unprocessable_entity
+      render_error("validation_failed", "Already on this plan", status: :unprocessable_entity)
       return
     end
 
@@ -174,7 +174,7 @@ class SubscriptionsController < ApplicationController
                                .first
 
     if subscription.nil?
-      render json: { error: "No active subscription" }, status: :not_found
+      render_error("not_found", "No active subscription", status: :not_found)
       return nil
     end
 
@@ -202,14 +202,14 @@ class SubscriptionsController < ApplicationController
         period_start: subscription.period_start,
         period_end:   subscription.period_end
       )
-      render json: { error: "LiqPay unreachable" }, status: :bad_gateway
+      render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
       return
     end
 
     # Create a new pending subscription for the target plan (D-08/D-09).
     new_sub = create_pending_subscription!(target)
 
-    render json: checkout_blob_for(target, new_sub), status: :ok
+    render_success(checkout_blob_for(target, new_sub))
   end
 
   # DOWNGRADE: deferred to period end (D-11/D-14).
@@ -228,11 +228,11 @@ class SubscriptionsController < ApplicationController
       # scheduled_plan was committed before the HTTP call; cannot rely on transaction rollback.
       # Explicitly revert (T-31-20).
       subscription.update!(scheduled_plan: nil)
-      render json: { error: "LiqPay unreachable" }, status: :bad_gateway
+      render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
       return
     end
 
-    render json: { status: "downgrade_scheduled", scheduled_plan: target.name }, status: :ok
+    render_success({ status: "downgrade_scheduled", scheduled_plan: target.name })
   end
 
   # Creates a pending subscription whose id IS its liqpay_order_id, in a single INSERT.

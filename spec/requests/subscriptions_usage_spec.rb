@@ -28,7 +28,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
         get usage_subscriptions_path, headers: auth_for(free_user)
 
         expect(response).to have_http_status(:ok)
-        body = JSON.parse(response.body)
+        data = expect_success_envelope
 
         expected_keys = %w[
           devices_used device_limit
@@ -38,7 +38,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
           device_sharing ai_access
         ]
         expected_keys.each do |key|
-          expect(body).to have_key(key), "missing key: #{key}"
+          expect(data).to have_key(key), "missing key: #{key}"
         end
       end
 
@@ -46,13 +46,13 @@ RSpec.describe "/subscriptions/usage", type: :request do
         it "returns the correct Free-tier limits" do
           get usage_subscriptions_path, headers: auth_for(free_user)
 
-          body = JSON.parse(response.body)
-          expect(body["device_limit"]).to eq(2)
-          expect(body["scenario_limit"]).to eq(3)
-          expect(body["ai_token_limit"]).to eq(2_000)
-          expect(body["ai_draft_limit"]).to eq(0)
-          expect(body["device_sharing"]).to eq(false)
-          expect([true, false]).to include(body["ai_access"])
+          data = expect_success_envelope
+          expect(data["device_limit"]).to eq(2)
+          expect(data["scenario_limit"]).to eq(3)
+          expect(data["ai_token_limit"]).to eq(2_000)
+          expect(data["ai_draft_limit"]).to eq(0)
+          expect(data["device_sharing"]).to eq(false)
+          expect([true, false]).to include(data["ai_access"])
         end
       end
 
@@ -60,11 +60,11 @@ RSpec.describe "/subscriptions/usage", type: :request do
         it "serializes unlimited scenario_limit as JSON null" do
           get usage_subscriptions_path, headers: auth_for(advanced_user)
 
-          body = JSON.parse(response.body)
+          data = expect_success_envelope
           # Advanced has Float::INFINITY for scenario_limit — must be null on the wire (D-11).
-          expect(body["scenario_limit"]).to be_nil
+          expect(data["scenario_limit"]).to be_nil
           # Advanced has device_limit 50.
-          expect(body["device_limit"]).to eq(50)
+          expect(data["device_limit"]).to eq(50)
         end
 
         it "does not serialize Infinity as the string 'Infinity' or a number" do
@@ -79,8 +79,8 @@ RSpec.describe "/subscriptions/usage", type: :request do
         it "serializes unlimited device_limit as JSON null" do
           get usage_subscriptions_path, headers: auth_for(business_user)
 
-          body = JSON.parse(response.body)
-          expect(body["device_limit"]).to be_nil
+          data = expect_success_envelope
+          expect(data["device_limit"]).to be_nil
         end
       end
 
@@ -90,8 +90,8 @@ RSpec.describe "/subscriptions/usage", type: :request do
 
           get usage_subscriptions_path, headers: auth_for(free_user)
 
-          body = JSON.parse(response.body)
-          expect(body["devices_used"]).to eq(1)
+          data = expect_success_envelope
+          expect(data["devices_used"]).to eq(1)
         end
 
         it "does not expose another user's device count" do
@@ -99,8 +99,8 @@ RSpec.describe "/subscriptions/usage", type: :request do
 
           get usage_subscriptions_path, headers: auth_for(free_user)
 
-          body = JSON.parse(response.body)
-          expect(body["devices_used"]).to eq(0)
+          data = expect_success_envelope
+          expect(data["devices_used"]).to eq(0)
         end
       end
     end
@@ -110,6 +110,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
         get usage_subscriptions_path
 
         expect(response).to have_http_status(:unauthorized)
+        expect_error_envelope(code: "unauthorized")
       end
     end
   end

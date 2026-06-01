@@ -41,10 +41,10 @@ RSpec.describe "/subscriptions", type: :request do
           headers = auth_for(user)
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, headers: headers, as: :json
           expect(response).to have_http_status(:ok)
-          body = JSON.parse(response.body)
-          expect(body).to have_key("data")
-          expect(body).to have_key("signature")
-          expect(body).to have_key("action_url")
+          data = expect_success_envelope
+          expect(data).to have_key("data")
+          expect(data).to have_key("signature")
+          expect(data).to have_key("action_url")
         end
 
         it "creates a pending subscription row" do
@@ -97,29 +97,30 @@ RSpec.describe "/subscriptions", type: :request do
         it "action_url is the LiqPay checkout URL" do
           headers = auth_for(user)
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, headers: headers, as: :json
-          body = JSON.parse(response.body)
-          expect(body["action_url"]).to eq("https://www.liqpay.ua/api/3/checkout")
+          data = expect_success_envelope
+          expect(data["action_url"]).to eq("https://www.liqpay.ua/api/3/checkout")
         end
 
         it "sends subscribe_date_start in LiqPay's required 'YYYY-MM-DD HH:MM:SS' format" do
           # LiqPay rejects ISO-8601 with err_code "Wrong date format. Use 2016-12-31 00:00:00".
           headers = auth_for(user)
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, headers: headers, as: :json
-          data = JSON.parse(response.body)["data"]
-          decoded = JSON.parse(Base64.strict_decode64(data))
+          data = expect_success_envelope
+          decoded = JSON.parse(Base64.strict_decode64(data["data"]))
           expect(decoded["subscribe_date_start"]).to match(/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/)
         end
 
         it "returns 401 without auth headers" do
           post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, as: :json
           expect(response).to have_http_status(:unauthorized)
+          expect_error_envelope(code: "unauthorized")
         end
 
         # WR-07: result_url is attacker-controllable and signed into the blob, so it
         # must be validated against a host allowlist before signing (open-redirect guard).
         context "result_url validation" do
           def signed_result_url(response)
-            data = JSON.parse(response.body)["data"]
+            data = JSON.parse(response.body)["data"]["data"]
             JSON.parse(Base64.decode64(data))["result_url"]
           end
 
@@ -157,8 +158,7 @@ RSpec.describe "/subscriptions", type: :request do
           }.not_to change(Subscription, :count)
 
           expect(response).to have_http_status(:unprocessable_entity)
-          body = JSON.parse(response.body)
-          expect(body["error"]).to include("Free plan")
+          expect_error_envelope(code: "validation_failed")
         end
       end
     end
@@ -173,8 +173,7 @@ RSpec.describe "/subscriptions", type: :request do
         headers = auth_for(user)
         post checkout_subscriptions_path, params: { plan_id: pro_plan.id }, headers: headers, as: :json
         expect(response).to have_http_status(:service_unavailable)
-        body = JSON.parse(response.body)
-        expect(body["error"]).to include("LiqPay")
+        expect_error_envelope(code: "service_unavailable")
       end
     end
   end
@@ -187,6 +186,7 @@ RSpec.describe "/subscriptions", type: :request do
     it "returns 401 without auth headers" do
       get status_subscriptions_path, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: "unauthorized")
     end
 
     context "when user has no subscription" do
@@ -194,8 +194,7 @@ RSpec.describe "/subscriptions", type: :request do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         expect(response).to have_http_status(:not_found)
-        body = JSON.parse(response.body)
-        expect(body).to have_key("error")
+        expect_error_envelope(code: "not_found")
       end
     end
 
@@ -213,8 +212,7 @@ RSpec.describe "/subscriptions", type: :request do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         expect(response).to have_http_status(:not_found)
-        body = JSON.parse(response.body)
-        expect(body).to have_key("error")
+        expect_error_envelope(code: "not_found")
       end
     end
 
@@ -230,37 +228,37 @@ RSpec.describe "/subscriptions", type: :request do
       it "returns the six D-16 contract fields" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        body = JSON.parse(response.body)
-        expect(body).to have_key("state")
-        expect(body).to have_key("plan_name")
-        expect(body).to have_key("period_end")
-        expect(body).to have_key("scheduled_plan")
-        expect(body).to have_key("price")
-        expect(body).to have_key("currency")
+        data = expect_success_envelope
+        expect(data).to have_key("state")
+        expect(data).to have_key("plan_name")
+        expect(data).to have_key("period_end")
+        expect(data).to have_key("scheduled_plan")
+        expect(data).to have_key("price")
+        expect(data).to have_key("currency")
       end
 
       it "returns correct D-16 values for the active row" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        body = JSON.parse(response.body)
-        expect(body["plan_name"]).to eq("pro")
-        expect(body["price"]).to eq(19900)
-        expect(body["currency"]).to eq("UAH")
+        data = expect_success_envelope
+        expect(data["plan_name"]).to eq("pro")
+        expect(data["price"]).to eq(19900)
+        expect(data["currency"]).to eq("UAH")
       end
 
       it "returns the scheduled_plan name" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        body = JSON.parse(response.body)
-        expect(body["scheduled_plan"]).to eq("free")
-        expect(body["state"]).to eq("active")
+        data = expect_success_envelope
+        expect(data["scheduled_plan"]).to eq("free")
+        expect(data["state"]).to eq("active")
       end
 
       it "returns period_end" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        body = JSON.parse(response.body)
-        expect(body["period_end"]).to be_present
+        data = expect_success_envelope
+        expect(data["period_end"]).to be_present
       end
     end
 
@@ -276,9 +274,9 @@ RSpec.describe "/subscriptions", type: :request do
 
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
-        body = JSON.parse(response.body)
-        expect(body["plan_name"]).to eq("advanced")
-        expect(body["state"]).to eq("active")
+        data = expect_success_envelope
+        expect(data["plan_name"]).to eq("advanced")
+        expect(data["state"]).to eq("active")
       end
     end
   end
@@ -303,8 +301,8 @@ RSpec.describe "/subscriptions", type: :request do
         headers = auth_for(user)
         delete cancel_subscriptions_path, headers: headers, as: :json
         expect(response).to have_http_status(:ok)
-        body = JSON.parse(response.body)
-        expect(body["status"]).to eq("cancellation_requested")
+        data = expect_success_envelope
+        expect(data["status"]).to eq("cancellation_requested")
       end
 
       it "transitions the subscription to cancelled" do
@@ -336,6 +334,7 @@ RSpec.describe "/subscriptions", type: :request do
           headers = auth_for(user)
           delete cancel_subscriptions_path, headers: headers, as: :json
           expect(response).to have_http_status(:bad_gateway)
+          expect_error_envelope(code: "upstream_unavailable")
         end
 
         it "does not transition subscription state (row left untouched)" do
@@ -383,8 +382,7 @@ RSpec.describe "/subscriptions", type: :request do
         headers = auth_for(user)
         delete cancel_subscriptions_path, headers: headers, as: :json
         expect(response).to have_http_status(:not_found)
-        body = JSON.parse(response.body)
-        expect(body).to have_key("error")
+        expect_error_envelope(code: "not_found")
       end
 
       it "makes no LiqPay API call" do
@@ -399,6 +397,7 @@ RSpec.describe "/subscriptions", type: :request do
       it "returns 401" do
         delete cancel_subscriptions_path, as: :json
         expect(response).to have_http_status(:unauthorized)
+        expect_error_envelope(code: "unauthorized")
       end
     end
   end
@@ -433,9 +432,9 @@ RSpec.describe "/subscriptions", type: :request do
         post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
              headers: headers, as: :json
         expect(response).to have_http_status(:ok)
-        body = JSON.parse(response.body)
-        expect(body).to have_key("data")
-        expect(body).to have_key("signature")
+        data = expect_success_envelope
+        expect(data).to have_key("data")
+        expect(data).to have_key("signature")
       end
 
       it "sets the active subscription to upgrading BEFORE calling unsubscribe" do
@@ -478,6 +477,7 @@ RSpec.describe "/subscriptions", type: :request do
           post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
                headers: headers, as: :json
           expect(response).to have_http_status(:bad_gateway)
+          expect_error_envelope(code: "upstream_unavailable")
         end
 
         it "restores the subscription to active (not left as upgrading)" do
@@ -510,9 +510,9 @@ RSpec.describe "/subscriptions", type: :request do
         post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
              headers: headers, as: :json
         expect(response).to have_http_status(:ok)
-        body = JSON.parse(response.body)
-        expect(body["status"]).to eq("downgrade_scheduled")
-        expect(body["scheduled_plan"]).to eq(target_plan.name)
+        data = expect_success_envelope
+        expect(data["status"]).to eq("downgrade_scheduled")
+        expect(data["scheduled_plan"]).to eq(target_plan.name)
       end
 
       it "sets scheduled_plan_id on the active subscription" do
@@ -556,6 +556,7 @@ RSpec.describe "/subscriptions", type: :request do
           post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
                headers: headers, as: :json
           expect(response).to have_http_status(:bad_gateway)
+          expect_error_envelope(code: "upstream_unavailable")
         end
 
         it "reverts scheduled_plan to nil" do
@@ -576,6 +577,7 @@ RSpec.describe "/subscriptions", type: :request do
         post upgrade_downgrade_subscriptions_path, params: { plan_id: pro_plan.id },
              headers: headers, as: :json
         expect(response).to have_http_status(:unprocessable_entity)
+        expect_error_envelope(code: "validation_failed")
       end
     end
 
@@ -588,6 +590,7 @@ RSpec.describe "/subscriptions", type: :request do
         post upgrade_downgrade_subscriptions_path, params: { plan_id: advanced_plan.id },
              headers: headers, as: :json
         expect(response).to have_http_status(:not_found)
+        expect_error_envelope(code: "not_found")
       end
     end
 
@@ -595,6 +598,7 @@ RSpec.describe "/subscriptions", type: :request do
       it "returns 401" do
         post upgrade_downgrade_subscriptions_path, params: { plan_id: advanced_plan.id }, as: :json
         expect(response).to have_http_status(:unauthorized)
+        expect_error_envelope(code: "unauthorized")
       end
     end
   end
