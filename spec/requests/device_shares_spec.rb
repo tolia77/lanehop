@@ -21,9 +21,9 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get device_shares_url, headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['items'].length).to be >= 1
-      expect(body['items'].first['device']['id']).to eq(device.id)
+      data = expect_success_envelope
+      expect(data.length).to be >= 1
+      expect(data.first['device']['id']).to eq(device.id)
     end
 
     it 'filters by user_id for admin' do
@@ -31,13 +31,14 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get device_shares_url, headers: headers, params: { user_id: recipient.id }
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['items'].all? { |s| s['user']['id'] == recipient.id }).to be true
+      data = expect_success_envelope
+      expect(data.all? { |s| s['user']['id'] == recipient.id }).to be true
     end
 
     it 'requires authentication' do
       get device_shares_url, as: :json
       expect(response).to have_http_status(:unauthorized)
+      expect_error_envelope(code: 'unauthorized')
     end
   end
 
@@ -49,8 +50,8 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get device_share_url(share), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['item']['device']['id']).to eq(device.id)
+      data = expect_success_envelope
+      expect(data['device']['id']).to eq(device.id)
     end
 
     it 'allows recipient to view' do
@@ -58,6 +59,7 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get device_share_url(share), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
+      expect_success_envelope
     end
 
     it 'forbids unrelated user' do
@@ -66,6 +68,7 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       get device_share_url(share), headers: headers, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
   end
 
@@ -76,9 +79,9 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { device_id: device.id, user_id: recipient.id, permissions_group_id: group.id } }
       post device_shares_url, headers: headers, params: params, as: :json
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      expect(body['item']['device']['id']).to eq(device.id)
-      expect(body['item']['user']['id']).to eq(recipient.id)
+      data = expect_success_envelope
+      expect(data['device']['id']).to eq(device.id)
+      expect(data['user']['id']).to eq(recipient.id)
     end
 
     it 'allows device owner to create with nested permissions_group_attributes' do
@@ -87,9 +90,9 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { device_id: device.id, user_email: recipient.email, permissions_group_attributes: { name: 'Nested PG', see_screen: true } } }
       post device_shares_url, headers: headers, params: params, as: :json
       expect(response).to have_http_status(:created)
-      body = JSON.parse(response.body)
-      expect(body['item']['permissions_group']['name']).to eq('Nested PG')
-      expect(body['item']['user']['email']).to eq(recipient.email)
+      data = expect_success_envelope
+      expect(data['permissions_group']['name']).to eq('Nested PG')
+      expect(data['user']['email']).to eq(recipient.email)
     end
 
     it 'forbids non-owner from creating' do
@@ -99,6 +102,7 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { device_id: device.id, user_id: recipient.id, permissions_group_id: group.id } }
       post device_shares_url, headers: headers, params: params, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
 
     it 'returns not_found when device missing' do
@@ -107,6 +111,7 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { device_id: SecureRandom.uuid, user_id: recipient.id, permissions_group_id: group.id } }
       post device_shares_url, headers: headers, params: params, as: :json
       expect(response).to have_http_status(:not_found)
+      expect_error_envelope(code: 'not_found')
     end
 
     context 'ENF-03: device_sharing boolean gate' do
@@ -122,10 +127,9 @@ RSpec.describe '/device-shares', type: :request do
           post device_shares_url, headers: headers, params: params, as: :json
         }.not_to change(DeviceShare, :count)
         expect(response).to have_http_status(:payment_required)
-        body = JSON.parse(response.body)
-        expect(body['error']).to eq('plan_limit_reached')
-        expect(body['limit_name']).to eq('device_sharing')
-        expect(body).not_to have_key('reset_at')
+        error = expect_error_envelope(code: 'plan_limit_reached')
+        expect(error['details']['limit_name']).to eq('device_sharing')
+        expect(error['details']).not_to have_key('reset_at')
       end
 
       it 'allows a paid owner (pro) to create a share (gate transparent)' do
@@ -146,10 +150,9 @@ RSpec.describe '/device-shares', type: :request do
           post device_shares_url, headers: headers, params: params, as: :json
         }.not_to change(DeviceShare, :count)
         expect(response).to have_http_status(:payment_required)
-        body = JSON.parse(response.body)
-        expect(body['error']).to eq('plan_limit_reached')
-        expect(body['limit_name']).to eq('device_sharing')
-        expect(body).not_to have_key('reset_at')
+        error = expect_error_envelope(code: 'plan_limit_reached')
+        expect(error['details']['limit_name']).to eq('device_sharing')
+        expect(error['details']).not_to have_key('reset_at')
       end
     end
   end
@@ -164,9 +167,9 @@ RSpec.describe '/device-shares', type: :request do
       params = { device_share: { user_email: new_recipient.email, permissions_group_attributes: { name: 'Updated PG', access_terminal: true } } }
       patch device_share_url(share), headers: headers, params: params, as: :json
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['item']['user']['id']).to eq(new_recipient.id)
-      expect(body['item']['permissions_group']['access_terminal']).to eq(true)
+      data = expect_success_envelope
+      expect(data['user']['id']).to eq(new_recipient.id)
+      expect(data['permissions_group']['access_terminal']).to eq(true)
     end
 
     it 'forbids non-owner from updating' do
@@ -174,6 +177,7 @@ RSpec.describe '/device-shares', type: :request do
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
       patch device_share_url(share), headers: headers, params: { device_share: { status: 'revoked' } }, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: 'forbidden')
     end
   end
 

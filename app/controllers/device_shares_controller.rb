@@ -22,7 +22,7 @@ class DeviceSharesController < ApplicationController
     shares = build_index_scope
     result = paginate(shares.order(created_at: :desc))
 
-    render json: { items: result[:records].as_json(include: JSON_INCLUDES), meta: result[:meta] }, status: :ok
+    render_success(result[:records].as_json(include: JSON_INCLUDES), meta: result[:meta])
   end
 
   # GET /device_shares/me
@@ -30,12 +30,12 @@ class DeviceSharesController < ApplicationController
     shares = build_me_scope
     result = paginate(apply_sort(shares.distinct, allowed_columns: SORTABLE_COLUMNS))
 
-    render json: { items: result[:records].as_json(include: JSON_INCLUDES), meta: result[:meta] }, status: :ok
+    render_success(result[:records].as_json(include: JSON_INCLUDES), meta: result[:meta])
   end
 
   # GET /device_shares/:id
   def show
-    render json: { item: @device_share.as_json(include: JSON_INCLUDES) }, status: :ok
+    render_success(@device_share.as_json(include: JSON_INCLUDES))
   end
 
   # POST /device_shares
@@ -43,12 +43,12 @@ class DeviceSharesController < ApplicationController
     device = Device.find_by(id: create_params[:device_id])
 
     unless device
-      render json: { error: "Device not found" }, status: :not_found
+      render_error("not_found", "Device not found", status: :not_found)
       return
     end
 
     unless can_manage_device?(device)
-      render json: { error: "Forbidden" }, status: :forbidden
+      render_error("forbidden", "Forbidden", status: :forbidden)
       return
     end
 
@@ -64,9 +64,9 @@ class DeviceSharesController < ApplicationController
     @device_share = DeviceShare.new(attrs)
 
     if @device_share.save
-      render json: { item: @device_share.as_json(include: JSON_INCLUDES) }, status: :created, location: @device_share
+      render_success(@device_share.as_json(include: JSON_INCLUDES), status: :created)
     else
-      render json: @device_share.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @device_share.errors, status: :unprocessable_entity)
     end
   end
 
@@ -76,9 +76,9 @@ class DeviceSharesController < ApplicationController
     return if performed? # user lookup failed
 
     if @device_share.update(attrs)
-      render json: { item: @device_share.as_json(include: JSON_INCLUDES) }, status: :ok
+      render_success(@device_share.as_json(include: JSON_INCLUDES))
     else
-      render json: @device_share.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @device_share.errors, status: :unprocessable_entity)
     end
   end
 
@@ -92,7 +92,7 @@ class DeviceSharesController < ApplicationController
 
   def set_device_share
     @device_share = DeviceShare.find_by(id: params[:id])
-    render json: { error: "DeviceShare not found" }, status: :not_found unless @device_share
+    render_error("not_found", "DeviceShare not found", status: :not_found) unless @device_share
   end
 
   def authorize_show!
@@ -100,14 +100,14 @@ class DeviceSharesController < ApplicationController
     return if @device_share.device.user_id == current_user.id
     return if @device_share.user_id == current_user.id
 
-    render json: { error: "Forbidden" }, status: :forbidden
+    render_error("forbidden", "Forbidden", status: :forbidden)
   end
 
   def authorize_manage!
     return if current_user.admin?
     return if @device_share.device.user_id == current_user.id
 
-    render json: { error: "Forbidden" }, status: :forbidden
+    render_error("forbidden", "Forbidden", status: :forbidden)
   end
 
   def can_manage_device?(device)
@@ -204,7 +204,7 @@ class DeviceSharesController < ApplicationController
     user = User.find_by(email: email)
 
     unless user
-      render json: { error: "User with email not found" }, status: :not_found
+      render_error("not_found", "User with email not found", status: :not_found)
       return attrs
     end
 
