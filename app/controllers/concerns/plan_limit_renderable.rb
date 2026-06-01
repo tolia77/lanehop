@@ -36,8 +36,7 @@ module PlanLimitRenderable
     # error in practice, but coerce defensively for serialisation safety.
     limit = (raw_limit.is_a?(Float) && raw_limit.infinite?) ? nil : raw_limit
 
-    payload = {
-      error:      "plan_limit_reached",
+    details = {
       limit_name: limit_name,
       limit:      limit,
       current:    current,
@@ -46,9 +45,10 @@ module PlanLimitRenderable
 
     # reset_at is present ONLY on AI daily dimensions (D-03).
     if AI_DAILY_LIMITS.include?(limit_name)
-      payload[:reset_at] = Date.current.next_day.beginning_of_day.iso8601
+      details[:reset_at] = Date.current.next_day.beginning_of_day.iso8601
     end
 
-    render json: payload, status: :payment_required
+    render_error("plan_limit_reached", "Plan limit reached: #{limit_name}",
+                 details: details, status: :payment_required)
   end
 end

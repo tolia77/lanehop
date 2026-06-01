@@ -19,51 +19,37 @@ RSpec.shared_examples "a plan_limit_reached 402 envelope" do |limit_name:, expec
     expect(response).to have_http_status(:payment_required)
   end
 
-  it "sets error to plan_limit_reached" do
+  it "wraps an error envelope with code plan_limit_reached" do
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
+    expect(body["data"]).to be_nil
+    expect(body["meta"]).to be_nil
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
   end
 
-  it "sets limit_name to #{limit_name}" do
+  it "puts limit_name #{limit_name} in details" do
     body = JSON.parse(response.body)
-    expect(body["limit_name"]).to eq(limit_name)
+    expect(body["error"]["details"]["limit_name"]).to eq(limit_name)
   end
 
-  it "sets limit to #{expected_limit.inspect}" do
+  it "puts limit #{expected_limit.inspect} in details" do
     body = JSON.parse(response.body)
-    expect(body["limit"]).to eq(expected_limit)
+    expect(body["error"]["details"]["limit"]).to eq(expected_limit)
   end
 
-  it "includes current usage" do
-    body = JSON.parse(response.body)
-    expect(body).to have_key("current")
-  end
-
-  it "includes plan_name" do
-    body = JSON.parse(response.body)
-    expect(body).to have_key("plan_name")
+  it "includes current and plan_name in details" do
+    details = JSON.parse(response.body)["error"]["details"]
+    expect(details).to have_key("current")
+    expect(details).to have_key("plan_name")
   end
 
   if expect_reset_at
-    it "includes reset_at for AI daily limit" do
-      body = JSON.parse(response.body)
-      expect(body).to have_key("reset_at")
+    it "includes reset_at in details for AI daily limit" do
+      expect(JSON.parse(response.body)["error"]["details"]).to have_key("reset_at")
     end
   else
     it "omits reset_at for count/sharing limits" do
-      body = JSON.parse(response.body)
-      expect(body).not_to have_key("reset_at")
+      expect(JSON.parse(response.body)["error"]["details"]).not_to have_key("reset_at")
     end
-  end
-
-  it "carries exactly the correct D-03 keys (no extra keys)" do
-    body = JSON.parse(response.body)
-    required_keys = %w[error limit_name limit current plan_name]
-    expect(body.keys).to include(*required_keys)
-    # reset_at is the only optional key — disallow anything else
-    allowed_keys = required_keys + ["reset_at"]
-    unexpected = body.keys - allowed_keys
-    expect(unexpected).to be_empty, "unexpected keys in envelope: #{unexpected.inspect}"
   end
 end
 
