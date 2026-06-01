@@ -36,7 +36,7 @@ class Scenarios::DraftsController < ApplicationController
     # whitespace-only prompt is a normal 400 `prompt_required` payload, so we
     # read with `params[:prompt]` and validate locally.
     prompt = params[:prompt].to_s
-    return render_error(:bad_request, "prompt_required") if prompt.strip.empty?
+    return render_error("prompt_required", "Prompt is required", status: :bad_request) if prompt.strip.empty?
 
     # ai_access gate (D-11) — passive; all tiers have ai_access true today,
     # but the gate must exist so a future AI-less tier works without re-touching
@@ -75,7 +75,8 @@ class Scenarios::DraftsController < ApplicationController
     # Layer 2 — Dry::Schema.JSON defense-in-depth re-validation (AI-03).
     validation = Scenarios::DraftSchema.call(draft)
     unless validation.success?
-      return render_error(:unprocessable_entity, "draft_unparseable", details: validation.errors.to_h)
+      return render_error("draft_unparseable", "Draft failed schema validation",
+                          details: validation.errors.to_h, status: :unprocessable_entity)
     end
 
     # Per-step CommandPolicy gate (AI-04) — save-time / draft-time mode (device: nil).
@@ -87,8 +88,9 @@ class Scenarios::DraftsController < ApplicationController
         device: nil
       )
       if verdict.decision == :deny
-        return render_error(:unprocessable_entity, "draft_unsafe",
-                            step_index: idx, reason: verdict.reason.to_s)
+        return render_error("draft_unsafe", "Draft contains a denied command step",
+                            details: { step_index: idx, reason: verdict.reason.to_s },
+                            status: :unprocessable_entity)
       end
     end
 
@@ -110,7 +112,7 @@ class Scenarios::DraftsController < ApplicationController
                     output_tokens: usage["completion_tokens"].to_i)
     AiUsage.charge_draft!(current_user)
 
-    render json: {
+    render_success({
       draft: draft.merge("command_steps" => annotated_steps),
       quota: {
         tokens_used:  AiUsage.current_total(current_user),
@@ -124,7 +126,7 @@ class Scenarios::DraftsController < ApplicationController
       usage: {
         total_tokens: usage["total_tokens"].to_i
       }
-    }
+    })
   rescue AiUsage::DraftAttemptsExceededError
     # MUST come before QuotaExceededError — it's a subclass (Plan 23-02, D-01).
     render_plan_limit_reached(
@@ -139,9 +141,9 @@ class Scenarios::DraftsController < ApplicationController
       current:      AiUsage.current_total(current_user)
     )
   rescue OpenRouterClient::RateLimitError
-    render_error(:too_many_requests, "upstream_rate_limited")
+    render_error("upstream_rate_limited", "Upstream rate limited", status: :too_many_requests)
   rescue OpenRouterClient::NetworkError
-    render_error(:bad_gateway, "ai_service_unreachable")
+    render_error("ai_service_unreachable", "AI service unreachable", status: :bad_gateway)
   end
 
   private
@@ -155,7 +157,4 @@ class Scenarios::DraftsController < ApplicationController
     %w[en uk].include?(primary) ? primary.to_sym : :en
   end
 
-  def render_error(status, error_code, **extra)
-    render json: { error: error_code, **extra }, status: status
-  end
 end

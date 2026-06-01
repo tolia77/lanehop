@@ -89,14 +89,16 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     # prompt_required guard fires before ai_access / draft pre-check — no plan needed.
     post "/scenarios/drafts", headers: headers, params: { prompt: "" }
     expect(response).to have_http_status(:bad_request)
-    expect(JSON.parse(response.body)).to include("error" => "prompt_required")
+    body = JSON.parse(response.body)
+    expect(body["error"]["code"]).to eq("prompt_required")
   end
 
   # ── 3 ─────────────────────────────────────────────────────────────────────
   it "returns 400 prompt_required on whitespace-only prompt" do
     post "/scenarios/drafts", headers: headers, params: { prompt: "   \n\t  " }
     expect(response).to have_http_status(:bad_request)
-    expect(JSON.parse(response.body)).to include("error" => "prompt_required")
+    body = JSON.parse(response.body)
+    expect(body["error"]["code"]).to eq("prompt_required")
   end
 
   # ── 4 ─────────────────────────────────────────────────────────────────────
@@ -110,22 +112,22 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response).to have_http_status(:ok)
     body = JSON.parse(response.body)
 
-    expect(body).to have_key("draft")
-    expect(body).to have_key("quota")
-    expect(body["draft"]["name"]).to eq("Disk diagnostics")
-    expect(body["draft"]["command_steps"].length).to eq(2)
+    expect(body["data"]).to have_key("draft")
+    expect(body["data"]).to have_key("quota")
+    expect(body["data"]["draft"]["name"]).to eq("Disk diagnostics")
+    expect(body["data"]["draft"]["command_steps"].length).to eq(2)
 
     # First step (df -h) — no warning.
-    expect(body["draft"]["command_steps"][0]).not_to have_key("dry_intent_warning")
+    expect(body["data"]["draft"]["command_steps"][0]).not_to have_key("dry_intent_warning")
     # Second step (find ... -delete) — amber warning, pattern == "find_delete".
-    expect(body["draft"]["command_steps"][1]).to have_key("dry_intent_warning")
-    expect(body["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("find_delete")
+    expect(body["data"]["draft"]["command_steps"][1]).to have_key("dry_intent_warning")
+    expect(body["data"]["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("find_delete")
 
     # Quota envelope shape.
-    expect(body["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(pro_user).ai_draft_daily_limit)
-    expect(body["quota"]["tokens_limit"]).to eq(PlanEntitlements.for(pro_user).ai_daily_token_limit)
-    expect(body["quota"]["drafts_used"]).to eq(1)
-    expect(body["quota"]["tokens_used"]).to be >= 360
+    expect(body["data"]["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(pro_user).ai_draft_daily_limit)
+    expect(body["data"]["quota"]["tokens_limit"]).to eq(PlanEntitlements.for(pro_user).ai_daily_token_limit)
+    expect(body["data"]["quota"]["drafts_used"]).to eq(1)
+    expect(body["data"]["quota"]["tokens_used"]).to be >= 360
   end
 
   # ── 5 ─────────────────────────────────────────────────────────────────────
@@ -138,8 +140,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:unprocessable_entity)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("draft_unparseable")
-    expect(body).to have_key("details")
+    expect(body["error"]["code"]).to eq("draft_unparseable")
+    expect(body["error"]).to have_key("details")
     expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
@@ -162,9 +164,9 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:unprocessable_entity)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("draft_unsafe")
-    expect(body["step_index"]).to eq(1)
-    expect(body["reason"]).to eq("metacharacter")
+    expect(body["error"]["code"]).to eq("draft_unsafe")
+    expect(body["error"]["details"]["step_index"]).to eq(1)
+    expect(body["error"]["details"]["reason"]).to eq("metacharacter")
     expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
@@ -183,9 +185,10 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
-    expect(body["limit_name"]).to eq("ai_token_limit")
-    expect(body).to have_key("reset_at")
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+    expect(body["error"]["details"]["limit_name"]).to eq("ai_token_limit")
+    expect(body["error"]["details"]).to have_key("reset_at")
+    expect(body["data"]).to be_nil
     # D-01: legacy code must not appear on the wire.
     expect(response.body).not_to include("tokens_exceeded")
   end
@@ -214,9 +217,10 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
-    expect(body["limit_name"]).to eq("ai_draft_limit")
-    expect(body).to have_key("reset_at")
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+    expect(body["error"]["details"]["limit_name"]).to eq("ai_draft_limit")
+    expect(body["error"]["details"]).to have_key("reset_at")
+    expect(body["data"]).to be_nil
     # D-01: legacy code must not appear on the wire.
     expect(response.body).not_to include("draft_attempts_exceeded")
   end
@@ -229,7 +233,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
 
     expect(response).to have_http_status(:too_many_requests)
-    expect(JSON.parse(response.body)).to include("error" => "upstream_rate_limited")
+    body = JSON.parse(response.body)
+    expect(body["error"]["code"]).to eq("upstream_rate_limited")
   end
 
   # ── 10 ────────────────────────────────────────────────────────────────────
@@ -240,7 +245,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     post "/scenarios/drafts", headers: pro_headers, params: { prompt: "anything" }
 
     expect(response).to have_http_status(:bad_gateway)
-    expect(JSON.parse(response.body)).to include("error" => "ai_service_unreachable")
+    body = JSON.parse(response.body)
+    expect(body["error"]["code"]).to eq("ai_service_unreachable")
   end
 
   # ── 11 ────────────────────────────────────────────────────────────────────
@@ -285,8 +291,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
-    expect(body["limit_name"]).to eq("ai_token_limit")
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+    expect(body["error"]["details"]["limit_name"]).to eq("ai_token_limit")
     expect(AiUsage.current_drafts_count(pro_user)).to eq(0)
     expect(response.body).not_to include("tokens_exceeded")
   end
@@ -326,12 +332,12 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
-    expect(body["limit_name"]).to eq("ai_draft_limit")
-    expect(body["current"]).to eq(0)
-    expect(body["plan_name"]).to eq("free")
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+    expect(body["error"]["details"]["limit_name"]).to eq("ai_draft_limit")
+    expect(body["error"]["details"]["current"]).to eq(0)
+    expect(body["error"]["details"]["plan_name"]).to eq("free")
     # reset_at is present for AI daily dimensions (D-03).
-    expect(body).to have_key("reset_at")
+    expect(body["error"]["details"]).to have_key("reset_at")
     # D-01: legacy code must not appear on the wire.
     expect(response.body).not_to include("draft_attempts_exceeded")
   end
@@ -343,11 +349,11 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
     # plan_name is the requesting user's own tier.
-    expect(body["plan_name"]).to eq("free")
+    expect(body["error"]["details"]["plan_name"]).to eq("free")
     # current usage for a brand-new Free user with no prior drafts is 0.
-    expect(body["current"]).to eq(0)
+    expect(body["error"]["details"]["current"]).to eq(0)
     # limit is the Free tier's daily cap (0 drafts).
-    expect(body["limit"]).to eq(0)
+    expect(body["error"]["details"]["limit"]).to eq(0)
   end
 
   # ── 16 (D-11 passive ai_access gate) ─────────────────────────────────────
@@ -370,8 +376,8 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     expect(response).to have_http_status(:payment_required)
     body = JSON.parse(response.body)
-    expect(body["error"]).to eq("plan_limit_reached")
-    expect(body["limit_name"]).to eq("ai_access")
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+    expect(body["error"]["details"]["limit_name"]).to eq("ai_access")
     # D-01: no OpenRouter call was made — no AI code on the wire.
     expect(response.body).not_to include("draft_attempts_exceeded")
     expect(response.body).not_to include("tokens_exceeded")
