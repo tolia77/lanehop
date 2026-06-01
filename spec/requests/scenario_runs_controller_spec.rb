@@ -23,28 +23,43 @@ RSpec.describe "/scenario-runs", type: :request do
     it "returns empty array when no runs exist" do
       get "/scenario-runs", headers: owner_headers
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["scenario_runs"]).to eq([])
+      data = expect_success_envelope(meta: :any)
+      expect(data).to eq([])
     end
 
     it "returns only the current_user's runs" do
       ScenarioRun.create!(user: owner, scenario_name_snapshot: "Mine", step_count: 1, started_at: 1.hour.ago, status: "completed")
       ScenarioRun.create!(user: other, scenario_name_snapshot: "Theirs", step_count: 1, started_at: 1.hour.ago, status: "completed")
       get "/scenario-runs", headers: owner_headers
-      body = JSON.parse(response.body)
-      names = body["scenario_runs"].map { |r| r["scenario_name_snapshot"] }
+      data = expect_success_envelope(meta: :any)
+      names = data.map { |r| r["scenario_name_snapshot"] }
       expect(names).to eq(["Mine"])
     end
   end
 
   describe "GET /scenario-runs/:id" do
+    let!(:owner_run) {
+      ScenarioRun.create!(user: owner, scenario_name_snapshot: "MyRun", step_count: 3, started_at: 1.hour.ago, status: "completed")
+    }
     let!(:other_run) {
       ScenarioRun.create!(user: other, scenario_name_snapshot: "OtherRun", step_count: 1, started_at: 1.hour.ago, status: "completed")
     }
 
+    it "returns the run with serializer attributes for the owner" do
+      get "/scenario-runs/#{owner_run.id}", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      data = expect_success_envelope
+      expect(data["id"]).to eq(owner_run.id)
+      expect(data).to include("scenario_name_snapshot", "status", "step_count")
+      expect(data["scenario_name_snapshot"]).to eq("MyRun")
+      expect(data["status"]).to eq("completed")
+      expect(data["step_count"]).to eq(3)
+    end
+
     it "returns 404 for cross-user access (AUDIT-05 GDPR posture, not 403)" do
       get "/scenario-runs/#{other_run.id}", headers: owner_headers
       expect(response).to have_http_status(:not_found)
+      expect_error_envelope(code: "not_found")
     end
   end
 

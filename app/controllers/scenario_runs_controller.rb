@@ -9,14 +9,14 @@ class ScenarioRunsController < ApplicationController
   def index
     scope = ScenarioRun.where(user_id: current_user.id).order(started_at: :desc)
     result = paginate(scope)
-    render json: {
-      scenario_runs: ActiveModelSerializers::SerializableResource.new(result[:records], each_serializer: ScenarioRunSerializer).as_json,
+    render_success(
+      ActiveModelSerializers::SerializableResource.new(result[:records], each_serializer: ScenarioRunSerializer).as_json,
       meta: result[:meta]
-    }
+    )
   end
 
   def show
-    render json: @run, serializer: ScenarioRunSerializer
+    render_success(ActiveModelSerializers::SerializableResource.new(@run, serializer: ScenarioRunSerializer).as_json)
   end
 
   # AUDIT-05 / D-14: hard-delete one run; cascades scenario_run_steps via FK on_delete: :cascade.
@@ -35,6 +35,6 @@ class ScenarioRunsController < ApplicationController
 
   def load_run
     @run = ScenarioRun.where(user_id: current_user.id).find_by(id: params[:id])
-    head(:not_found) and return unless @run
+    (render_error("not_found", "Scenario run not found", status: :not_found) and return) unless @run
   end
 end
