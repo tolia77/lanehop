@@ -12,7 +12,7 @@ module Admin
                .select("user_id, device_id, status, DATE(started_at) AS day, COUNT(*) AS count")
                .group("user_id, device_id, status, DATE(started_at)")
                .order(Arel.sql("DATE(started_at) DESC"))
-      render json: rows.map { |r|
+      render_success(rows.map { |r|
         {
           user_id: r.user_id,
           device_id: r.device_id,
@@ -20,14 +20,14 @@ module Admin
           day: r.day,
           count: r.count.to_i
         }
-      }
+      })
     end
 
     private
 
     def require_admin!
       return if current_user&.admin?
-      render json: { error: "Forbidden" }, status: :forbidden
+      render_error("forbidden", "Forbidden", status: :forbidden)
     end
   end
 end

@@ -13,14 +13,14 @@ RSpec.describe "GET /admin/ai-usage", type: :request do
     it "returns 401 without JWT headers" do
       get "/admin/ai-usage"
       expect(response).to have_http_status(:unauthorized)
-      expect(JSON.parse(response.body)).to eq("error" => "Unauthorized")
+      expect_error_envelope(code: "unauthorized")
     end
 
     it "returns 403 for non-admin users" do
       signed = sign_in_user(client_user, client_type: "web")
       get "/admin/ai-usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
       expect(response).to have_http_status(:forbidden)
-      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
+      expect_error_envelope(code: "forbidden")
     end
   end
 
@@ -67,7 +67,9 @@ RSpec.describe "GET /admin/ai-usage", type: :request do
       get "/admin/ai-usage", headers: auth_headers(signed[:access_token], signed[:refresh_token])
 
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
+      expect_success_envelope
+
+      body = json_body["data"]
       expect(body).to be_an(Array)
 
       row = body.find { |r| r["user_id"] == client_user.id && r["day"] == day.to_s }

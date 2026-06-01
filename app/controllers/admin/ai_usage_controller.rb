@@ -47,13 +47,13 @@ module Admin
         }
       end
 
-      render json: payload
+      render_success(payload)
     end
 
     private
 
     def authorize_admin!
-      render json: { error: "Forbidden" }, status: :forbidden unless current_user&.admin?
+      render_error("forbidden", "Forbidden", status: :forbidden) unless current_user&.admin?
     end
   end
 end

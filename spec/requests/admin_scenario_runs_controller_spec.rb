@@ -19,6 +19,7 @@ RSpec.describe "GET /admin/scenario-runs", type: :request do
     it "returns 403 for non-admin" do
       get "/admin/scenario-runs", headers: headers_for(client)
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
   end
 
@@ -49,7 +50,9 @@ RSpec.describe "GET /admin/scenario-runs", type: :request do
     it "returns aggregates grouped by (user_id, device_id, status, day) with count" do
       get "/admin/scenario-runs", headers: headers_for(admin)
       expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
+      expect_success_envelope
+
+      body = json_body["data"]
       expect(body).to be_an(Array)
       completed_row = body.find { |r| r["status"] == "completed" && r["user_id"] == client.id }
       expect(completed_row).not_to be_nil
