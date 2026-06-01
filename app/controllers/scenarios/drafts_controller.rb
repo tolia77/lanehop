@@ -156,5 +156,4 @@ class Scenarios::DraftsController < ApplicationController
     primary = header.split(",").first.to_s.split(/[-;]/).first.to_s.downcase
     %w[en uk].include?(primary) ? primary.to_sym : :en
   end
-
 end

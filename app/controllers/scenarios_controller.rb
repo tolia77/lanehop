@@ -161,7 +161,7 @@ class ScenariosController < ApplicationController
   # SHARE-06: recipients (non-owner, non-admin) cannot update/destroy.
   def authorize_write!
     return if current_user.admin? || @scenario.user_id == current_user.id
-    head :forbidden
+    render_error("forbidden", "You are not authorized to modify this scenario", status: :forbidden)
   end
 
   def scenario_params

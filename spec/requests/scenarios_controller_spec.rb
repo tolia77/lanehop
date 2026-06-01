@@ -184,6 +184,7 @@ RSpec.describe "/scenarios", type: :request do
       patch "/scenarios/#{shared.id}", headers: recipient_headers,
             params: { scenario: { name: "RecipientRename" } }, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect_error_envelope(code: "forbidden")
     end
 
     it "returns 422 on rename collision (LIB-04)" do
