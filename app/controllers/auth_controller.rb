@@ -15,14 +15,14 @@ class AuthController < ApplicationController
 
         if @device
           unless @device.user == @user
-            render json: { error: "Device does not belong to user" }, status: :unauthorized
+            render_error("unauthorized", "Device does not belong to user", status: :unauthorized)
             return
           end
           @device.update(platform_name: params[:platform_name], platform_version: params[:platform_version])
         else
           @device = Device.new(user: @user, name: device_name, platform_name: params[:platform_name], platform_version: params[:platform_version])
           unless @device.save
-            render json: @device.errors, status: :unprocessable_entity
+            render_error("validation_failed", "Validation failed", details: @device.errors, status: :unprocessable_entity)
             return
           end
         end
@@ -60,12 +60,12 @@ class AuthController < ApplicationController
         # return tokens in response body prefixed with "Bearer "
         res = { user_id: @user.id, role: @user.role, access_token: format_token(access_token), refresh_token: format_token(refresh_token) }
         res["device_id"] = @device.id if @device
-        render json: res, status: :ok
+        render_success(res)
       else
-        render json: { error: "Failed to create session" }, status: :internal_server_error
+        render_error("internal_error", "Failed to create session", status: :internal_server_error)
       end
     else
-      render json: { error: "Invalid email or password" }, status: :unauthorized
+      render_error("unauthorized", "Invalid email or password", status: :unauthorized)
     end
   end
 
@@ -82,13 +82,13 @@ class AuthController < ApplicationController
           { sub: @user.id, jti: session.jti, session_key: session.session_key, exp: session.expires_at.to_i }
         )
         set_auth_cookies(access_token, refresh_token)
-        render json: { user_id: @user.id, access_token: format_token(access_token), refresh_token: format_token(refresh_token), user: @user.as_json(except: [:password_digest]) }, status: :created
+        render_success({ user_id: @user.id, access_token: format_token(access_token), refresh_token: format_token(refresh_token), user: @user.as_json(except: [:password_digest]) }, status: :created)
       else
         @user.destroy
-        render json: { error: "Failed to create session" }, status: :internal_server_error
+        render_error("internal_error", "Failed to create session", status: :internal_server_error)
       end
     else
-      render json: @user.errors, status: :unprocessable_entity
+      render_error("validation_failed", "Validation failed", details: @user.errors, status: :unprocessable_entity)
     end
   end
 
@@ -97,7 +97,7 @@ class AuthController < ApplicationController
     refresh_token = request.headers["Refresh-Token"]&.split(" ")&.last || cookies.encrypted[:refresh_token]
 
     unless access_token.present? || refresh_token.present?
-      render json: { error: "Invalid token" }, status: :unauthorized
+      render_error("unauthorized", "Invalid token", status: :unauthorized)
       return
     end
 
@@ -117,7 +117,7 @@ class AuthController < ApplicationController
     end
 
     if payload.nil?
-      render json: { error: "Invalid token" }, status: :unauthorized
+      render_error("unauthorized", "Invalid token", status: :unauthorized)
       return
     end
 
@@ -131,7 +131,7 @@ class AuthController < ApplicationController
     cookies.delete(:access_token)
     cookies.delete(:refresh_token)
 
-    render json: { message: "Logged out" }, status: :ok
+    render_success({ message: "Logged out" })
   end
 
   def refresh
@@ -140,7 +140,7 @@ class AuthController < ApplicationController
                     cookies.encrypted[:refresh_token]
 
     unless refresh_token.present?
-      render json: { error: "Invalid refresh token" }, status: :unauthorized
+      render_error("unauthorized", "Invalid refresh token", status: :unauthorized)
       return
     end
 
@@ -160,7 +160,7 @@ class AuthController < ApplicationController
           if session.updated_at < 30.seconds.ago
             Session.where(user_id: user_id, session_key: session_key).update_all(status: "revoked")
           end
-          render json: { error: "Session revoked" }, status: :unauthorized
+          render_error("unauthorized", "Session revoked", status: :unauthorized)
           return
         end
 
@@ -168,7 +168,7 @@ class AuthController < ApplicationController
           # Ensure desktop token device_id matches persisted session device if provided
           if device_id_from_token.present?
             if session.device_id.blank? || session.device_id != device_id_from_token
-              render json: { error: "Device mismatch" }, status: :unauthorized
+              render_error("unauthorized", "Device mismatch", status: :unauthorized)
               return
             end
           end
@@ -201,18 +201,18 @@ class AuthController < ApplicationController
             new_refresh_token = JWTUtils.encode_refresh(refresh_payload)
             set_auth_cookies(access_token, new_refresh_token)
             # return tokens in response body prefixed with "Bearer "
-            render json: { access_token: format_token(access_token), refresh_token: format_token(new_refresh_token) }, status: :ok
+            render_success({ access_token: format_token(access_token), refresh_token: format_token(new_refresh_token) })
           else
-            render json: { error: "Failed to create new session" }, status: :internal_server_error
+            render_error("internal_error", "Failed to create new session", status: :internal_server_error)
           end
         else
-          render json: { error: "Session expired or not found" }, status: :unauthorized
+          render_error("unauthorized", "Session expired or not found", status: :unauthorized)
         end
       else
-        render json: { error: "Session not found" }, status: :unauthorized
+        render_error("unauthorized", "Session not found", status: :unauthorized)
       end
     rescue JWT::DecodeError, JWT::ExpiredSignature
-      render json: { error: "Invalid refresh token" }, status: :unauthorized
+      render_error("unauthorized", "Invalid refresh token", status: :unauthorized)
     end
   end
 
