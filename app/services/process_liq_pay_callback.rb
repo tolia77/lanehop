@@ -149,13 +149,18 @@ class ProcessLiqPayCallback
   # strings, so an integer raised "no implicit conversion of Integer into String" and rolled
   # back the whole activation. coerce_time handles integer/float epoch-ms, numeric strings,
   # and ISO-8601 strings.
+  #
+  # The parsed value must be in the FUTURE to be usable. LiqPay sandbox returns
+  # end_date == the charge time (a zero-length period), which would otherwise present as
+  # "renews today" and get auto-expired by SubscriptionReconciliationJob on the next run.
+  # A present-but-non-future date is treated as unusable and falls through to the projection.
   def period_end_from_payload
     raw = @payload["end_date"].presence || @payload["date_next"].presence
     parsed = coerce_time(raw)
 
-    return parsed if parsed
+    return parsed if parsed && parsed > Time.current
 
-    Rails.logger.warn "[LiqPay] No usable end_date or date_next in callback for order_id: #{@order_id}; falling back to 1.month.from_now"
+    Rails.logger.warn "[LiqPay] No usable future end_date or date_next in callback for order_id: #{@order_id} (raw: #{raw.inspect}); falling back to 1.month.from_now"
     1.month.from_now
   end
 

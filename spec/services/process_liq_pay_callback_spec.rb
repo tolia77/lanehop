@@ -302,5 +302,22 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
       described_class.call(payload)
       expect(subscription.reload.state).to eq("active")
     end
+
+    # LiqPay sandbox returns end_date == the charge time (a zero-length period). Trusting it
+    # verbatim presents as "renews today" and gets auto-expired by the reconciliation job.
+    # A present-but-non-future end_date must fall through to the 1.month.from_now projection.
+    it "falls back to 1.month.from_now when end_date is not in the future (sandbox)" do
+      allow(Rails.logger).to receive(:warn)
+      payload = subscribe_payload.merge("end_date" => (Time.current.to_f * 1000).to_i)
+      described_class.call(payload)
+      expect(subscription.reload.period_end).to be_within(5.seconds).of(1.month.from_now)
+    end
+
+    it "ignores a past date_next and projects a future period_end" do
+      allow(Rails.logger).to receive(:warn)
+      payload = subscribe_payload.merge("date_next" => 1.day.ago.iso8601)
+      described_class.call(payload)
+      expect(subscription.reload.period_end).to be_within(5.seconds).of(1.month.from_now)
+    end
   end
 end
