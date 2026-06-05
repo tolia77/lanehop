@@ -79,7 +79,7 @@ RSpec.describe AssistantChannel, type: :channel do
       subscribe
       # Plan 5: run_prompt now spawns an AgentRunner thread. Mock the runner
       # construction so the channel spec does not depend on OpenRouter credentials.
-      @fake_runner = instance_double(AgentRunner, run: nil, request_stop: nil)
+      @fake_runner = instance_double(AgentRunner, run: nil, request_stop: nil, messages: [])
       allow(AgentRunner).to receive(:new).and_return(@fake_runner)
     end
 
@@ -180,10 +180,10 @@ RSpec.describe AssistantChannel, type: :channel do
       allow(AgentRunner).to receive(:new).and_return(fake_runner)
 
       order = []
-      allow(subscription).to receive(:transmit) { |payload| order << [:transmit, payload[:type]] }
+      allow(subscription).to receive(:transmit) { |payload| order << [ :transmit, payload[:type] ] }
       original_thread_new = Thread.method(:new)
       allow(Thread).to receive(:new) do |*args, &block|
-        order << [:thread_new]
+        order << [ :thread_new ]
         original_thread_new.call(*args, &block)
       end
 
@@ -191,9 +191,9 @@ RSpec.describe AssistantChannel, type: :channel do
       subscription.instance_variable_get(:@agent_thread)&.join(1.0)
 
       # First event is the accepted transmit; the thread spawn happens after.
-      expect(order.first).to eq([:transmit, "accepted"])
-      expect(order.find { |e| e == [:thread_new] }).not_to be_nil
-      expect(order.index([:transmit, "accepted"])).to be < order.index([:thread_new])
+      expect(order.first).to eq([ :transmit, "accepted" ])
+      expect(order.find { |e| e == [ :thread_new ] }).not_to be_nil
+      expect(order.index([ :transmit, "accepted" ])).to be < order.index([ :thread_new ])
     end
   end
 
@@ -290,6 +290,115 @@ RSpec.describe AssistantChannel, type: :channel do
 
     it "is a no-op when @agent_thread is nil" do
       expect { subscription.unsubscribe_from_channel }.not_to raise_error
+    end
+  end
+
+  describe "conversation history (cross-prompt context)" do
+    let(:model) { "anthropic/claude-sonnet-4.6" }
+
+    before do
+      stub_connection current_user: owner, client_type: "web", target_device: device
+      subscribe
+    end
+
+    def join_runner_thread
+      subscription.instance_variable_get(:@agent_thread)&.join(1.0)
+    end
+
+    it "seeds the first run with empty history" do
+      runner = instance_double(AgentRunner, run: nil)
+      expect(AgentRunner).to receive(:new)
+        .with(hash_including(history: []))
+        .and_return(runner)
+      perform :run_prompt, { "prompt" => "q1", "model" => model }
+      join_runner_thread
+    end
+
+    it "seeds the second run with the first run's messages (system message dropped)" do
+      first_messages = [
+        { role: "system", content: "sys" },
+        { role: "user", content: "q1" },
+        { "role" => "assistant", "content" => "a1" }
+      ]
+      first_runner = instance_double(AgentRunner, run: nil, messages: first_messages)
+      allow(AgentRunner).to receive(:new).and_return(first_runner)
+      perform :run_prompt, { "prompt" => "q1", "model" => model }
+      join_runner_thread
+
+      expected_history = [
+        { role: "user", content: "q1" },
+        { "role" => "assistant", "content" => "a1" }
+      ]
+      second_runner = instance_double(AgentRunner, run: nil, messages: [])
+      expect(AgentRunner).to receive(:new)
+        .with(hash_including(history: expected_history))
+        .and_return(second_runner)
+      perform :run_prompt, { "prompt" => "q2", "model" => model }
+      join_runner_thread
+    end
+
+    it "sanitizes orphaned tool_calls at harvest (synthetic interrupted reply appended)" do
+      first_messages = [
+        { role: "system", content: "sys" },
+        { role: "user", content: "q1" },
+        { "role" => "assistant", "content" => "",
+          "tool_calls" => [ { "id" => "tc-9", "type" => "function",
+                              "function" => { "name" => "run_command", "arguments" => "{}" } } ] }
+      ]
+      first_runner = instance_double(AgentRunner, run: nil, messages: first_messages)
+      allow(AgentRunner).to receive(:new).and_return(first_runner)
+      perform :run_prompt, { "prompt" => "q1", "model" => model }
+      join_runner_thread
+
+      second_runner = instance_double(AgentRunner, run: nil, messages: [])
+      expect(AgentRunner).to receive(:new) do |kwargs|
+        synthetic = kwargs[:history].last
+        expect(synthetic[:role]).to eq("tool")
+        expect(synthetic[:tool_call_id]).to eq("tc-9")
+        second_runner
+      end
+      perform :run_prompt, { "prompt" => "q2", "model" => model }
+      join_runner_thread
+    end
+
+    it "rejects run_prompt with run_in_progress while a run is active" do
+      gate = Queue.new
+      blocking_runner = instance_double(AgentRunner, request_stop: nil)
+      allow(blocking_runner).to receive(:run) { gate.pop }
+      allow(AgentRunner).to receive(:new).and_return(blocking_runner)
+
+      perform :run_prompt, { "prompt" => "first", "model" => model }
+      # Pin the precondition: the rejection below must come from a genuinely
+      # live first run, not from a guard misfiring on a dead/nil thread.
+      expect(subscription.instance_variable_get(:@agent_thread)).to be_alive
+      perform :run_prompt, { "prompt" => "second", "model" => model }
+
+      last = transmissions.last
+      expect(last["type"]).to eq("error")
+      expect(last["message"]).to eq("run_in_progress")
+    ensure
+      gate << :go
+      join_runner_thread
+    end
+
+    it "reset_conversation clears history so the next run starts fresh" do
+      first_messages = [
+        { role: "system", content: "sys" },
+        { role: "user", content: "q1" },
+        { "role" => "assistant", "content" => "a1" }
+      ]
+      first_runner = instance_double(AgentRunner, run: nil, messages: first_messages)
+      allow(AgentRunner).to receive(:new).and_return(first_runner)
+      perform :run_prompt, { "prompt" => "q1", "model" => model }
+      join_runner_thread
+
+      perform :reset_conversation
+
+      expect(AgentRunner).to receive(:new)
+        .with(hash_including(history: []))
+        .and_return(instance_double(AgentRunner, run: nil, messages: []))
+      perform :run_prompt, { "prompt" => "q2", "model" => model }
+      join_runner_thread
     end
   end
 

@@ -9,15 +9,15 @@ RSpec.describe AgentRunner do
   let(:client)        { instance_double(OpenRouterClient) }
   let(:captured)      { [] }
 
-  def make_runner(prompt: "do a thing", model: "anthropic/claude-sonnet-4.6")
+  def make_runner(prompt: "do a thing", model: "anthropic/claude-sonnet-4.6", history: [])
     AgentRunner.new(
       user: user, device: device, prompt: prompt, model: model,
-      session_token: session_token, openrouter_client: client
+      session_token: session_token, openrouter_client: client, history: history
     )
   end
 
   before do
-    allow(ActionCable.server).to receive(:broadcast) { |stream, payload| captured << [stream, payload] }
+    allow(ActionCable.server).to receive(:broadcast) { |stream, payload| captured << [ stream, payload ] }
     # Default CommandBridge stub: instant ok response. Individual examples may override.
     allow(CommandBridge).to receive(:dispatch).and_return(
       { result: { stdout: "ok", stderr: "", exit_code: 0, elapsed_seconds: 0.01 } }
@@ -41,6 +41,44 @@ RSpec.describe AgentRunner do
   end
 
   # ──────────────────────────────────────────────────────────────────────────
+  # Cross-prompt history seeding (conversation history feature)
+  # ──────────────────────────────────────────────────────────────────────────
+  describe "history seeding" do
+    it "defines CONVERSATION_BYTE_CAP = 24_576" do
+      expect(described_class::CONVERSATION_BYTE_CAP).to eq(24_576)
+    end
+
+    it "splices history between the system message and the new user prompt" do
+      history = [
+        { role: "user", content: "earlier question" },
+        { "role" => "assistant", "content" => "earlier answer" }
+      ]
+      runner = make_runner(prompt: "follow-up", history: history)
+
+      msgs = runner.messages
+      expect(msgs[0][:role]).to eq("system")
+      expect(msgs[1]).to eq({ role: "user", content: "earlier question" })
+      expect(msgs[2]).to eq({ "role" => "assistant", "content" => "earlier answer" })
+      expect(msgs[3]).to eq({ role: "user", content: "follow-up" })
+    end
+
+    it "defaults to no history (system + user prompt only)" do
+      runner = make_runner(prompt: "fresh start")
+      expect(runner.messages.length).to eq(2)
+      expect(runner.messages[0][:role]).to eq("system")
+      expect(runner.messages[1]).to eq({ role: "user", content: "fresh start" })
+    end
+
+    it "exposes messages so the channel can harvest after the run" do
+      allow(client).to receive(:stream_chat_completion)
+        .and_return([ "stop", { "role" => "assistant", "content" => "done" } ])
+      runner = make_runner(prompt: "q")
+      runner.run
+      expect(runner.messages.last).to eq({ "role" => "assistant", "content" => "done" })
+    end
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
   # Test 1-4: happy path + STREAM-02 + STREAM-04 + stream namespace
   # ──────────────────────────────────────────────────────────────────────────
   describe "happy path: completed (AGENT-02 / STREAM-02 / STREAM-04)" do
@@ -48,7 +86,7 @@ RSpec.describe AgentRunner do
       assistant_msg = { "role" => "assistant", "content" => "hello" }
       allow(client).to receive(:stream_chat_completion) do |&block|
         block&.call(:token, "hello")
-        ["stop", assistant_msg]
+        [ "stop", assistant_msg ]
       end
 
       make_runner.run
@@ -62,7 +100,7 @@ RSpec.describe AgentRunner do
     it "monotonically increases seq across all broadcasts (STREAM-02)" do
       allow(client).to receive(:stream_chat_completion) do |&block|
         block&.call(:token, "hi")
-        ["stop", { "role" => "assistant", "content" => "hi" }]
+        [ "stop", { "role" => "assistant", "content" => "hi" } ]
       end
       make_runner.run
 
@@ -71,17 +109,17 @@ RSpec.describe AgentRunner do
     end
 
     it "threads session_token through every broadcast (STREAM-04)" do
-      allow(client).to receive(:stream_chat_completion).and_return(["stop", { "role" => "assistant", "content" => "x" }])
+      allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
       make_runner.run
       tokens = captured.map { |_, p| p[:session_token] }.uniq
-      expect(tokens).to eq([session_token])
+      expect(tokens).to eq([ session_token ])
     end
 
     it "broadcasts to the assistant_<user>_to_<device> stream" do
-      allow(client).to receive(:stream_chat_completion).and_return(["stop", { "role" => "assistant", "content" => "x" }])
+      allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
       make_runner.run
       streams = captured.map(&:first).uniq
-      expect(streams).to eq(["assistant_#{user.id}_to_#{device.id}"])
+      expect(streams).to eq([ "assistant_#{user.id}_to_#{device.id}" ])
     end
   end
 
@@ -100,8 +138,8 @@ RSpec.describe AgentRunner do
         # MAX_TURNS. Varying args per turn keeps the loop-detector from tripping.
         tc = { "id" => "tc-#{@turn}", "type" => "function",
                "function" => { "name" => "run_command",
-                               "arguments" => { binary: "ls", args: [@turn.to_s], cwd: "/tmp" }.to_json } }
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }]
+                               "arguments" => { binary: "ls", args: [ @turn.to_s ], cwd: "/tmp" }.to_json } }
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ]
       end
 
       make_runner.run
@@ -121,7 +159,7 @@ RSpec.describe AgentRunner do
       # factory_bot user/device creation (which calls clock_gettime under the hood
       # for ActiveRecord timestamps) is not affected.
       runner = make_runner
-      allow(client).to receive(:stream_chat_completion).and_return(["stop", { "role" => "assistant", "content" => "x" }])
+      allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
 
       base = 1000.0
       calls = 0
@@ -154,10 +192,10 @@ RSpec.describe AgentRunner do
     it "halts when two consecutive run_command tool_calls share [binary, args, cwd]" do
       tc = { "id" => "loop", "type" => "function",
              "function" => { "name" => "run_command",
-                             "arguments" => { binary: "ls", args: ["-la"], cwd: "/tmp" }.to_json } }
+                             "arguments" => { binary: "ls", args: [ "-la" ], cwd: "/tmp" }.to_json } }
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }],
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }]
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ],
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ]
       )
 
       make_runner.run
@@ -178,15 +216,15 @@ RSpec.describe AgentRunner do
         "type" => "function",
         "function" => {
           "name" => "run_command",
-          "arguments" => { binary: "ls", args: ["-la"], cwd: "/tmp" }.to_json
+          "arguments" => { binary: "ls", args: [ "-la" ], cwd: "/tmp" }.to_json
         }
       }
 
       # Three returns staged; if loop-detector fires correctly, the 3rd is never consumed.
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }],
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }],
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }]
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ],
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ],
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ]
       )
 
       make_runner.run
@@ -214,7 +252,7 @@ RSpec.describe AgentRunner do
       allow(client).to receive(:stream_chat_completion) do |**_kw, &block|
         block&.call(:token, "partial answer")
         runner.request_stop  # operator presses stop mid-stream
-        ["stop", { "role" => "assistant", "content" => "partial answer" }]
+        [ "stop", { "role" => "assistant", "content" => "partial answer" } ]
       end
 
       runner.run
@@ -281,12 +319,12 @@ RSpec.describe AgentRunner do
     it "includes label: HUMAN_LABEL on tool_call_start; result: parsed hash on tool_call_result; never raw arguments JSON string" do
       tc = { "id" => "tc-1", "type" => "function",
              "function" => { "name" => "run_command",
-                             "arguments" => { binary: "ls", args: ["/tmp"], cwd: "/tmp" }.to_json } }
-      assistant_msg = { "role" => "assistant", "content" => "", "tool_calls" => [tc] }
+                             "arguments" => { binary: "ls", args: [ "/tmp" ], cwd: "/tmp" }.to_json } }
+      assistant_msg = { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] }
       @phase = 0
       allow(client).to receive(:stream_chat_completion) do
         @phase += 1
-        @phase == 1 ? ["tool_calls", assistant_msg] : ["stop", { "role" => "assistant", "content" => "done" }]
+        @phase == 1 ? [ "tool_calls", assistant_msg ] : [ "stop", { "role" => "assistant", "content" => "done" } ]
       end
 
       make_runner.run
@@ -309,7 +347,7 @@ RSpec.describe AgentRunner do
   # ──────────────────────────────────────────────────────────────────────────
   describe "reserved broadcast types (STREAM-03)" do
     it "NEVER emits requires_confirmation or quota_warning in Phase 18" do
-      allow(client).to receive(:stream_chat_completion).and_return(["stop", { "role" => "assistant", "content" => "x" }])
+      allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
       make_runner.run
       types = captured.map { |_, p| p[:type] }
       expect(types).not_to include("requires_confirmation", "quota_warning")
@@ -323,11 +361,11 @@ RSpec.describe AgentRunner do
     it "accumulates tool result text into bounded @history_text" do
       tc = { "id" => "tc-1", "type" => "function",
              "function" => { "name" => "run_command",
-                             "arguments" => { binary: "ls", args: ["/tmp"], cwd: "/tmp" }.to_json } }
+                             "arguments" => { binary: "ls", args: [ "/tmp" ], cwd: "/tmp" }.to_json } }
       @phase = 0
       allow(client).to receive(:stream_chat_completion) do
         @phase += 1
-        @phase == 1 ? ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }] : ["stop", { "role" => "assistant", "content" => "ok" }]
+        @phase == 1 ? [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ] : [ "stop", { "role" => "assistant", "content" => "ok" } ]
       end
       allow(CommandBridge).to receive(:dispatch).and_return(
         { result: { stdout: "long output text " * 50, stderr: "", exit_code: 0, elapsed_seconds: 0.01 } }
@@ -351,12 +389,12 @@ RSpec.describe AgentRunner do
       captured_messages = nil
       allow(client).to receive(:stream_chat_completion) do |args, **|
         captured_messages = args.is_a?(Hash) ? args[:messages] : nil
-        ["stop", { "role" => "assistant", "content" => "x" }]
+        [ "stop", { "role" => "assistant", "content" => "x" } ]
       end
       # RSpec passes kwargs-only methods through; capture via the receive block.
       allow(client).to receive(:stream_chat_completion) do |messages:, tools:, model:, abort_check: nil, &_block|
         captured_messages = messages
-        ["stop", { "role" => "assistant", "content" => "x" }]
+        [ "stop", { "role" => "assistant", "content" => "x" } ]
       end
 
       make_runner(prompt: "list /tmp").run
@@ -379,7 +417,7 @@ RSpec.describe AgentRunner do
         block&.call(:token, "Hel")
         block&.call(:token, "lo ")
         block&.call(:token, "world")
-        ["stop", { "role" => "assistant", "content" => "Hello world" }]
+        [ "stop", { "role" => "assistant", "content" => "Hello world" } ]
       end
 
       make_runner.run
@@ -509,7 +547,7 @@ RSpec.describe AgentRunner do
   describe "Phase 19: AiSession lifecycle (AUDIT-01)" do
     it "creates an AiSession row at run start, UPDATEs it in the ensure block" do
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["stop", { "role" => "assistant", "content" => "done" }, { "prompt_tokens" => 50, "completion_tokens" => 100, "total_tokens" => 150 }]
+        [ "stop", { "role" => "assistant", "content" => "done" }, { "prompt_tokens" => 50, "completion_tokens" => 100, "total_tokens" => 150 } ]
       )
 
       expect { make_runner.run }.to change(AiSession, :count).by(1)
@@ -540,15 +578,15 @@ RSpec.describe AgentRunner do
 
     it "charges AiUsage with prompt_tokens + reasoning_tokens.to_i and completion_tokens" do
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["stop", { "role" => "assistant", "content" => "ok" },
-         { "prompt_tokens" => 100, "completion_tokens" => 50, "reasoning_tokens" => 20, "total_tokens" => 170 }]
+        [ "stop", { "role" => "assistant", "content" => "ok" },
+         { "prompt_tokens" => 100, "completion_tokens" => 50, "reasoning_tokens" => 20, "total_tokens" => 170 } ]
       )
       expect { make_admin_runner.run }.to change { AiUsage.current_total(admin_user) }.by(170)
     end
 
     it "skips the charge step when usage is nil" do
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["stop", { "role" => "assistant", "content" => "ok" }, nil]
+        [ "stop", { "role" => "assistant", "content" => "ok" }, nil ]
       )
       expect { make_admin_runner.run }.not_to change { AiUsage.current_total(admin_user) }
     end
@@ -575,11 +613,11 @@ RSpec.describe AgentRunner do
       allow(client).to receive(:stream_chat_completion) do
         invocations += 1
         if invocations == 1
-          ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [] },
-           { "prompt_tokens" => 10, "completion_tokens" => 15 }]
+          [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [] },
+           { "prompt_tokens" => 10, "completion_tokens" => 15 } ]
         else
-          ["stop", { "role" => "assistant", "content" => "done" },
-           { "prompt_tokens" => 10, "completion_tokens" => 15 }]
+          [ "stop", { "role" => "assistant", "content" => "done" },
+           { "prompt_tokens" => 10, "completion_tokens" => 15 } ]
         end
       end
 
@@ -609,8 +647,8 @@ RSpec.describe AgentRunner do
 
     it "broadcasts done(:quota) when AiUsage.charge! raises QuotaExceededError" do
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["stop", { "role" => "assistant", "content" => "ok" },
-         { "prompt_tokens" => 50, "completion_tokens" => 100 }]
+        [ "stop", { "role" => "assistant", "content" => "ok" },
+         { "prompt_tokens" => 50, "completion_tokens" => 100 } ]
       )
       make_client_runner.run
       done = captured.reverse.find { |_, p| p[:type] == "done" }
@@ -654,10 +692,10 @@ RSpec.describe AgentRunner do
       # First call returns tool_calls so the loop iterates at least once before the raise.
       tc = { "id" => "tc-1", "type" => "function",
              "function" => { "name" => "run_command",
-                             "arguments" => { binary: "ls", args: ["/tmp"], cwd: "/tmp" }.to_json } }
+                             "arguments" => { binary: "ls", args: [ "/tmp" ], cwd: "/tmp" }.to_json } }
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [tc] }],
-        ["stop", { "role" => "assistant", "content" => "done" }]
+        [ "tool_calls", { "role" => "assistant", "content" => "", "tool_calls" => [ tc ] } ],
+        [ "stop", { "role" => "assistant", "content" => "done" } ]
       )
 
       runner.run
@@ -691,7 +729,7 @@ RSpec.describe AgentRunner do
     it "completes normally with broadcast_done(:completed) when quota is not exceeded (happy path, ENF-04)" do
       allow(AiUsage).to receive(:refuse_if_exceeded!).and_return(100)
       allow(client).to receive(:stream_chat_completion).and_return(
-        ["stop", { "role" => "assistant", "content" => "all good" }]
+        [ "stop", { "role" => "assistant", "content" => "all good" } ]
       )
 
       make_runner.run

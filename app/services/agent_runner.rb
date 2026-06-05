@@ -34,15 +34,16 @@ class AgentRunner
   WALL_CLOCK_SECONDS     = 120    # AGENT-05; must match OpenRouterClient::READ_TIMEOUT_S
   FLUSH_INTERVAL_SECONDS = 0.075  # STREAM-05; mid-range of the 50-100 ms window (D-05)
   HISTORY_BYTE_CAP       = 4_096  # TOOL-05; last 4 KB of rolling stdout/stderr
+  CONVERSATION_BYTE_CAP  = 24_576 # cross-prompt history cap; trimmed channel-side at harvest
 
   # ──────────────────────────────────────────────────────────────────────────
   # Stop reason codes (for `done` broadcast envelope)
   # ──────────────────────────────────────────────────────────────────────────
   STOP_REASONS = %w[completed max_turns wall_clock loop_detected user_stopped quota tab_closed].freeze
 
-  attr_reader :session_token, :ai_session
+  attr_reader :session_token, :ai_session, :messages
 
-  def initialize(user:, device:, prompt:, model:, session_token:, openrouter_client: nil)
+  def initialize(user:, device:, prompt:, model:, session_token:, history: [], openrouter_client: nil)
     @user           = user
     @device         = device
     @prompt         = prompt.to_s
@@ -85,10 +86,9 @@ class AgentRunner
       platform: platform_label,
       allowlist: allowlist_str)
 
-    @messages = [
-      { role: "system", content: system_content },
-      { role: "user",   content: @prompt }
-    ]
+    @messages = [ { role: "system", content: system_content } ] +
+                Array(history) +
+                [ { role: "user", content: @prompt } ]
 
     @session_input_tokens  = 0
     @session_output_tokens = 0
