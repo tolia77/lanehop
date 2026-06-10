@@ -30,6 +30,16 @@ Rails.application.routes.draw do
   namespace :admin do
     get "ai-usage", to: "ai_usage#index"
     get "scenario-runs", to: "scenario_runs#index"
+
+    # Admin subscription management (Phase 40 — ADMIN-01/02/03/04)
+    # Bare /:id PATCH/DELETE paths (no /:id/override or /:id/cancel sub-paths).
+    resources :subscriptions, only: [:index] do
+      member do
+        patch  "", action: "override"
+        delete "", action: "cancel"
+        get    :billing_history, path: "billing-history"
+      end
+    end
   end
 
   post "auth/login"
