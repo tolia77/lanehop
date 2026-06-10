@@ -62,6 +62,11 @@ module Admin
     def override
       permitted = params.permit(:user_id, :plan_id)
       user = User.find(permitted.require(:user_id))
+      # Resolve the plan up front, OUTSIDE the transaction and before any LiqPay
+      # side effect. A bad/missing plan_id raises RecordNotFound here (→ 404 via
+      # the rescue below) instead of an unrescued create! failure that would roll
+      # the DB back AFTER a live LiqPay unsubscribe already ran (CR-02).
+      plan = Plan.find(permitted.require(:plan_id))
 
       Subscription.transaction do
         existing = user.subscriptions.find_by(state: %i[active past_due])
@@ -71,7 +76,7 @@ module Admin
 
         comp = user.subscriptions.create!(
           state:        :active,
-          plan_id:      permitted.require(:plan_id),
+          plan:         plan,
           liqpay_token: nil,
           period_start: Time.current,
           period_end:   30.days.from_now
@@ -107,6 +112,14 @@ module Admin
     #   - User retains access until period_end; reconciliation job expires the row later.
     def cancel
       subscription = Subscription.find(params[:id])
+      # Only act on rows in a cancellable state. Without this guard a terminal row
+      # (cancelled/expired) or an in-flight pending checkout could be "cancelled"
+      # again, and a dead paid row still carrying a liqpay_token would re-fire a
+      # live, non-idempotent LiqPay unsubscribe (CR-01).
+      unless subscription.active? || subscription.past_due? || subscription.upgrading?
+        render_error("conflict", "Subscription is not in a cancellable state", status: :conflict)
+        return
+      end
       CancelSubscriptionService.call(subscription, immediate: false)
       render_success({ status: "cancellation_requested" })
     rescue ActiveRecord::RecordNotFound

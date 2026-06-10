@@ -235,6 +235,32 @@ RSpec.describe "Admin subscriptions", type: :request do
         expect(target_user.subscriptions.where(state: :active).count).to eq(1)
       end
     end
+
+    context "when plan_id does not resolve to a real plan (CR-02)" do
+      let!(:paid_sub) do
+        sub = create(:subscription, :active, user: target_user, plan: pro_plan)
+        sub.update!(liqpay_order_id: sub.id, liqpay_token: "tok_#{SecureRandom.hex(4)}")
+        sub
+      end
+
+      it "returns 404 BEFORE any LiqPay side effect and creates no comp row" do
+        with_liqpay_keys
+        # Plan is resolved up front, before the transaction — LiqPay must never be touched.
+        expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+
+        expect {
+          patch "/admin/subscriptions/#{placeholder_id}",
+                params: { user_id: target_user.id,
+                          plan_id: "00000000-0000-0000-0000-000000000099" },
+                headers: headers_for(admin), as: :json
+        }.not_to change { target_user.subscriptions.count }
+
+        expect(response).to have_http_status(:not_found)
+        expect_error_envelope(code: "not_found")
+        # existing paid row untouched — never cancelled upstream or locally
+        expect(paid_sub.reload.state).to eq("active")
+      end
+    end
   end
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -317,6 +343,29 @@ RSpec.describe "Admin subscriptions", type: :request do
              headers: headers_for(admin), as: :json
       expect(response).to have_http_status(:not_found)
       expect_error_envelope(code: "not_found")
+    end
+
+    context "when the subscription is already in a terminal state (CR-01)" do
+      let!(:dead_paid_sub) do
+        sub = create(:subscription, :active, user: target_user, plan: pro_plan)
+        sub.update!(liqpay_order_id: sub.id, liqpay_token: "tok_#{SecureRandom.hex(4)}",
+                    state: :cancelled)
+        sub
+      end
+
+      it "returns 409 conflict and does NOT re-fire LiqPay unsubscribe" do
+        with_liqpay_keys
+        # A dead paid row still carries a liqpay_token — without the guard this would
+        # re-issue a live, non-idempotent LiqPay unsubscribe.
+        expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+
+        delete "/admin/subscriptions/#{dead_paid_sub.id}",
+               headers: headers_for(admin), as: :json
+
+        expect(response).to have_http_status(:conflict)
+        expect_error_envelope(code: "conflict")
+        expect(dead_paid_sub.reload.state).to eq("cancelled")
+      end
     end
   end
 end
