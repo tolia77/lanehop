@@ -7,14 +7,14 @@ class UsersController < ApplicationController
   # GET /users
   # Admin only
   def index
-    users = User.all
-    render_success(users.as_json(except: [:password_digest]))
+    users = User.includes(:plan).all
+    render_success(users.map { |u| user_json(u) })
   end
 
   # GET /users/:id
   # Admin can see anyone; user can see self
   def show
-    render_success(@user.as_json(except: [:password_digest]))
+    render_success(user_json(@user))
   end
 
   # POST /users
@@ -22,7 +22,7 @@ class UsersController < ApplicationController
   def create
     user = User.new(user_params_create)
     if user.save
-      render_success(user.as_json(except: [:password_digest]), status: :created)
+      render_success(user_json(user), status: :created)
     else
       render_error("validation_failed", "Validation failed", details: user.errors, status: :unprocessable_entity)
     end
@@ -33,7 +33,7 @@ class UsersController < ApplicationController
   def update
     permitted = current_user.admin? ? user_params_update_admin : user_params_update_self
     if @user.update(permitted)
-      render_success(@user.as_json(except: [:password_digest]))
+      render_success(user_json(@user))
     else
       render_error("validation_failed", "Validation failed", details: @user.errors, status: :unprocessable_entity)
     end
@@ -53,6 +53,10 @@ class UsersController < ApplicationController
 
   def set_user
     @user = User.find(params[:id])
+  end
+
+  def user_json(user)
+    user.as_json(except: %i[password_digest plan_id]).merge("plan_name" => user.plan&.name)
   end
 
   def authorize_admin!
