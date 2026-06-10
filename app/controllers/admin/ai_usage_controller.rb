@@ -1,10 +1,7 @@
 # frozen_string_literal: true
 
 module Admin
-  class AiUsageController < ApplicationController
-    before_action :authenticate_user!
-    before_action :authorize_admin!
-
+  class AiUsageController < Admin::ApplicationController
     def index
       totals = AiSession.joins(:user)
         .group("ai_sessions.user_id", "users.username", "DATE(ai_sessions.started_at)")
@@ -48,12 +45,6 @@ module Admin
       end
 
       render_success(payload)
-    end
-
-    private
-
-    def authorize_admin!
-      render_error("forbidden", "Forbidden", status: :forbidden) unless current_user&.admin?
     end
   end
 end
