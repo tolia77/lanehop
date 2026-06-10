@@ -109,14 +109,13 @@ class SubscriptionsController < ApplicationController
     return unless subscription
 
     begin
-      LiqPayClient.new.api_call("unsubscribe", "order_id" => subscription.liqpay_order_id)
+      CancelSubscriptionService.call(subscription, immediate: false)
     rescue Faraday::Error => e
       Rails.logger.error "[LiqPay] unsubscribe API error: #{e.class}: #{e.message}"
       render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
       return
     end
 
-    subscription.cancel!
     render_success({ status: "cancellation_requested" })
   end
 

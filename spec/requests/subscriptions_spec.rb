@@ -289,7 +289,7 @@ RSpec.describe "/subscriptions", type: :request do
     let!(:active_sub) do
       sub = create(:subscription, user: user, plan: pro_plan, state: :active,
                    period_end: 1.month.from_now)
-      sub.update!(liqpay_order_id: sub.id)
+      sub.update!(liqpay_order_id: sub.id, liqpay_token: "tok_#{SecureRandom.hex(4)}")
       sub
     end
 
