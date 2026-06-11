@@ -83,84 +83,90 @@ class ScenarioRunner
   # scenario_run / scenario_run_steps DB rows.
   # ──────────────────────────────────────────────────────────────────────────
   def run
-    # Phase 23 / Plan 23-11 (AI-10): stamp the AI-generation token count onto
-    # the scenario_run row at run start. Copied from the scenario when the
-    # scenario originated from an AI draft (`created_via_ai: true`); NULL
-    # otherwise so manually-created scenarios remain audit-distinguishable.
-    # Manually-created scenarios get NULL; AI scenarios without a captured
-    # token count (older drafts pre-this-column) also get NULL — gracefully.
-    if @scenario.created_via_ai
-      @scenario_run.update_column(:total_ai_gen_tokens, @scenario.created_via_ai_token_count)
-    end
-
-    emit(
-      type:        "run_started",
-      run_id:      @scenario_run.id,
-      scenario_id: @scenario.id,
-      started_at:  (@scenario_run.started_at || Time.current).iso8601,
-      step_count:  @scenario.command_steps.length
-    )
-
-    @scenario.command_steps.each_with_index do |step, idx|
-      # RUN-05: stop boundary check FIRST so the in-flight in-process call
-      # never sees a stale stop flag.
-      if @stop_flag.true?
-        mark_remaining_skipped(idx, reason: "user_stopped")
-        broadcast_done(:user_stopped)
-        return
+    # REL-01: lease a connection from the pool for the lifetime of this thread.
+    # All DB calls in the run body AND in the ensure block share this single
+    # leased connection. ONE wrap at thread entry — do not nest at individual
+    # call sites (double-checkout leak).
+    ActiveRecord::Base.connection_pool.with_connection do
+      # Phase 23 / Plan 23-11 (AI-10): stamp the AI-generation token count onto
+      # the scenario_run row at run start. Copied from the scenario when the
+      # scenario originated from an AI draft (`created_via_ai: true`); NULL
+      # otherwise so manually-created scenarios remain audit-distinguishable.
+      # Manually-created scenarios get NULL; AI scenarios without a captured
+      # token count (older drafts pre-this-column) also get NULL — gracefully.
+      if @scenario.created_via_ai
+        @scenario_run.update_column(:total_ai_gen_tokens, @scenario.created_via_ai_token_count)
       end
 
-      # RUN-13: mid-run DeviceShare re-check for non-owner runs.
-      if @device.user_id != @user.id && !DeviceShare.exists?(user_id: @user.id, device_id: @device.id)
-        mark_remaining_skipped(idx, reason: "access_revoked")
-        broadcast_done(:access_revoked, failed_step_index: idx)
-        return
-      end
-
-      # RUN-12: per-step CommandPolicy re-evaluation with resolved device.
-      verdict = CommandPolicy.evaluate(
-        binary: step["binary"].to_s,
-        args:   Array(step["args"]),
-        cwd:    step["cwd"].to_s,
-        device: @device
+      emit(
+        type:        "run_started",
+        run_id:      @scenario_run.id,
+        scenario_id: @scenario.id,
+        started_at:  (@scenario_run.started_at || Time.current).iso8601,
+        step_count:  @scenario.command_steps.length
       )
 
-      if verdict.decision == :deny
-        handle_policy_deny(step, idx, verdict)
-        return
+      @scenario.command_steps.each_with_index do |step, idx|
+        # RUN-05: stop boundary check FIRST so the in-flight in-process call
+        # never sees a stale stop flag.
+        if @stop_flag.true?
+          mark_remaining_skipped(idx, reason: "user_stopped")
+          broadcast_done(:user_stopped)
+          return
+        end
+
+        # RUN-13: mid-run DeviceShare re-check for non-owner runs.
+        if @device.user_id != @user.id && !DeviceShare.exists?(user_id: @user.id, device_id: @device.id)
+          mark_remaining_skipped(idx, reason: "access_revoked")
+          broadcast_done(:access_revoked, failed_step_index: idx)
+          return
+        end
+
+        # RUN-12: per-step CommandPolicy re-evaluation with resolved device.
+        verdict = CommandPolicy.evaluate(
+          binary: step["binary"].to_s,
+          args:   Array(step["args"]),
+          cwd:    step["cwd"].to_s,
+          device: @device
+        )
+
+        if verdict.decision == :deny
+          handle_policy_deny(step, idx, verdict)
+          return
+        end
+
+        dispatch_step(step, idx, verdict)
+        # If dispatch determined the run should halt (failed/timeout), it has
+        # already broadcast done and we return. Otherwise the loop continues.
+        return if @terminated
       end
 
-      dispatch_step(step, idx, verdict)
-      # If dispatch determined the run should halt (failed/timeout), it has
-      # already broadcast done and we return. Otherwise the loop continues.
-      return if @terminated
-    end
+      broadcast_done(:completed)
+    rescue StandardError => e
+      Rails.logger.error "[ScenarioRunner] unexpected: #{e.class}"
+      broadcast_error(source: "internal", message: "internal_error")
+    ensure
+      # RUN-06 fail-safe cleanup. Always release the in-memory registry slot
+      # AND finalize the scenario_run row even on Thread#kill.
+      ScenarioRunRegistry.release(@device.id)
 
-    broadcast_done(:completed)
-  rescue StandardError => e
-    Rails.logger.error "[ScenarioRunner] unexpected: #{e.class}"
-    broadcast_error(source: "internal", message: "internal_error")
-  ensure
-    # RUN-06 fail-safe cleanup. Always release the in-memory registry slot
-    # AND finalize the scenario_run row even on Thread#kill.
-    ScenarioRunRegistry.release(@device.id)
-
-    begin
-      latest = @scenario_run.reload
-      if latest.status == "running"
-        latest.update!(ended_at: Time.current, status: "error")
+      begin
+        latest = @scenario_run.reload
+        if latest.status == "running"
+          latest.update!(ended_at: Time.current, status: "error")
+        end
+      rescue ActiveRecord::RecordNotFound
+        # Row was deleted out from under us (e.g. by mass-delete) — nothing to
+        # finalize. Safe to skip silently.
       end
-    rescue ActiveRecord::RecordNotFound
-      # Row was deleted out from under us (e.g. by mass-delete) — nothing to
-      # finalize. Safe to skip silently.
-    end
 
-    # STREAM-06 mirror: if the loop exited without emitting any terminal
-    # done/error (e.g. Thread#kill before the rescue ran), emit one now so
-    # the frontend never sees a frozen Run-mode takeover.
-    unless @terminated
-      emit(type: "done", stop_reason: "error")
-      @terminated = true
+      # STREAM-06 mirror: if the loop exited without emitting any terminal
+      # done/error (e.g. Thread#kill before the rescue ran), emit one now so
+      # the frontend never sees a frozen Run-mode takeover.
+      unless @terminated
+        emit(type: "done", stop_reason: "error")
+        @terminated = true
+      end
     end
   end
 

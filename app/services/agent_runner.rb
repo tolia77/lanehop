@@ -138,105 +138,111 @@ class AgentRunner
   # The main loop. Spawned in a Thread by AssistantChannel#run_prompt.
   # ──────────────────────────────────────────────────────────────────────────
   def run
-    @started_monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    started_monotonic = @started_monotonic
-    turn_count = 0
+    # REL-01: lease a connection from the pool for the lifetime of this thread.
+    # All DB calls in the run body AND in the ensure block share this single
+    # leased connection. ONE wrap at thread entry — do not nest at individual
+    # call sites (double-checkout leak).
+    ActiveRecord::Base.connection_pool.with_connection do
+      @started_monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      started_monotonic = @started_monotonic
+      turn_count = 0
 
-    @flush_timer.execute
-    @ai_session = AiSession.create!(
-      user: @user,
-      device: @device,
-      started_at: Time.current,
-      model: @model
-    )
-
-    loop do
-      # AGENT-07 / AGENT-05 / AGENT-04 turn-boundary checks
-      return broadcast_done(:user_stopped) if @stop_flag.true?
-      if (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_monotonic) > WALL_CLOCK_SECONDS
-        return broadcast_done(:wall_clock)
-      end
-      if turn_count >= MAX_TURNS
-        attempt_wrap_up_turn
-        return broadcast_done(:max_turns)
-      end
-
-      AiUsage.refuse_if_exceeded!(@user)
-
-      # AGENT-02 / AGENT-09: call OpenRouter with the running message history.
-      # abort_check lets a stop requested mid-stream interrupt the in-flight SSE
-      # read instead of streaming the whole response (AGENT-07).
-      finish_reason, assistant_msg, usage = @client.stream_chat_completion(
-        messages:    @messages,
-        tools:       AiTools.all_definitions,
-        model:       @model,
-        abort_check: -> { @stop_flag.true? }
-      ) do |type, payload|
-        push_token_to_buffer(payload) if type == :token
-      end
-
-      @messages << assistant_msg
-
-      if usage
-        input_tokens  = usage["prompt_tokens"].to_i + usage["reasoning_tokens"].to_i
-        output_tokens = usage["completion_tokens"].to_i
-        new_total = AiUsage.charge!(@user, input_tokens: input_tokens, output_tokens: output_tokens)
-        @session_input_tokens += input_tokens
-        @session_output_tokens += output_tokens
-        maybe_emit_quota_warning(new_total)
-      end
-
-      # AGENT-07: honor a stop requested DURING the stream. The top-of-loop check
-      # only fires at the next turn boundary, which never arrives for a single-turn
-      # response -- so without this, pressing stop on a plain answer did nothing and
-      # the run mislabeled itself :completed.
-      return broadcast_done(:user_stopped) if @stop_flag.true?
-
-      if finish_reason == "tool_calls"
-        handled = handle_tool_calls(assistant_msg["tool_calls"])
-        return if handled == :loop_detected  # broadcast already sent
-        turn_count += 1
-        # Continue loop -- next iteration calls OpenRouter again with appended tool results.
-      else
-        # finish_reason in {"stop", "length", "content_filter"} -- non-tool final.
-        return broadcast_done(:completed)
-      end
-    end
-  rescue AiUsage::QuotaExceededError => e
-    Rails.logger.warn "[AgentRunner] quota exceeded: user=#{@user.id} used=#{e.tokens_used}/#{e.limit}"
-    # ENF-04: broadcast_done(:quota) is the WS equivalent of the HTTP 402 plan_limit_reached
-    # envelope. limit_name carries the same semantic key as the HTTP shape (D-03) WITHOUT
-    # forcing the HTTP renderer onto the WS transport (transport split, 30-PATTERNS.md).
-    broadcast_done(:quota, tokens_used: e.tokens_used, limit: e.limit, limit_name: "ai_token_limit")
-  rescue OpenRouterClient::OpenRouterError => e
-    Rails.logger.warn "[AgentRunner] openrouter error: #{e.class}"
-    broadcast_error(source: "openrouter", message: e.message)
-  rescue ArgumentError => e
-    # Unknown tool name / illegal argument from AiTools.fetch.
-    Rails.logger.warn "[AgentRunner] argument error: #{e.class}"
-    broadcast_error(source: "internal", message: e.message)
-  rescue StandardError => e
-    Rails.logger.error "[AgentRunner] unexpected: #{e.class}"
-    broadcast_error(source: "internal", message: "internal_error")
-  ensure
-    # STREAM-05 final flush: drain any tokens left in the buffer.
-    flush_tokens
-    @flush_timer&.shutdown
-    if @ai_session && @ai_session.ended_at.nil?
-      @ai_session.update!(
-        ended_at: Time.current,
-        turn_count: turn_count.to_i,
-        input_tokens: @session_input_tokens,
-        output_tokens: @session_output_tokens,
-        stop_reason: @stop_reason.presence || "error"
+      @flush_timer.execute
+      @ai_session = AiSession.create!(
+        user: @user,
+        device: @device,
+        started_at: Time.current,
+        model: @model
       )
-    end
-    # STREAM-06 fail-safe terminator: if the loop somehow exited without calling
-    # broadcast_done / broadcast_error (e.g. Thread#kill before any rescue ran),
-    # emit one ourselves so the frontend never sees a frozen spinner.
-    unless @terminated
-      emit(type: "error", source: "internal", message: "agent thread exited unexpectedly")
-      @terminated = true
+
+      loop do
+        # AGENT-07 / AGENT-05 / AGENT-04 turn-boundary checks
+        return broadcast_done(:user_stopped) if @stop_flag.true?
+        if (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_monotonic) > WALL_CLOCK_SECONDS
+          return broadcast_done(:wall_clock)
+        end
+        if turn_count >= MAX_TURNS
+          attempt_wrap_up_turn
+          return broadcast_done(:max_turns)
+        end
+
+        AiUsage.refuse_if_exceeded!(@user)
+
+        # AGENT-02 / AGENT-09: call OpenRouter with the running message history.
+        # abort_check lets a stop requested mid-stream interrupt the in-flight SSE
+        # read instead of streaming the whole response (AGENT-07).
+        finish_reason, assistant_msg, usage = @client.stream_chat_completion(
+          messages:    @messages,
+          tools:       AiTools.all_definitions,
+          model:       @model,
+          abort_check: -> { @stop_flag.true? }
+        ) do |type, payload|
+          push_token_to_buffer(payload) if type == :token
+        end
+
+        @messages << assistant_msg
+
+        if usage
+          input_tokens  = usage["prompt_tokens"].to_i + usage["reasoning_tokens"].to_i
+          output_tokens = usage["completion_tokens"].to_i
+          new_total = AiUsage.charge!(@user, input_tokens: input_tokens, output_tokens: output_tokens)
+          @session_input_tokens += input_tokens
+          @session_output_tokens += output_tokens
+          maybe_emit_quota_warning(new_total)
+        end
+
+        # AGENT-07: honor a stop requested DURING the stream. The top-of-loop check
+        # only fires at the next turn boundary, which never arrives for a single-turn
+        # response -- so without this, pressing stop on a plain answer did nothing and
+        # the run mislabeled itself :completed.
+        return broadcast_done(:user_stopped) if @stop_flag.true?
+
+        if finish_reason == "tool_calls"
+          handled = handle_tool_calls(assistant_msg["tool_calls"])
+          return if handled == :loop_detected  # broadcast already sent
+          turn_count += 1
+          # Continue loop -- next iteration calls OpenRouter again with appended tool results.
+        else
+          # finish_reason in {"stop", "length", "content_filter"} -- non-tool final.
+          return broadcast_done(:completed)
+        end
+      end
+    rescue AiUsage::QuotaExceededError => e
+      Rails.logger.warn "[AgentRunner] quota exceeded: user=#{@user.id} used=#{e.tokens_used}/#{e.limit}"
+      # ENF-04: broadcast_done(:quota) is the WS equivalent of the HTTP 402 plan_limit_reached
+      # envelope. limit_name carries the same semantic key as the HTTP shape (D-03) WITHOUT
+      # forcing the HTTP renderer onto the WS transport (transport split, 30-PATTERNS.md).
+      broadcast_done(:quota, tokens_used: e.tokens_used, limit: e.limit, limit_name: "ai_token_limit")
+    rescue OpenRouterClient::OpenRouterError => e
+      Rails.logger.warn "[AgentRunner] openrouter error: #{e.class}"
+      broadcast_error(source: "openrouter", message: e.message)
+    rescue ArgumentError => e
+      # Unknown tool name / illegal argument from AiTools.fetch.
+      Rails.logger.warn "[AgentRunner] argument error: #{e.class}"
+      broadcast_error(source: "internal", message: e.message)
+    rescue StandardError => e
+      Rails.logger.error "[AgentRunner] unexpected: #{e.class}"
+      broadcast_error(source: "internal", message: "internal_error")
+    ensure
+      # STREAM-05 final flush: drain any tokens left in the buffer.
+      flush_tokens
+      @flush_timer&.shutdown
+      if @ai_session && @ai_session.ended_at.nil?
+        @ai_session.update!(
+          ended_at: Time.current,
+          turn_count: turn_count.to_i,
+          input_tokens: @session_input_tokens,
+          output_tokens: @session_output_tokens,
+          stop_reason: @stop_reason.presence || "error"
+        )
+      end
+      # STREAM-06 fail-safe terminator: if the loop somehow exited without calling
+      # broadcast_done / broadcast_error (e.g. Thread#kill before any rescue ran),
+      # emit one ourselves so the frontend never sees a frozen spinner.
+      unless @terminated
+        emit(type: "error", source: "internal", message: "agent thread exited unexpectedly")
+        @terminated = true
+      end
     end
   end
 
