@@ -45,6 +45,21 @@ class ScenarioRunsReaperJob < ApplicationJob
     stale_rows.each { |(_id, device_id)| ScenarioRunRegistry.release(device_id) if device_id }
 
     Rails.logger.warn "[ScenarioRunsReaper] reaped #{swept} abandoned runs" if swept.positive?
+
+    # REL-03: cross-check the in-process registry against the DB. The registry is
+    # per-Puma/queue worker process — a reaper run in another process abandons the
+    # DB row but cannot release this process's slot. Any slot whose device has no
+    # running DB row is an orphan; release it so future runs are not blocked until
+    # process restart.
+    orphan_count = 0
+    ScenarioRunRegistry::REGISTRY.keys.each do |device_id|
+      unless ScenarioRun.exists?(device_id: device_id, status: "running")
+        ScenarioRunRegistry.release(device_id)
+        orphan_count += 1
+      end
+    end
+    Rails.logger.warn "[ScenarioRunsReaper] released #{orphan_count} orphaned registry slots" if orphan_count.positive?
+
     swept
   end
 end
