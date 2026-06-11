@@ -276,13 +276,19 @@ class AgentRunner
   # smoothness; NOT the legacy 8 KB PG NOTIFY adapter limit.
   def flush_tokens
     return if @flush_stopped.true?
-    joined = @flush_mutex.synchronize do
-      next "" if @flush_buffer.empty?
-      tokens = @flush_buffer.dup
-      @flush_buffer.clear
-      tokens.join
-    end
-    return if joined.empty?
+    @flush_mutex.synchronize { drain_and_emit_tokens_locked }
+  end
+
+  # Must be called while holding @flush_mutex. Drains the buffer AND emits the
+  # token envelope inside the lock: if the timer thread drained outside the
+  # lock and was preempted before emit, broadcast_done could emit the terminal
+  # envelope first and the drained tokens would trail it with a higher seq.
+  # broadcast_done / broadcast_error take the same mutex around their
+  # flush + terminal-emit pair, making the two sequences mutually atomic.
+  def drain_and_emit_tokens_locked
+    return if @flush_buffer.empty?
+    joined = @flush_buffer.join
+    @flush_buffer.clear
     emit(type: "token", content: joined)
   end
 
@@ -426,15 +432,21 @@ class AgentRunner
 
   def broadcast_done(reason, **extra)
     @stop_reason = reason.to_s
-    flush_tokens  # ensure no tokens trail the done envelope
-    emit({ type: "done", stop_reason: reason.to_s }.merge(extra))
+    # Hold @flush_mutex across {final flush, done emit} so no timer-thread
+    # token emit can interleave between them (see drain_and_emit_tokens_locked).
+    @flush_mutex.synchronize do
+      drain_and_emit_tokens_locked  # ensure no tokens trail the done envelope
+      emit({ type: "done", stop_reason: reason.to_s }.merge(extra))
+    end
     @terminated = true
   end
 
   def broadcast_error(source:, message:)
     @stop_reason ||= "error"
-    flush_tokens
-    emit(type: "error", source: source, message: message)
+    @flush_mutex.synchronize do
+      drain_and_emit_tokens_locked
+      emit(type: "error", source: source, message: message)
+    end
     @terminated = true
   end
 end
