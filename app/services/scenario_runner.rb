@@ -5,7 +5,6 @@ require "concurrent/atomic/atomic_boolean"
 require "securerandom"
 
 # ScenarioRunner
-# --------------
 # Thread-spawnable orchestrator that walks a Scenario's `command_steps` array
 # sequentially, dispatches each step through CommandBridge, persists per-step
 # rows to scenario_run_steps, and broadcasts the v1.4 AgentRunner envelope
@@ -165,6 +164,20 @@ class ScenarioRunner
         emit(type: "done", stop_reason: "error")
         @terminated = true
       end
+    end
+  rescue ActiveRecord::ConnectionTimeoutError => e
+    # REL-01 hardening: if pool CHECKOUT itself fails (exhausted pool — the very
+    # failure mode REL-01 defends against), the with_connection block body never
+    # ran, so RUN-06's ensure never fired. Perform the DB-free fail-safes here:
+    # release the registry slot (leaked slots block the device until reaped) and
+    # emit the terminal envelope so the frontend never sees a frozen Run-mode
+    # takeover. The scenario_run row stays "running" until ScenarioRunsReaperJob
+    # abandons it — finalizing it here is impossible without a connection.
+    Rails.logger.error "[ScenarioRunner] pool checkout failed: #{e.class}"
+    ScenarioRunRegistry.release(@device.id)
+    unless @terminated
+      emit(type: "done", stop_reason: "error")
+      @terminated = true
     end
   end
 

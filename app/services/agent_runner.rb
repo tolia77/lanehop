@@ -6,7 +6,6 @@ require "json"
 require "securerandom"
 
 # AgentRunner
-# -----------
 # In-process Thread driver for the multi-turn agent loop. Spawned by
 # AssistantChannel#run_prompt; lives until completion, error, any of the four
 # loop-control caps, or AssistantChannel#unsubscribed (Thread#kill + 1.0s join).
@@ -242,6 +241,18 @@ class AgentRunner
         emit(type: "error", source: "internal", message: "agent thread exited unexpectedly")
         @terminated = true
       end
+    end
+  rescue ActiveRecord::ConnectionTimeoutError => e
+    # REL-01 hardening: if pool CHECKOUT itself fails (exhausted pool — the very
+    # failure mode REL-01 defends against), the with_connection block body never
+    # ran, so none of its rescue/ensure fail-safes fired. Perform the DB-free
+    # fail-safes here so the frontend never sees a frozen spinner (STREAM-06).
+    Rails.logger.error "[AgentRunner] pool checkout failed: #{e.class}"
+    @flush_stopped.make_true
+    @flush_timer&.shutdown
+    unless @terminated
+      emit(type: "error", source: "internal", message: "internal_error")
+      @terminated = true
     end
   end
 
