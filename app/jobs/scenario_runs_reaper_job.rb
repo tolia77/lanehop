@@ -16,9 +16,12 @@
 #      in-process `ScenarioRunRegistry` slot for each swept device (best effort
 #      — registry is web-process-local; calls from the worker process are no-ops
 #      against a fresh map, which is fine).
-#   2. Predicate is `status = 'running'` (channel-silence proxy: ScenarioRunner
-#      touches the row via per-step writes, so `updated_at` doubles as a
-#      liveness signal).
+#   2. Predicate is `status = 'running'` AND `updated_at < ORPHAN_AFTER.ago`.
+#      `updated_at` is a real liveness signal: ScenarioRunStep declares
+#      `belongs_to :scenario_run, touch: true`, so every per-step row write
+#      (create at dispatch, update at completion, skip rows) bumps the parent
+#      run's `updated_at`. ORPHAN_AFTER therefore measures silence since the
+#      LAST step boundary, not since run start.
 #
 # Pairs with Plan 22.04's stale-registry cross-check (RESEARCH Pitfall 1) to
 # make the system self-healing across process boundaries.
