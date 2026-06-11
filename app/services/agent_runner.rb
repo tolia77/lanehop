@@ -60,6 +60,7 @@ class AgentRunner
     @flush_timer    = build_flush_timer
 
     @stop_flag      = Concurrent::AtomicBoolean.new(false)
+    @flush_stopped  = Concurrent::AtomicBoolean.new(false)
     @last_tool_call_triple = nil  # AGENT-06; populated only after run_command dispatches
 
     # TOOL-05: rolling history of recent tool_call_result text content for grounding.
@@ -225,7 +226,11 @@ class AgentRunner
       broadcast_error(source: "internal", message: "internal_error")
     ensure
       # STREAM-05 final flush: drain any tokens left in the buffer.
+      # REL-02: flush once more while the gate is still open, then close it
+      # before shutting down the timer so a late TimerTask fire sees the gate
+      # and returns early instead of broadcasting to a dead stream.
       flush_tokens
+      @flush_stopped.make_true
       @flush_timer&.shutdown
       if @ai_session && @ai_session.ended_at.nil?
         @ai_session.update!(
@@ -267,6 +272,7 @@ class AgentRunner
   # DB row pressure (Solid Cable writes one row per broadcast) + frontend rendering
   # smoothness; NOT the legacy 8 KB PG NOTIFY adapter limit.
   def flush_tokens
+    return if @flush_stopped.true?
     joined = @flush_mutex.synchronize do
       next "" if @flush_buffer.empty?
       tokens = @flush_buffer.dup
@@ -408,9 +414,12 @@ class AgentRunner
       @quota_warning_emitted.compare_and_set(false, true)
     else
       @quota_warning_mutex.synchronize do
-        next false if @quota_warning_emitted.true?
-        @quota_warning_emitted.make_true
-        true
+        if @quota_warning_emitted.true?
+          false
+        else
+          @quota_warning_emitted.make_true
+          true
+        end
       end
     end
     return unless should_emit
