@@ -78,6 +78,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     expire_aged_past_due
     send_dunning_emails
     sweep_stale_pending
+    sweep_stale_upgrading
   end
 
   private
@@ -267,5 +268,42 @@ class SubscriptionReconciliationJob < ApplicationJob
               .delete_all
 
     Rails.logger.info "[SubscriptionReconciliation] swept #{count} stale pending subscriptions" if count.positive?
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 6: expire stale upgrading subscriptions (REL-05)
+  # ---------------------------------------------------------------------------
+  # An :upgrading subscription is one awaiting a LiqPay upgrade-payment callback.
+  # If the callback never arrives the row is stuck indefinitely, granting paid
+  # plan access without a confirmed payment.
+  #
+  # GRACE_WINDOW (36h) is applied to updated_at rather than period_end because
+  # upgrading rows may not have a valid period_end yet.  36h is far beyond any
+  # real LiqPay callback latency (minutes), so no valid in-flight upgrade can be
+  # swept by this pass (Pitfall 5).
+  def sweep_stale_upgrading
+    count = 0
+
+    Subscription
+      .where(state: :upgrading)
+      .where("updated_at < ?", GRACE_WINDOW.ago)
+      .find_each do |sub|
+        from = sub.state
+
+        sub.expire!
+        sub.user.update!(plan_id: Plan.free.id)
+
+        sub.subscription_events.create!(
+          user_id:    sub.user_id,
+          event_type: "expired_from_upgrading",
+          from_state: from,
+          to_state:   "expired",
+          metadata:   { reason: "upgrading_grace_window_elapsed" }
+        )
+
+        count += 1
+      end
+
+    Rails.logger.info "[SubscriptionReconciliation] expired #{count} stale upgrading subscriptions" if count.positive?
   end
 end
