@@ -79,6 +79,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     send_dunning_emails
     sweep_stale_pending
     sweep_stale_upgrading
+    expire_lapsed_cancelled
   end
 
   private
@@ -271,11 +272,20 @@ class SubscriptionReconciliationJob < ApplicationJob
   end
 
   # ---------------------------------------------------------------------------
-  # Pass 6: expire stale upgrading subscriptions (REL-05)
+  # Pass 6: cancel stale upgrading subscriptions (REL-05)
   # ---------------------------------------------------------------------------
-  # An :upgrading subscription is one awaiting a LiqPay upgrade-payment callback.
-  # If the callback never arrives the row is stuck indefinitely, granting paid
-  # plan access without a confirmed payment.
+  # An :upgrading subscription is a previously ACTIVE, PAID subscription whose
+  # owner started an upgrade checkout (perform_upgrade calls mark_upgrading! on
+  # the active row).  The current period on the old plan is already paid through
+  # period_end.  If the LiqPay unsubscribe callback never arrives (abandoned
+  # checkout tab + webhook loss) the row is stuck in :upgrading indefinitely.
+  #
+  # Convergence target: the SAME state the missed unsubscribe callback would
+  # have produced — :cancelled, with the user's plan retained until period_end
+  # (D-13 / Pitfall 3, ProcessLiqPayCallback#handle_unsubscribe).  DO NOT touch
+  # user.plan_id here: reverting to Free immediately would destroy paid time.
+  # Lapsed cancelled rows are reverted to Free by expire_lapsed_cancelled
+  # (Pass 7) only after period_end + GRACE_WINDOW has passed.
   #
   # GRACE_WINDOW (36h) is applied to updated_at rather than period_end because
   # upgrading rows may not have a valid period_end yet.  36h is far beyond any
@@ -288,22 +298,62 @@ class SubscriptionReconciliationJob < ApplicationJob
       .where(state: :upgrading)
       .where("updated_at < ?", GRACE_WINDOW.ago)
       .find_each do |sub|
-        from = sub.state
-
-        sub.expire!
-        sub.user.update!(plan_id: Plan.free.id)
+        sub.cancel!
 
         sub.subscription_events.create!(
           user_id:    sub.user_id,
-          event_type: "expired_from_upgrading",
-          from_state: from,
-          to_state:   "expired",
+          event_type: "cancelled_from_upgrading",
+          from_state: "upgrading",
+          to_state:   "cancelled",
           metadata:   { reason: "upgrading_grace_window_elapsed" }
         )
 
         count += 1
       end
 
-    Rails.logger.info "[SubscriptionReconciliation] expired #{count} stale upgrading subscriptions" if count.positive?
+    Rails.logger.info "[SubscriptionReconciliation] cancelled #{count} stale upgrading subscriptions" if count.positive?
+  end
+
+  # ---------------------------------------------------------------------------
+  # Pass 7: expire lapsed cancelled subscriptions
+  # ---------------------------------------------------------------------------
+  # Cancelled rows keep the user's paid plan until period_end (D-13):
+  # handle_unsubscribe's comment defers the Free revert to "the period-end job",
+  # but Pass 2 only sweeps :active rows, so nothing ever reverted a cancelled
+  # row.  This pass closes that gap — once period_end + GRACE_WINDOW has
+  # passed, the paid time is fully consumed and the row is expired.  It never
+  # fires before period_end, so no paid time is ever destroyed.
+  #
+  # The Free revert is skipped when the user holds another live subscription
+  # (active / upgrading / past_due): upgrade flows leave a cancelled old row
+  # behind while a NEW subscription carries the user's current plan, and that
+  # plan must not be clobbered when the old row lapses.
+  def expire_lapsed_cancelled
+    count = 0
+
+    Subscription
+      .where(state: :cancelled)
+      .where("period_end < ?", GRACE_WINDOW.ago)
+      .find_each do |sub|
+        has_live_replacement = Subscription
+                                 .where(user_id: sub.user_id, state: [ :active, :upgrading, :past_due ])
+                                 .where.not(id: sub.id)
+                                 .exists?
+
+        sub.expire!
+        sub.user.update!(plan_id: Plan.free.id) unless has_live_replacement
+
+        sub.subscription_events.create!(
+          user_id:    sub.user_id,
+          event_type: "expired",
+          from_state: "cancelled",
+          to_state:   "expired",
+          metadata:   { reason: "cancelled_period_end_elapsed", reverted_to_free: !has_live_replacement }
+        )
+
+        count += 1
+      end
+
+    Rails.logger.info "[SubscriptionReconciliation] expired #{count} lapsed cancelled subscriptions" if count.positive?
   end
 end
