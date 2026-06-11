@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ScenarioRunRegistry
-# -------------------
 # Process-global in-memory registry keyed by `device_id`. One slot per device.
 # This is the first tier of RUN-04 dual single-in-flight enforcement; the
 # second tier is the DB unique partial index
@@ -51,6 +50,16 @@ module ScenarioRunRegistry
 
   def release(device_id)
     REGISTRY.delete(device_id)
+  end
+
+  # Atomic compare-and-delete: removes the slot only if it still holds the
+  # given registration. Sweepers (ScenarioRunsReaperJob) must use this instead
+  # of release — between a sweeper observing a stale slot and releasing it,
+  # the old run's `ensure` can release the slot and a NEW run can register;
+  # an unconditional release would then delete the new run's slot and void
+  # the single-in-flight guarantee for that device.
+  def release_if(device_id, registration)
+    REGISTRY.delete_pair(device_id, registration)
   end
 
   def size

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ScenarioRunsReaperJob
-# ---------------------
 # Solid Queue recurring job that closes RUN-11. Sweeps `scenario_runs` rows that
 # have been stuck in `status = 'running'` with no row activity for longer than
 # ORPHAN_AFTER (5 minutes) and atomically transitions them to
@@ -50,8 +49,15 @@ class ScenarioRunsReaperJob < ApplicationJob
     )
 
     # Best-effort in-process registry release. No-op in the worker process if
-    # the registry is web-process-local; harmless either way.
-    stale_rows.each { |(_id, device_id)| ScenarioRunRegistry.release(device_id) if device_id }
+    # the registry is web-process-local; harmless either way. Ownership-checked
+    # (release_if): between the pluck above and this release, the swept run's
+    # thread can release its own slot and a NEW run can register — releasing
+    # blindly by device_id would delete the new run's slot.
+    stale_rows.each do |(run_id, device_id)|
+      next unless device_id
+      reg = ScenarioRunRegistry.fetch(device_id)
+      ScenarioRunRegistry.release_if(device_id, reg) if reg && reg.run_id == run_id
+    end
 
     Rails.logger.warn "[ScenarioRunsReaper] reaped #{swept} abandoned runs" if swept.positive?
 
@@ -68,10 +74,16 @@ class ScenarioRunsReaperJob < ApplicationJob
   def reconcile_registry_slots
     orphan_count = 0
     ScenarioRunRegistry::REGISTRY.keys.each do |device_id|
-      unless ScenarioRun.exists?(device_id: device_id, status: "running")
-        ScenarioRunRegistry.release(device_id)
-        orphan_count += 1
-      end
+      # Ownership check: compare the slot's OWN run_id against the DB, and
+      # release via compare-and-delete. Checking `device_id + running` alone
+      # races a new run registering between our exists? and the release —
+      # release_if drops the slot only if it still holds the registration we
+      # inspected.
+      reg = ScenarioRunRegistry.fetch(device_id)
+      next unless reg
+      next if ScenarioRun.exists?(id: reg.run_id, device_id: device_id, status: "running")
+
+      orphan_count += 1 if ScenarioRunRegistry.release_if(device_id, reg)
     end
     Rails.logger.warn "[ScenarioRunsReaper] released #{orphan_count} orphaned registry slots" if orphan_count.positive?
   end
