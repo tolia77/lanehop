@@ -27,18 +27,14 @@ require "securerandom"
 # Logging contract: never log prompt content, tool output, message body, or
 # the API key. Lines carry only the [AgentRunner] tag + exception class.
 class AgentRunner
-  # ──────────────────────────────────────────────────────────────────────────
   # Loop-control caps (single source of truth)
-  # ──────────────────────────────────────────────────────────────────────────
   MAX_TURNS              = 25     # AGENT-04
   WALL_CLOCK_SECONDS     = 120    # AGENT-05; must match OpenRouterClient::READ_TIMEOUT_S
   FLUSH_INTERVAL_SECONDS = 0.075  # STREAM-05; mid-range of the 50-100 ms window (D-05)
   HISTORY_BYTE_CAP       = 4_096  # TOOL-05; last 4 KB of rolling stdout/stderr
   CONVERSATION_BYTE_CAP  = 24_576 # cross-prompt history cap; trimmed channel-side at harvest
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Stop reason codes (for `done` broadcast envelope)
-  # ──────────────────────────────────────────────────────────────────────────
   STOP_REASONS = %w[completed max_turns wall_clock loop_detected user_stopped quota tab_closed].freeze
 
   attr_reader :session_token, :ai_session, :messages
@@ -135,9 +131,7 @@ class AgentRunner
     emit(envelope)
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # The main loop. Spawned in a Thread by AssistantChannel#run_prompt.
-  # ──────────────────────────────────────────────────────────────────────────
   def run
     # REL-01: lease a connection from the pool for the lifetime of this thread.
     # All DB calls in the run body AND in the ensure block share this single
@@ -253,9 +247,7 @@ class AgentRunner
 
   private
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Flush timer (STREAM-05 / D-05 / RF-6)
-  # ──────────────────────────────────────────────────────────────────────────
   def build_flush_timer
     Concurrent::TimerTask.new(execution_interval: FLUSH_INTERVAL_SECONDS) do
       flush_tokens
@@ -283,9 +275,7 @@ class AgentRunner
     emit(type: "token", content: joined)
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Tool-call handling (AGENT-02 / AGENT-06 / D-08)
-  # ──────────────────────────────────────────────────────────────────────────
   def handle_tool_calls(tool_calls)
     # D-08: sequential dispatch within a single assistant turn.
     Array(tool_calls).each do |tc|
@@ -373,9 +363,7 @@ class AgentRunner
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # AGENT-04 wrap-up turn (best-effort; failure does not block max_turns broadcast)
-  # ──────────────────────────────────────────────────────────────────────────
   def attempt_wrap_up_turn
     wrap_up_msgs = @messages + [ { role: "user", content: "You have reached the 25-turn cap. Briefly synthesize what you found in 1-2 sentences." } ]
     @client.stream_chat_completion(messages: wrap_up_msgs, tools: [], model: @model) do |type, payload|
@@ -386,9 +374,7 @@ class AgentRunner
     Rails.logger.warn "[AgentRunner] wrap-up turn failed: #{e.class}"
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Broadcast helpers (STREAM-02 / STREAM-03 / STREAM-04 / STREAM-06)
-  # ──────────────────────────────────────────────────────────────────────────
   def stream_name
     "assistant_#{@user.id}_to_#{@device.id}"
   end

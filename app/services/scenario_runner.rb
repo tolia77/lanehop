@@ -77,11 +77,9 @@ class ScenarioRunner
     @stop_flag.true?
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Main entry point. Spawned in a Thread by ScenarioRunChannel#start_run
   # (Plan 22.04). Returns nil; all reporting is via emit() broadcasts +
   # scenario_run / scenario_run_steps DB rows.
-  # ──────────────────────────────────────────────────────────────────────────
   def run
     # REL-01: lease a connection from the pool for the lifetime of this thread.
     # All DB calls in the run body AND in the ensure block share this single
@@ -172,9 +170,7 @@ class ScenarioRunner
 
   private
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Per-step dispatch (RUN-07 / RUN-09 / RUN-10)
-  # ──────────────────────────────────────────────────────────────────────────
   def dispatch_step(step, idx, verdict)
     step_row = @scenario_run.scenario_run_steps.create!(
       step_index:      idx,
@@ -287,9 +283,7 @@ class ScenarioRunner
     step_row
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Status classification + result probing
-  # ──────────────────────────────────────────────────────────────────────────
   def classify_step_status(result)
     return "timeout" if result.is_a?(Hash) && (result[:error] == "tool_timeout" || result["error"] == "tool_timeout")
 
@@ -330,9 +324,7 @@ class ScenarioRunner
     first.mb_chars.limit(120).to_s
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Skip helpers
-  # ──────────────────────────────────────────────────────────────────────────
   def mark_remaining_skipped(start_idx, reason:)
     total = @scenario.command_steps.length
     (start_idx...total).each do |i|
@@ -358,10 +350,8 @@ class ScenarioRunner
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Broadcast helpers (mirrors AgentRunner stream_name / next_seq / emit /
   # broadcast_done / broadcast_error). STREAM-02 / STREAM-04 / STREAM-06.
-  # ──────────────────────────────────────────────────────────────────────────
   def stream_name
     "scenario_run_#{@user.id}_to_#{@device.id}"
   end
