@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # CommandPolicy::DryIntentPatterns
-# -------------------------------
 # Plan 23-04 (AI-05). Draft-time amber-warning regex catalog for the
 # AI scenario-drafts orchestration. SEPARATE module with SEPARATE storage
 # per D-02 / D-11 — no namespace, constant, or method re-use with the

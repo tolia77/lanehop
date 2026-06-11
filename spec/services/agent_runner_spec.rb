@@ -24,9 +24,7 @@ RSpec.describe AgentRunner do
     )
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Constants
-  # ──────────────────────────────────────────────────────────────────────────
   describe "constants" do
     it "MAX_TURNS=25, WALL_CLOCK_SECONDS=120, FLUSH_INTERVAL_SECONDS=0.075" do
       expect(described_class::MAX_TURNS).to eq(25)
@@ -40,9 +38,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Cross-prompt history seeding (conversation history feature)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "history seeding" do
     it "defines CONVERSATION_BYTE_CAP = 24_576" do
       expect(described_class::CONVERSATION_BYTE_CAP).to eq(24_576)
@@ -78,9 +74,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 1-4: happy path + STREAM-02 + STREAM-04 + stream namespace
-  # ──────────────────────────────────────────────────────────────────────────
   describe "happy path: completed (AGENT-02 / STREAM-02 / STREAM-04)" do
     it "emits at least one token broadcast and a done(stop_reason: completed)" do
       assistant_msg = { "role" => "assistant", "content" => "hello" }
@@ -123,9 +117,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 5: AGENT-04 max_turns
-  # ──────────────────────────────────────────────────────────────────────────
   describe "max_turns cap (AGENT-04)" do
     it "halts after MAX_TURNS with stop_reason: max_turns" do
       @turn = 0
@@ -150,9 +142,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 6: AGENT-05 wall_clock
-  # ──────────────────────────────────────────────────────────────────────────
   describe "wall_clock cap (AGENT-05)" do
     it "halts when monotonic clock exceeds WALL_CLOCK_SECONDS" do
       # Build the runner BEFORE installing the Process.clock_gettime stub so the
@@ -185,9 +175,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 7: AGENT-06 loop_detected
-  # ──────────────────────────────────────────────────────────────────────────
   describe "loop_detected (AGENT-06)" do
     it "halts when two consecutive run_command tool_calls share [binary, args, cwd]" do
       tc = { "id" => "loop", "type" => "function",
@@ -239,9 +227,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 8-9: AGENT-07 user_stopped (two scenarios)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "user_stopped (AGENT-07)" do
     it "emits user_stopped when stop is requested during a single-turn stream (no tool calls)" do
       # Reproduces the operator-visible bug: pressing stop during a plain text
@@ -275,9 +261,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 10: AGENT-10 mid-stream error
-  # ──────────────────────────────────────────────────────────────────────────
   describe "openrouter mid-stream error (AGENT-10)" do
     it "broadcasts error with source openrouter and does not retry" do
       allow(client).to receive(:stream_chat_completion).and_raise(
@@ -293,9 +277,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 11: STREAM-06 ensure-block fail-safe terminator
-  # ──────────────────────────────────────────────────────────────────────────
   describe "ensure-block fail-safe terminator (STREAM-06)" do
     it "emits error broadcast when broadcast_error did not flip @terminated" do
       # The cleanest way to exercise the ensure-block fallback is to force
@@ -312,9 +294,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 12: STREAM-07 tool_call envelope shape
-  # ──────────────────────────────────────────────────────────────────────────
   describe "tool_call broadcast envelope (STREAM-07)" do
     it "includes label: HUMAN_LABEL on tool_call_start; result: parsed hash on tool_call_result; never raw arguments JSON string" do
       tc = { "id" => "tc-1", "type" => "function",
@@ -342,9 +322,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 13: STREAM-03 reserved types not emitted
-  # ──────────────────────────────────────────────────────────────────────────
   describe "reserved broadcast types (STREAM-03)" do
     it "NEVER emits requires_confirmation or quota_warning in Phase 18" do
       allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
@@ -354,9 +332,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 14: TOOL-05 history grounding
-  # ──────────────────────────────────────────────────────────────────────────
   describe "history grounding (TOOL-05)" do
     it "accumulates tool result text into bounded @history_text" do
       tc = { "id" => "tc-1", "type" => "function",
@@ -381,9 +357,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 15: AGENT-09 system prompt threading
-  # ──────────────────────────────────────────────────────────────────────────
   describe "system prompt + user prompt threading (AGENT-09)" do
     it "passes an interpolated system prompt as the first message and the user prompt second" do
       captured_messages = nil
@@ -407,9 +381,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Test 16: STREAM-05 token batching
-  # ──────────────────────────────────────────────────────────────────────────
   describe "token batching (STREAM-05)" do
     it "joins multiple in-stream tokens into a single token broadcast" do
       allow(client).to receive(:stream_chat_completion) do |&block|
@@ -668,9 +640,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Phase 30 Plan 06: per-turn token enforcement (ENF-04, ROADMAP success 4)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "Phase 30: per-turn quota enforcement -> broadcast_done(:quota) (ENF-04)" do
     it "terminates with broadcast_done(:quota,...) carrying limit and limit_name when refuse_if_exceeded! raises mid-loop" do
       runner = make_runner

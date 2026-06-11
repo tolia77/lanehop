@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # CancelSubscriptionService
-# -------------------------
 # Shared cancel logic for both the user-facing cancel endpoint (PAY-05) and the
 # admin cancel/supersede paths (D-07, D-08).
 #

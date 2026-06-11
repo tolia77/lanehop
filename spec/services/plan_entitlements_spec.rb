@@ -3,18 +3,14 @@
 require "rails_helper"
 
 RSpec.describe PlanEntitlements do
-  # --------------------------------------------------------------------------
   # Helpers
-  # --------------------------------------------------------------------------
   def user_with_plan(plan_name, admin: false)
     role = admin ? :admin : :client
     plan = Plan.find_by(name: plan_name) || create(:plan, name: plan_name, monthly_price: 0, currency: "UAH")
     create(:user, plan: plan, role: role)
   end
 
-  # --------------------------------------------------------------------------
   # Free tier
-  # --------------------------------------------------------------------------
   describe ".for — free tier" do
     subject(:ent) { described_class.for(user_with_plan("free")) }
 
@@ -43,9 +39,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Pro tier
-  # --------------------------------------------------------------------------
   describe ".for — pro tier" do
     subject(:ent) { described_class.for(user_with_plan("pro")) }
 
@@ -74,9 +68,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Advanced tier
-  # --------------------------------------------------------------------------
   describe ".for — advanced tier" do
     subject(:ent) { described_class.for(user_with_plan("advanced")) }
 
@@ -105,9 +97,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Business tier
-  # --------------------------------------------------------------------------
   describe ".for — business tier" do
     subject(:ent) { described_class.for(user_with_plan("business")) }
 
@@ -136,9 +126,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Admin short-circuit — truly unlimited regardless of plan_name (D-04)
-  # --------------------------------------------------------------------------
   describe ".for — admin short-circuit" do
     it "gives unlimited device_limit for admin with plan_name free" do
       ent = described_class.for(user_with_plan("free", admin: true))
@@ -181,9 +169,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Float::INFINITY encoding (D-11)
-  # --------------------------------------------------------------------------
   describe "Float::INFINITY encoding" do
     it "advanced scenario_limit is the Ruby constant Float::INFINITY" do
       ent = described_class.for(user_with_plan("advanced"))
@@ -196,9 +182,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # PLAN_LIMITS catalog — frozen (T-29-06)
-  # --------------------------------------------------------------------------
   describe "PLAN_LIMITS catalog" do
     it "is frozen at the top level" do
       expect(PlanEntitlements::PLAN_LIMITS).to be_frozen
@@ -211,9 +195,7 @@ RSpec.describe PlanEntitlements do
     end
   end
 
-  # --------------------------------------------------------------------------
   # Unknown plan raises KeyError (D-03 / T-29-07)
-  # --------------------------------------------------------------------------
   describe ".for — unknown plan_name" do
     it "raises KeyError for an unrecognised plan name" do
       # Stub user.plan to simulate a DB row with an invalid name (edge-case guard).

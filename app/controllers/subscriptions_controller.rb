@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # SubscriptionsController
-# -----------------------
 # JWT-authenticated endpoints for subscription management.
 #
 # Actions (31-04):

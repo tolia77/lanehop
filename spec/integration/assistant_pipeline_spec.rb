@@ -78,9 +78,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       subscription.instance_variable_get(:@agent_thread)&.join(timeout)
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 1: multi-turn pipeline happy path (AGENT-02)
-    # ──────────────────────────────────────────────────────────────────────
     describe "happy multi-turn path (AGENT-02)" do
       it "emits tool_call_start -> tool_call_result -> token -> done(completed)" do
         tc = {
@@ -121,9 +119,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 2: broadcast envelope contract (STREAM-02 + STREAM-04)
-    # ──────────────────────────────────────────────────────────────────────
     describe "broadcast envelope contract (STREAM-02 / STREAM-04)" do
       it "every broadcast carries monotone seq and a UUID session_token matching the accepted envelope" do
         allow(client).to receive(:stream_chat_completion) do |**_kwargs, &block|
@@ -150,9 +146,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 3: STREAM-03 reserved types are NEVER emitted in Phase 18
-    # ──────────────────────────────────────────────────────────────────────
     describe "reserved types stay reserved (STREAM-03 defensive)" do
       it "never emits requires_confirmation or quota_warning across happy/tool/error paths" do
         # Drive three different scenarios into the same captured stream so the
@@ -207,10 +201,8 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 4: AGENT-10 openrouter mid-stream error -> exactly one error,
     # source: openrouter, no retry.
-    # ──────────────────────────────────────────────────────────────────────
     describe "openrouter mid-stream error (AGENT-10)" do
       it "emits exactly one error broadcast with source=openrouter and does not retry" do
         allow(client).to receive(:stream_chat_completion).and_raise(
@@ -228,9 +220,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 5: D-08 sequential multi-tool dispatch within a single turn
-    # ──────────────────────────────────────────────────────────────────────
     describe "sequential multi-tool-call dispatch (D-08)" do
       it "dispatches and broadcasts two tool_calls in order: start(a) -> result(a) -> start(b) -> result(b)" do
         tc1 = {
@@ -277,10 +267,8 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────
     # Test 6: AGENT-11 / STREAM-06 unsubscribed mid-stream -- thread killed
     # under 1.5 s and a terminating broadcast is emitted by the ensure block.
-    # ──────────────────────────────────────────────────────────────────────
     describe "unsubscribed mid-stream (AGENT-11 / STREAM-06)" do
       it "kills the agent thread within 1.5 s and the ensure block emits a terminator" do
         # The OpenRouter mock signals when it has actually entered its long
@@ -327,13 +315,11 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # D-07: concurrent agent threads per device. The channel-test DSL above
   # covers a single subscription at a time. To verify that two AgentRunner
   # instances on the same (user, device) produce DISJOINT session_tokens and
   # PER-RUNNER monotone seq counters (no shared global counter), we
   # instantiate two AgentRunners directly and run them in two threads.
-  # ──────────────────────────────────────────────────────────────────────────
   describe "concurrent runners for the same (user, device) (D-07)" do
     let(:user)     { create(:user) }
     let(:device)   { create(:device, user: user, platform_name: "linux") }

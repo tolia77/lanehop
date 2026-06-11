@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # PlansController
-# ---------------
 # Returns the public plan catalog for the plan-picker UI (SUB-02).
 # Requires authentication to prevent unauthenticated enumeration of plan UUIDs.
 #

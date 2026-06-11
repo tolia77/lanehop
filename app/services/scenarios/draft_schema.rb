@@ -3,7 +3,6 @@
 require "dry/schema"
 
 # Scenarios::DraftSchema
-# ----------------------
 # AI-03 (Phase 23): two-layer JSON-schema enforcement for AI-generated scenario
 # drafts.
 #

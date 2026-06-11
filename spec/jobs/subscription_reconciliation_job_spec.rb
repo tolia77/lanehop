@@ -3,9 +3,7 @@
 require "rails_helper"
 
 RSpec.describe SubscriptionReconciliationJob, type: :job do
-  # ---------------------------------------------------------------------------
   # Helpers
-  # ---------------------------------------------------------------------------
 
   def free_plan
     Plan.find_by(name: "free") || create(:plan, :free)
@@ -51,9 +49,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     ev
   end
 
-  # ---------------------------------------------------------------------------
   # Constant checks
-  # ---------------------------------------------------------------------------
 
   describe "named constants" do
     it "GRACE_WINDOW is 36 hours" do
@@ -77,9 +73,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 1 — apply_scheduled_downgrades (D-01)
-  # ---------------------------------------------------------------------------
 
   describe "Pass 1: apply_scheduled_downgrades (D-01)" do
     it "applies the scheduled downgrade when period_end is past the grace window" do
@@ -123,9 +117,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 2 — expire_lapsed_active (BILL-01)
-  # ---------------------------------------------------------------------------
 
   describe "Pass 2: expire_lapsed_active (BILL-01)" do
     it "expires an active sub whose period_end is beyond the grace window" do
@@ -161,9 +153,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 3 — expire_aged_past_due (BILL-02)
-  # ---------------------------------------------------------------------------
 
   describe "Pass 3: expire_aged_past_due (BILL-02)" do
     it "expires a past_due sub whose past_due event is older than 7 days" do
@@ -207,9 +197,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 4 — send_dunning_emails (BILL-03)
-  # ---------------------------------------------------------------------------
 
   describe "Pass 4: send_dunning_emails (BILL-03)" do
     before { ActionMailer::Base.delivery_method = :test }
@@ -288,9 +276,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Idempotency
-  # ---------------------------------------------------------------------------
 
   describe "idempotency" do
     it "processes lapsed active rows on first run and zero on second run" do
@@ -319,9 +305,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # D-02 non-destructive revert
-  # ---------------------------------------------------------------------------
 
   describe "D-02: non-destructive revert to Free" do
     it "expires the subscription but does NOT delete the user's devices" do
@@ -346,9 +330,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 5: sweep_stale_pending (PAY-01)
-  # ---------------------------------------------------------------------------
 
   describe "Pass 5: sweep_stale_pending (PAY-01)" do
     it "deletes a pending sub older than PENDING_TTL" do

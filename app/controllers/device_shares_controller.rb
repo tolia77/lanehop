@@ -120,9 +120,7 @@ class DeviceSharesController < ApplicationController
     current_user.admin? || device.user_id == current_user.id
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Query Building
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def build_index_scope
     shares = DeviceShare.includes(:device, :user, :permissions_group)
@@ -189,9 +187,7 @@ class DeviceSharesController < ApplicationController
     scope
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Attribute Building
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def build_share_attributes(permitted_params)
     attrs = permitted_params.to_h
@@ -232,9 +228,7 @@ class DeviceSharesController < ApplicationController
     (current_user.admin? && pg_attrs["user_id"].present?) ? pg_attrs["user_id"] : current_user.id
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Strong Parameters
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def create_params
     params.require(:device_share).permit(

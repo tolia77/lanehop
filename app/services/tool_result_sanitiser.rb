@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ToolResultSanitiser
-# -------------------
 # Invoked by AiTools::Base#call after parse_response and before tool results are
 # appended to the model message stream or broadcast to the operator transcript.
 # The sanitiser recursively walks Hash / Array / String values and applies the

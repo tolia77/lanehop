@@ -58,7 +58,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "sequential happy path" do
     it "dispatches every step, emits ordered tool_call_start/result, broadcasts done(completed), and writes one success row per step" do
       allow(CommandBridge).to receive(:dispatch).and_return(
@@ -99,7 +98,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "stops on first non-zero exit" do
     it "halts after the failing step, emits scenario_step_skipped for the remainder, broadcasts done(failed), records failed_step_index" do
       allow(CommandBridge).to receive(:dispatch).and_return(
@@ -138,7 +136,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "observes user stop at next step boundary" do
     it "halts before the next dispatch when request_stop is called, broadcasts done(user_stopped), emits scenario_step_skipped for the remaining steps" do
       runner = runner_for
@@ -170,7 +167,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "aborts on policy_deny at dispatch" do
     it "emits start+result for the denied step with policy_deny error result, persists policy_denied row, skips remainder, broadcasts done(policy_deny) with failed_step_index and reason" do
       # Materialize the scenario_run (and the underlying scenario) BEFORE we
@@ -238,7 +234,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "aborts on DeviceShare revocation for non-owner" do
     let(:recipient) { create(:user) }
     let!(:share) { create(:device_share, device: device, user: recipient) }
@@ -271,7 +266,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "ensure-block releases registry slot and finalizes run row on simulated Thread#kill" do
     # We simulate Thread#kill by raising a non-StandardError exception from
     # inside CommandBridge.dispatch. Real Thread#kill raises a fatal that
@@ -304,14 +298,12 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "SAFETY-01 — scenario_run_steps has no stdout column" do
     it "ScenarioRunStep.column_names does not include 'stdout'" do
       expect(ScenarioRunStep.column_names).not_to include("stdout")
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "broadcasts run_started before any step dispatch" do
     it "the first envelope is type run_started with required CONTEXT fields" do
       allow(CommandBridge).to receive(:dispatch).and_return(success_result)
@@ -327,7 +319,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "broadcast envelopes carry monotonically increasing seq and matching session_token" do
     it "all seq values are strictly increasing from 1 and every envelope has session_token == scenario_run.id" do
       allow(CommandBridge).to receive(:dispatch).and_return(success_result, success_result, success_result)
@@ -345,7 +336,6 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   describe "stderr_first_line is truncated to 120 mb_chars-safe characters" do
     it "persists at most 120 multibyte characters and only the first \\n-delimited line" do
       long_first_line = "ы" * 200

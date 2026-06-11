@@ -51,7 +51,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     }
   end
 
-  # ── subscribed / sandbox ──────────────────────────────────────────────────
+  # subscribed / sandbox
 
   describe "subscribed callback" do
     it "transitions pending → active" do
@@ -87,7 +87,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── recurring success ─────────────────────────────────────────────────────
+  # recurring success
 
   describe "recurring success callback" do
     context "when subscription is active" do
@@ -151,7 +151,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── payment failure ───────────────────────────────────────────────────────
+  # payment failure
 
   describe "payment failure callback" do
     context "when subscription is active" do
@@ -185,7 +185,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── unsubscribe ───────────────────────────────────────────────────────────
+  # unsubscribe
 
   describe "unsubscribe callback" do
     context "when subscription is upgrading (D-13 guard)" do
@@ -233,7 +233,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── unknown order_id ─────────────────────────────────────────────────────
+  # unknown order_id
 
   describe "unknown order_id" do
     it "logs a warning and does not raise" do
@@ -249,7 +249,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── subscription_event audit fields ──────────────────────────────────────
+  # subscription_event audit fields
 
   describe "subscription_event audit fields" do
     it "records from_state and to_state on the event" do
@@ -266,7 +266,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
     end
   end
 
-  # ── period_end fallback ───────────────────────────────────────────────────
+  # period_end fallback
 
   describe "period_end_from_payload" do
     it "falls back to date_next when end_date is absent" do

@@ -28,9 +28,7 @@ RSpec.describe "/subscriptions", type: :request do
     allow(ENV).to receive(:fetch).with("LIQPAY_SANDBOX", "0").and_return("0")
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # POST /subscriptions/checkout
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "POST /subscriptions/checkout" do
     context "when LiqPay keys are configured" do
@@ -178,9 +176,7 @@ RSpec.describe "/subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # GET /subscriptions/status
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "GET /subscriptions/status" do
     it "returns 401 without auth headers" do
@@ -281,9 +277,7 @@ RSpec.describe "/subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # DELETE /subscriptions/cancel
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "DELETE /subscriptions/cancel" do
     let!(:active_sub) do
@@ -402,9 +396,7 @@ RSpec.describe "/subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # POST /subscriptions/upgrade-downgrade
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "POST /subscriptions/upgrade-downgrade" do
     let!(:business_plan) { Plan.find_by(name: "business") || create(:plan, :business) }
@@ -418,7 +410,7 @@ RSpec.describe "/subscriptions", type: :request do
 
     before { with_liqpay_keys }
 
-    # ── UPGRADE branch (target price > current price) ──
+    # UPGRADE branch (target price > current price)
 
     context "when upgrading (advanced > pro)" do
       let(:target_plan) { advanced_plan }
@@ -499,7 +491,7 @@ RSpec.describe "/subscriptions", type: :request do
       end
     end
 
-    # ── DOWNGRADE branch (target price < current price) ──
+    # DOWNGRADE branch (target price < current price)
 
     context "when downgrading (free < pro)" do
       let(:target_plan) { free_plan }
@@ -569,7 +561,7 @@ RSpec.describe "/subscriptions", type: :request do
       end
     end
 
-    # ── Same-tier rejection ──
+    # Same-tier rejection
 
     context "when target plan is the same as current plan" do
       it "returns 422 unprocessable_entity" do
@@ -581,7 +573,7 @@ RSpec.describe "/subscriptions", type: :request do
       end
     end
 
-    # ── Ownership guard ──
+    # Ownership guard
 
     context "when user has no active subscription" do
       it "returns 404" do

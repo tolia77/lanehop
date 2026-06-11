@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # Spec: Plan Limit 402 Envelope Contract
-# ----------------------------------------
 # Asserts that the unified plan_limit_reached envelope (D-01..D-04, ENF-06)
 # is emitted with the exact key set on HTTP 402 Payment Required.
 #

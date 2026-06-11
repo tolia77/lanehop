@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # IrreversibleIntentCatalog
-# -------------------------
 # Single source-of-truth set of patterns that flag a command step as
 # "irreversible" for the pre-approve modal (POLICY-03). Backend uses these to
 # annotate verdicts in `/policy-preview`; the frontend mirror at

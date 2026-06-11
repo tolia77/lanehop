@@ -293,7 +293,7 @@ RSpec.describe "/devices", type: :request do
     end
   end
 
-  # ── Plan limit enforcement (ENF-01, D-07, D-08, ROADMAP success 1/5/6) ──────
+  # Plan limit enforcement (ENF-01, D-07, D-08, ROADMAP success 1/5/6)
 
   describe "POST /devices — device cap enforcement (ENF-01)" do
     let!(:free_user) { create(:user, password: password) }

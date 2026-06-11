@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # SubscriptionSerializer
-# ----------------------
 # Admin-facing serializer for subscription list and override endpoints.
 # Extends SubscriptionStatusSerializer fields with admin-relevant identifiers.
 #

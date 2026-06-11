@@ -219,7 +219,7 @@ RSpec.describe "/scenarios", type: :request do
     end
   end
 
-  # ── Scenario cap enforcement (ENF-02, ROADMAP success 2) ───────────────────
+  # Scenario cap enforcement (ENF-02, ROADMAP success 2)
 
   describe "POST /scenarios — scenario cap (ENF-02)" do
     let!(:free_owner) { create(:user) }

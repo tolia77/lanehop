@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ConversationHistory
-# -------------------
 # Pure transforms for the cross-prompt assistant history that AssistantChannel
 # harvests from a finished AgentRunner and seeds into the next one.
 #

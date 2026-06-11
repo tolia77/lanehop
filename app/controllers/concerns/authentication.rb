@@ -88,9 +88,7 @@ module Authentication
     session.expires_at.nil? || session.expires_at <= Time.current
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Instance Methods for Controllers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def authorized?
     authorization_result[:authorized]

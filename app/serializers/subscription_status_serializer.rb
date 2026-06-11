@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # SubscriptionStatusSerializer
-# ----------------------------
 # D-16 stable contract for the subscription status endpoint.
 # Consumed by the frontend polling endpoint (D-15) and Phase 33 management UI.
 #

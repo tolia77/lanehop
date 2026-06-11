@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # PlanEntitlements
-# ----------------
 # Single authoritative source for per-tier plan limits (PLAN-01, PLAN-03).
 #
 # Stateless module_function service. Single public entry point:

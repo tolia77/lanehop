@@ -33,9 +33,7 @@ module ApplicationCable
 
     private
 
-    # ──────────────────────────────────────────────────────────────────────────────
     # Connection Setup
-    # ──────────────────────────────────────────────────────────────────────────────
 
     def authorize_connection!
       result = Authentication.authorize_request(
@@ -66,9 +64,7 @@ module ApplicationCable
       end
     end
 
-    # ──────────────────────────────────────────────────────────────────────────────
     # Desktop Client Handlers
-    # ──────────────────────────────────────────────────────────────────────────────
 
     def activate_desktop_device
       return unless current_device
@@ -87,9 +83,7 @@ module ApplicationCable
       Rails.logger.info "[Cable] Deactivated desktop device id=#{current_device.id}"
     end
 
-    # ──────────────────────────────────────────────────────────────────────────────
     # Web Client Handlers
-    # ──────────────────────────────────────────────────────────────────────────────
 
     def validate_and_set_target_device!
       device_id = request.params[:device_id]

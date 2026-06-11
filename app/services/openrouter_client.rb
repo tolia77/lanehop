@@ -5,7 +5,6 @@ require "event_stream_parser"
 require "json"
 
 # OpenRouterClient
-# ----------------
 # Streaming client for OpenRouter's chat-completions endpoint.
 #
 # Stack: Faraday 2.x + event_stream_parser (Shopify) per RESEARCH RF-5.
@@ -23,17 +22,13 @@ require "json"
 # API key sourced ONLY from Rails credentials (D-03). NEVER from ENV. NEVER
 # from any VITE_* variable.
 class OpenRouterClient
-  # ──────────────────────────────────────────────────────────────────────────
   # Exception hierarchy (D-04)
-  # ──────────────────────────────────────────────────────────────────────────
   class OpenRouterError < StandardError; end
   class MidStreamError  < OpenRouterError; end
   class NetworkError    < OpenRouterError; end
   class RateLimitError  < OpenRouterError; end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # Constants (D-02, AGENT-08, AGENT-09)
-  # ──────────────────────────────────────────────────────────────────────────
   DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "anthropic/claude-haiku-4.5").freeze
 
   # AGENT-08: single source of truth for the operator-selectable model

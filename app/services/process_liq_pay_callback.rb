@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ProcessLiqPayCallback
-# ---------------------
 # Idempotent dispatcher for all LiqPay server-to-server callback types.
 #
 # Entry point: ProcessLiqPayCallback.call(payload)

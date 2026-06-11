@@ -95,9 +95,7 @@ class DevicesController < ApplicationController
     params.fetch(:device, {}).permit(:name, :status, :user_id)
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Query Building
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def build_user_devices_scope
     owned = current_user.devices

@@ -3,7 +3,6 @@
 require_relative "command_policy/dry_intent_patterns"
 
 # CommandPolicy
-# -------------
 # D-01..D-04 (Phase 19). Middleware between AiTools::Base#validate and #dispatch.
 # Classifies a `run_command` invocation as :allow / :needs_confirm / :deny.
 #

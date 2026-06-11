@@ -26,9 +26,7 @@ class CommandChannel < ApplicationCable::Channel
 
   private
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Subscription Handlers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def subscribe_desktop
     unless valid_desktop_subscription?
@@ -68,9 +66,7 @@ class CommandChannel < ApplicationCable::Channel
     device_owner?(device, user) || device_shared_with?(device, user)
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Message Handlers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def handle_web_message(data)
     command = data["command"]
@@ -175,9 +171,7 @@ class CommandChannel < ApplicationCable::Channel
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Permission Helpers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def owner_or_allowed_command?(command)
     return true if device_owner?(connection.target_device, connection.current_user)
@@ -218,9 +212,7 @@ class CommandChannel < ApplicationCable::Channel
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Device Access Helpers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def device_owner?(device, user)
     device.user_id == user.id
@@ -242,9 +234,7 @@ class CommandChannel < ApplicationCable::Channel
     command&.start_with?("terminal.output")
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Stream Name Generators
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def device_stream(device)
     "device_#{device.id}"
@@ -254,9 +244,7 @@ class CommandChannel < ApplicationCable::Channel
     "user_#{device.user_id}_to_#{device.id}"
   end
 
-  # ──────────────────────────────────────────────────────────────────────────────
   # Broadcast Helpers
-  # ──────────────────────────────────────────────────────────────────────────────
 
   def broadcast_to_device(device, payload)
     ActionCable.server.broadcast(device_stream(device), payload)

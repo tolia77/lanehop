@@ -41,9 +41,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     ScenarioRunRegistry.release(device.id)
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #subscribed
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#subscribed" do
     it "rejects the subscription when current_user is nil" do
       stub_connection current_user: nil, target_device: device
@@ -82,9 +80,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #start_run — visibility scope
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#start_run visibility scope" do
     it "transmits not_found when the scenario is not visible to the current user" do
       # Stranger owns a separate device of their own, has access via no share to anyone else.
@@ -174,9 +170,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #start_run — happy path
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#start_run happy path" do
     before do
       stub_connection current_user: owner, target_device: device
@@ -203,9 +197,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #start_run — single-in-flight tier 1 (in-memory registry + DB row)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#start_run single-in-flight tier 1 (in-memory registry)" do
     before do
       stub_connection current_user: owner, target_device: device
@@ -242,9 +234,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #start_run — single-in-flight tier 2 (DB unique partial index race)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#start_run single-in-flight tier 2 (DB RecordNotUnique)" do
     before do
       stub_connection current_user: owner, target_device: device
@@ -281,9 +271,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #start_run — stale registry slot (Pitfall 1 cross-check)
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#start_run stale registry slot (post-reaper Pitfall 1)" do
     before do
       stub_connection current_user: owner, target_device: device
@@ -316,9 +304,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #stop_run
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#stop_run" do
     before do
       stub_connection current_user: owner, target_device: device
@@ -338,9 +324,7 @@ RSpec.describe ScenarioRunChannel, type: :channel do
     end
   end
 
-  # ──────────────────────────────────────────────────────────────────────────
   # #unsubscribed
-  # ──────────────────────────────────────────────────────────────────────────
   describe "#unsubscribed" do
     before do
       stub_connection current_user: owner, target_device: device

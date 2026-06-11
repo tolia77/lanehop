@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # OpenRouterStub
-# --------------
 # Minimal SSE response fixtures for OpenRouterClient specs. The stream shapes
 # follow OpenRouter / OpenAI streaming contract per RESEARCH RF-3:
 #

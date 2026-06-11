@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # ScenarioRunChannel
-# ------------------
 # ActionCable channel that the frontend `useScenarioRunChannel` hook subscribes
 # to. Owns the full lifecycle of a manual scenario run from subscribe through
 # launch through stop or tab-close cleanup.

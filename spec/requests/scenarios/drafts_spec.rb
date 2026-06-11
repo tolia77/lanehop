@@ -78,13 +78,13 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     end
   end
 
-  # ── 1 ─────────────────────────────────────────────────────────────────────
+  # 1
   it "returns 401 without authentication" do
     post "/scenarios/drafts", params: { prompt: "show free disk space" }
     expect(response).to have_http_status(:unauthorized)
   end
 
-  # ── 2 ─────────────────────────────────────────────────────────────────────
+  # 2
   it "returns 400 prompt_required on empty prompt" do
     # prompt_required guard fires before ai_access / draft pre-check — no plan needed.
     post "/scenarios/drafts", headers: headers, params: { prompt: "" }
@@ -93,7 +93,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["error"]["code"]).to eq("prompt_required")
   end
 
-  # ── 3 ─────────────────────────────────────────────────────────────────────
+  # 3
   it "returns 400 prompt_required on whitespace-only prompt" do
     post "/scenarios/drafts", headers: headers, params: { prompt: "   \n\t  " }
     expect(response).to have_http_status(:bad_request)
@@ -101,7 +101,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["error"]["code"]).to eq("prompt_required")
   end
 
-  # ── 4 ─────────────────────────────────────────────────────────────────────
+  # 4
   # Happy path uses a pro user (finite limits) to avoid the Free 0-draft cap
   # and to allow meaningful quota envelope assertions.
   it "returns 200 with draft + quota envelope + dry_intent_warning on a find -delete step" do
@@ -130,7 +130,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["data"]["quota"]["tokens_used"]).to be >= 360
   end
 
-  # ── 5 ─────────────────────────────────────────────────────────────────────
+  # 5
   it "returns 422 draft_unparseable and does NOT charge ledgers on schema mismatch" do
     malformed = { "name" => "x", "description" => "", "command_steps" => [] } # minItems: 1 violation
     stub_complete_json(content: malformed)
@@ -145,7 +145,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
-  # ── 6 ─────────────────────────────────────────────────────────────────────
+  # 6
   it "returns 422 draft_unsafe and does NOT charge ledgers when CommandPolicy denies a step" do
     # `|` metacharacter in args → CommandPolicy.evaluate returns
     # decision: :deny, reason: :metacharacter (command_policy.rb:126).
@@ -170,7 +170,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(AiUsage.current_total(pro_user)).to eq(0)
   end
 
-  # ── 7 ─────────────────────────────────────────────────────────────────────
+  # 7
   # D-01: legacy code "tokens_exceeded" is gone; the migrated branch renders
   # plan_limit_reached with limit_name "ai_token_limit" (D-03).
   it "returns 402 ai_token_limit (not 429 tokens_exceeded) WITHOUT calling OpenRouter when token cap already hit" do
@@ -193,7 +193,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response.body).not_to include("tokens_exceeded")
   end
 
-  # ── 8 ─────────────────────────────────────────────────────────────────────
+  # 8
   # D-01: legacy code "draft_attempts_exceeded" is gone; the migrated branch
   # renders plan_limit_reached with limit_name "ai_draft_limit" (D-03).
   # Subclass rescue ordering is preserved (DraftAttemptsExceededError before QuotaExceededError).
@@ -225,7 +225,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response.body).not_to include("draft_attempts_exceeded")
   end
 
-  # ── 9 ─────────────────────────────────────────────────────────────────────
+  # 9
   it "returns 429 upstream_rate_limited when OpenRouter raises RateLimitError" do
     allow_any_instance_of(OpenRouterClient)
       .to receive(:complete_json).and_raise(OpenRouterClient::RateLimitError.new("rate_limited"))
@@ -237,7 +237,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["error"]["code"]).to eq("upstream_rate_limited")
   end
 
-  # ── 10 ────────────────────────────────────────────────────────────────────
+  # 10
   it "returns 502 ai_service_unreachable when OpenRouter raises NetworkError" do
     allow_any_instance_of(OpenRouterClient)
       .to receive(:complete_json).and_raise(OpenRouterClient::NetworkError.new("openrouter unreachable"))
@@ -249,7 +249,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["error"]["code"]).to eq("ai_service_unreachable")
   end
 
-  # ── 11 ────────────────────────────────────────────────────────────────────
+  # 11
   it "threads Accept-Language: uk-UA into the system prompt as Ukrainian (uk)" do
     captured_messages = nil
     stub_complete_json(captured: ->(kwargs) { captured_messages = kwargs[:messages] })
@@ -265,7 +265,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(sys[:content]).not_to include("English (en)")
   end
 
-  # ── 12 ────────────────────────────────────────────────────────────────────
+  # 12
   it "falls back to English (en) when Accept-Language is an unsupported locale" do
     captured_messages = nil
     stub_complete_json(captured: ->(kwargs) { captured_messages = kwargs[:messages] })
@@ -280,7 +280,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(sys[:content]).not_to include("Ukrainian (uk)")
   end
 
-  # ── 13a (VERIFY-07 tokens-cap dependency) ─────────────────────────────────
+  # 13a (VERIFY-07 tokens-cap dependency)
   # D-01: response now uses plan_limit_reached envelope (not 429 tokens_exceeded).
   it "VERIFY-07 — exhausted tokens cap blocks drafts AND does NOT increment scenario_drafts_count" do
     token_limit = PlanEntitlements.for(pro_user).ai_daily_token_limit
@@ -297,7 +297,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response.body).not_to include("tokens_exceeded")
   end
 
-  # ── 13b (VERIFY-07 drafts-cap independence) ───────────────────────────────
+  # 13b (VERIFY-07 drafts-cap independence)
   it "VERIFY-07 — exhausted drafts cap does NOT block AiUsage.charge! (token ledger still operable)" do
     # Saturate drafts cap directly (independent of the controller flow).
     draft_limit = PlanEntitlements.for(pro_user).ai_draft_daily_limit
@@ -320,7 +320,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
       .to raise_error(AiUsage::DraftAttemptsExceededError)
   end
 
-  # ── 14 (D-09 pre-LLM Free refusal — denial-of-cost) ──────────────────────
+  # 14 (D-09 pre-LLM Free refusal — denial-of-cost)
   # ROADMAP success 4: Free users (ai_draft_daily_limit 0) are refused with
   # 402 plan_limit_reached / ai_draft_limit BEFORE any OpenRouter call.
   it "D-09 — Free user is refused with 402 ai_draft_limit and OpenRouter is never called" do
@@ -342,7 +342,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(response.body).not_to include("draft_attempts_exceeded")
   end
 
-  # ── 15 (D-01 info-disclosure — envelope reflects only requesting user) ─────
+  # 15 (D-01 info-disclosure — envelope reflects only requesting user)
   it "D-01 — 402 envelope plan_name and current reflect only the requesting Free user" do
     post "/scenarios/drafts", headers: headers, params: { prompt: "anything" }
 
@@ -356,7 +356,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     expect(body["error"]["details"]["limit"]).to eq(0)
   end
 
-  # ── 16 (D-11 passive ai_access gate) ─────────────────────────────────────
+  # 16 (D-11 passive ai_access gate)
   it "D-11 — ai_access false returns 402 ai_access without calling OpenRouter" do
     # Stub PlanEntitlements to return ai_access false for the requesting user.
     fake_entitlements = instance_double(

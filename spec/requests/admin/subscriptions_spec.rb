@@ -26,9 +26,7 @@ RSpec.describe "Admin subscriptions", type: :request do
     allow(ENV).to receive(:fetch).with("LIQPAY_SANDBOX", "0").and_return("0")
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # GET /admin/subscriptions
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "GET /admin/subscriptions" do
     it "returns 401 without JWT headers" do
@@ -64,9 +62,7 @@ RSpec.describe "Admin subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # GET /admin/subscriptions/:id/billing-history
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "GET /admin/subscriptions/:id/billing-history" do
     let!(:subscription) do
@@ -107,9 +103,7 @@ RSpec.describe "Admin subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # PATCH /admin/subscriptions/:id (override)
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "PATCH /admin/subscriptions/:id" do
     # The :id route param is unused by override — target user is found via user_id param.
@@ -263,9 +257,7 @@ RSpec.describe "Admin subscriptions", type: :request do
     end
   end
 
-  # ─────────────────────────────────────────────────────────────────────────────
   # DELETE /admin/subscriptions/:id (cancel)
-  # ─────────────────────────────────────────────────────────────────────────────
 
   describe "DELETE /admin/subscriptions/:id" do
     it "returns 403 for non-admin users" do

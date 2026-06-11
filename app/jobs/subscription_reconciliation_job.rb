@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # SubscriptionReconciliationJob
-# -----------------------------
 # Daily Solid Queue sweep that keeps subscription state correct independently of
 # LiqPay callbacks.  Five passes per run:
 #
@@ -42,9 +41,7 @@
 class SubscriptionReconciliationJob < ApplicationJob
   queue_as :default
 
-  # ---------------------------------------------------------------------------
   # Tuneable constants
-  # ---------------------------------------------------------------------------
 
   # Grace window after period_end before an active subscription is expired.
   # 36 hours is a conservative assumption — LiqPay has no documented callback
@@ -68,9 +65,7 @@ class SubscriptionReconciliationJob < ApplicationJob
   DUNNING_FAILURE_EVENT  = "dunning_email_failure"
   DUNNING_REMINDER_EVENT = "dunning_email_reminder"
 
-  # ---------------------------------------------------------------------------
   # Entry point
-  # ---------------------------------------------------------------------------
 
   def perform
     apply_scheduled_downgrades
@@ -84,9 +79,7 @@ class SubscriptionReconciliationJob < ApplicationJob
 
   private
 
-  # ---------------------------------------------------------------------------
   # Pass 1: apply scheduled downgrades (D-01)
-  # ---------------------------------------------------------------------------
   # Active subscriptions whose period_end is past the grace window AND which
   # carry a scheduled_plan_id have their downgrade applied now.  The period is
   # rolled forward one month from the existing period_end (honouring the paid
@@ -122,9 +115,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] applied #{count} scheduled downgrades" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 2: expire lapsed active subscriptions (BILL-01)
-  # ---------------------------------------------------------------------------
   # Active subscriptions past the grace window with no scheduled downgrade are
   # expired and their user reverted to Free.  Only plan_id + state are changed
   # — no user resources are deleted (D-02).
@@ -155,9 +146,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] expired #{count} lapsed active subscriptions" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 3: expire aged past-due subscriptions (BILL-02)
-  # ---------------------------------------------------------------------------
   # Uses the subscription_events clock anchor written by mark_past_due! to find
   # subscriptions whose most-recent past_due event is older than PAST_DUE_DAYS.
   # No separate column is needed (D-04).
@@ -192,9 +181,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] expired #{count} aged past-due subscriptions" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 4: send dunning emails (BILL-03)
-  # ---------------------------------------------------------------------------
   # For each past-due subscription:
   #   - If no dunning_email_failure event exists → send day-0 failure email +
   #     append the event (inside a transaction so re-runs see the prior send).
@@ -251,9 +238,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] sent #{count} dunning emails" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 5: sweep stale pending subscriptions (PAY-01)
-  # ---------------------------------------------------------------------------
   # Pending rows are checkout-in-progress: created at /checkout, activated only
   # by the LiqPay webhook.  A row older than PENDING_TTL is an abandoned
   # checkout — it has no liqpay_token, is never presented as a current plan,
@@ -271,9 +256,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] swept #{count} stale pending subscriptions" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 6: cancel stale upgrading subscriptions (REL-05)
-  # ---------------------------------------------------------------------------
   # An :upgrading subscription is a previously ACTIVE, PAID subscription whose
   # owner started an upgrade checkout (perform_upgrade calls mark_upgrading! on
   # the active row).  The current period on the old plan is already paid through
@@ -314,9 +297,7 @@ class SubscriptionReconciliationJob < ApplicationJob
     Rails.logger.info "[SubscriptionReconciliation] cancelled #{count} stale upgrading subscriptions" if count.positive?
   end
 
-  # ---------------------------------------------------------------------------
   # Pass 7: expire lapsed cancelled subscriptions
-  # ---------------------------------------------------------------------------
   # Cancelled rows keep the user's paid plan until period_end (D-13):
   # handle_unsubscribe's comment defers the Free revert to "the period-end job",
   # but Pass 2 only sweeps :active rows, so nothing ever reverted a cancelled

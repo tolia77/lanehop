@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # Scenarios::SystemPromptRenderer
-# -------------------------------
 # Renders the SYSTEM message for `OpenRouterClient#complete_json` in
 # `Scenarios::DraftsController#create`.
 #

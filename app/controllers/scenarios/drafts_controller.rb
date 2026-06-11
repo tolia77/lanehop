@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # Scenarios::DraftsController
-# ---------------------------
 # Phase 23 / Plan 23-06 — central orchestration seam for AI-generated scenario
 # drafts (AI-01 + AI-04 + AI-06 + AI-12). Composes the primitives shipped by
 # Plans 23-01..23-05 in the exact order locked by AI-SPEC §4 "Core Pattern":

@@ -5,7 +5,6 @@ require "base64"
 require "json"
 
 # LiqPayClient
-# ------------
 # Thin hand-rolled wrapper for the LiqPay payment API.
 #
 # Signing primitive (confirmed from liqpay/sdk-ruby lib/liqpay/coder.rb):

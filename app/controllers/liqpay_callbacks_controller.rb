@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 # LiqpayCallbacksController
-# -------------------------
 # Handles the server-to-server POST callback from LiqPay (PAY-02).
 #
 # Authentication: LiqPay authenticates via SHA1 signature — no JWT required.
