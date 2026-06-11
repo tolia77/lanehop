@@ -28,6 +28,12 @@ class ScenarioRunsReaperJob < ApplicationJob
   ORPHAN_AFTER = 5.minutes
 
   def perform
+    # REL-03: must run UNCONDITIONALLY, before the empty-stale-rows early return.
+    # Its primary scenario is a reaper run in ANOTHER process having already
+    # abandoned the DB rows — by the time this process sweeps, stale_rows is
+    # empty, so placing this after the early return made it dead code.
+    reconcile_registry_slots
+
     threshold = ORPHAN_AFTER.ago
     stale_rows = ScenarioRun.where(status: "running")
                             .where("updated_at < ?", threshold)
@@ -46,11 +52,17 @@ class ScenarioRunsReaperJob < ApplicationJob
 
     Rails.logger.warn "[ScenarioRunsReaper] reaped #{swept} abandoned runs" if swept.positive?
 
-    # REL-03: cross-check the in-process registry against the DB. The registry is
-    # per-Puma/queue worker process — a reaper run in another process abandons the
-    # DB row but cannot release this process's slot. Any slot whose device has no
-    # running DB row is an orphan; release it so future runs are not blocked until
-    # process restart.
+    swept
+  end
+
+  private
+
+  # REL-03: cross-check the in-process registry against the DB. The registry is
+  # per-Puma/queue worker process — a reaper run in another process abandons the
+  # DB row but cannot release this process's slot. Any slot whose device has no
+  # running DB row is an orphan; release it so future runs are not blocked until
+  # process restart.
+  def reconcile_registry_slots
     orphan_count = 0
     ScenarioRunRegistry::REGISTRY.keys.each do |device_id|
       unless ScenarioRun.exists?(device_id: device_id, status: "running")
@@ -59,7 +71,5 @@ class ScenarioRunsReaperJob < ApplicationJob
       end
     end
     Rails.logger.warn "[ScenarioRunsReaper] released #{orphan_count} orphaned registry slots" if orphan_count.positive?
-
-    swept
   end
 end
