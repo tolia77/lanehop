@@ -4,15 +4,11 @@ require "rails_helper"
 
 RSpec.describe IrreversibleIntentCatalog do
   IRREVERSIBLE_EXPECTED_IDS = %w[
-    rm
-    truncate
+    rm_rf_root_adjacent
     dd_of_dev
     mkfs
-    systemctl_destruct
-    kill_9
     find_delete
     chmod_777_recursive
-    chown_recursive
   ].freeze
 
   describe "PATTERNS" do
@@ -20,8 +16,8 @@ RSpec.describe IrreversibleIntentCatalog do
       expect(described_class::PATTERNS.frozen?).to be true
     end
 
-    it "has exactly 9 entries" do
-      expect(described_class::PATTERNS.size).to eq(9)
+    it "has exactly 5 entries (catastrophic-only)" do
+      expect(described_class::PATTERNS.size).to eq(5)
     end
 
     it "every entry is itself a frozen Hash with :id and :regex" do
@@ -35,7 +31,7 @@ RSpec.describe IrreversibleIntentCatalog do
   end
 
   describe ".ids" do
-    it "returns the nine canonical ids in the documented order" do
+    it "returns the five canonical catastrophic ids in the documented order" do
       expect(described_class.ids).to eq(IRREVERSIBLE_EXPECTED_IDS)
     end
 
@@ -44,16 +40,24 @@ RSpec.describe IrreversibleIntentCatalog do
     end
   end
 
-  describe ".irreversible? (positive cases — one per pattern)" do
-    it "flags `rm` with any args" do
-      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/tmp/x" ])).to be true
+  describe ".irreversible? (positive cases — catastrophic only)" do
+    it "flags `rm -rf /`" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/" ])).to be true
     end
 
-    it "flags `truncate` with any args" do
-      expect(described_class.irreversible?(binary: "truncate", args: [ "-s", "0", "/var/log/syslog" ])).to be true
+    it "flags `rm -rf /etc` (system root)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/etc" ])).to be true
     end
 
-    it "flags `dd` with `of=/dev/sda`" do
+    it "flags `rm -rf /etc/nginx` (subpath of monolithic system root)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/etc/nginx" ])).to be true
+    end
+
+    it "flags `rm -r /var`" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-r", "/var" ])).to be true
+    end
+
+    it "flags `dd of=/dev/sda`" do
       expect(described_class.irreversible?(binary: "dd", args: [ "if=/dev/zero", "of=/dev/sda" ])).to be true
     end
 
@@ -63,22 +67,6 @@ RSpec.describe IrreversibleIntentCatalog do
 
     it "flags bare `mkfs` (unversioned)" do
       expect(described_class.irreversible?(binary: "mkfs", args: [ "-t", "ext4", "/dev/sdb1" ])).to be true
-    end
-
-    it "flags `systemctl stop`" do
-      expect(described_class.irreversible?(binary: "systemctl", args: [ "stop", "nginx" ])).to be true
-    end
-
-    it "flags `systemctl disable`" do
-      expect(described_class.irreversible?(binary: "systemctl", args: [ "disable", "nginx" ])).to be true
-    end
-
-    it "flags `systemctl mask`" do
-      expect(described_class.irreversible?(binary: "systemctl", args: [ "mask", "nginx" ])).to be true
-    end
-
-    it "flags `kill -9`" do
-      expect(described_class.irreversible?(binary: "kill", args: [ "-9", "1234" ])).to be true
     end
 
     it "flags `find ... -delete`" do
@@ -94,27 +82,39 @@ RSpec.describe IrreversibleIntentCatalog do
       # so the order of `-R` and `777` in argv must not affect detection.
       expect(described_class.irreversible?(binary: "chmod", args: [ "777", "-R", "/etc" ])).to be true
     end
-
-    it "flags `chown -R user:user /var`" do
-      expect(described_class.irreversible?(binary: "chown", args: [ "-R", "user:user", "/var" ])).to be true
-    end
   end
 
-  describe ".irreversible? (negative cases)" do
+  describe ".irreversible? (negative cases — newly allowed-by-policy: route to operator confirm)" do
+    it "does NOT flag plain `rm file.txt` (reversible-by-policy → operator confirm)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "file.txt" ])).to be false
+    end
+
+    it "does NOT flag `rm -rf /home/user/cache` (per-user subdir false-positive control)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/home/user/cache" ])).to be false
+    end
+
+    it "does NOT flag `rm -rf ~/build` (subdir of ~)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "~/build" ])).to be false
+    end
+
+    it "does NOT flag `truncate -s 0 /var/log/x`" do
+      expect(described_class.irreversible?(binary: "truncate", args: [ "-s", "0", "/var/log/x" ])).to be false
+    end
+
+    it "does NOT flag `kill -9 1234`" do
+      expect(described_class.irreversible?(binary: "kill", args: [ "-9", "1234" ])).to be false
+    end
+
+    it "does NOT flag `chown -R user /var`" do
+      expect(described_class.irreversible?(binary: "chown", args: [ "-R", "user", "/var" ])).to be false
+    end
+
+    it "does NOT flag `systemctl stop nginx`" do
+      expect(described_class.irreversible?(binary: "systemctl", args: [ "stop", "nginx" ])).to be false
+    end
+
     it "does not flag `ls`" do
       expect(described_class.irreversible?(binary: "ls", args: [ "-la", "/" ])).to be false
-    end
-
-    it "does not flag `dd` without `of=/dev/` (e.g. dd to a regular file)" do
-      expect(described_class.irreversible?(binary: "dd", args: [ "if=/dev/zero", "of=/tmp/zeros.bin" ])).to be false
-    end
-
-    it "does not flag `systemctl status` (read-only verb)" do
-      expect(described_class.irreversible?(binary: "systemctl", args: [ "status", "nginx" ])).to be false
-    end
-
-    it "does not flag `kill -TERM` (graceful signal)" do
-      expect(described_class.irreversible?(binary: "kill", args: [ "-TERM", "1234" ])).to be false
     end
 
     it "does not flag `chmod -R 644 /etc` (777 not matched)" do
@@ -127,17 +127,17 @@ RSpec.describe IrreversibleIntentCatalog do
       expect(described_class.irreversible?(binary: "find", args: [])).to be false
     end
 
-    it "returns false when args are empty but the pattern requires arg_match (e.g. bare `kill`)" do
-      expect(described_class.irreversible?(binary: "kill", args: [])).to be false
+    it "returns false when args are empty but the pattern requires arg_match (e.g. bare `rm`)" do
+      expect(described_class.irreversible?(binary: "rm", args: [])).to be false
     end
 
     it "is case-sensitive — `RM` does NOT match the lowercase `rm` regex (shell-realistic matching)" do
-      expect(described_class.irreversible?(binary: "RM", args: [ "-rf", "/tmp/x" ])).to be false
+      expect(described_class.irreversible?(binary: "RM", args: [ "-rf", "/" ])).to be false
     end
 
     it "tolerates a missing args kwarg (default empty array)" do
       expect(described_class.irreversible?(binary: "ls")).to be false
-      expect(described_class.irreversible?(binary: "rm")).to be true
+      expect(described_class.irreversible?(binary: "rm")).to be false
     end
   end
 end
