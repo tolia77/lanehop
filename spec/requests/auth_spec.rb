@@ -247,6 +247,46 @@ RSpec.describe "Auth", type: :request do
       expect(error["message"]).to eq("Session revoked")
     end
 
+    it "cascade-revokes all sessions sharing the same session_key when the revoked token is >30s old" do
+      # Log in to obtain a real session and its refresh token
+      post "/auth/login", params: { email: user.email, password: password, client_type: "web" }
+      expect(response).to have_http_status(:ok)
+      data = expect_success_envelope
+      refresh_token = data["refresh_token"]
+
+      payload = JWTUtils.decode_refresh(raw_token(refresh_token))[0]
+      session_key = payload["session_key"]
+      original_jti = payload["jti"]
+
+      # Locate the backing session and simulate it being revoked >30s ago
+      # (e.g. by a prior rotation that the attacker is replaying after the window)
+      original_session = Session.find_by(user_id: payload["sub"], jti: original_jti, session_key: session_key)
+      original_session.update_columns(status: "revoked", updated_at: 31.seconds.ago)
+
+      # Create a sibling session that shares the same session_key — this represents
+      # the legitimate new session issued during the original rotation. The cascade
+      # must revoke it too when token theft is detected.
+      sibling_session = Session.create!(
+        user: user,
+        client_type: "web",
+        jti: SecureRandom.uuid,
+        session_key: session_key,
+        expires_at: 30.days.from_now,
+        status: "active"
+      )
+
+      # Replay the old revoked token — triggers the >30s cascade path
+      post "/auth/refresh", headers: { "Refresh-Token" => refresh_token }
+      expect(response).to have_http_status(:unauthorized)
+      error = expect_error_envelope(code: "unauthorized")
+      expect(error["message"]).to eq("Session revoked")
+
+      # The cascade must have revoked every session sharing this session_key,
+      # including the sibling (legitimate) session
+      expect(sibling_session.reload.status).to eq("revoked")
+      expect(original_session.reload.status).to eq("revoked")
+    end
+
     it "returns 401 when refresh token device_id does not match session device (tampered token)" do
       device = Device.create!(user: user, name: "Home PC")
       other_device = Device.create!(user: user, name: "Other PC")
