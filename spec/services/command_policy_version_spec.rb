@@ -5,16 +5,15 @@ require "digest"
 require "json"
 
 # SAFETY-04: hash-snapshot test. Asserts the SHA-256 of the policy inputs
-# matches the checked-in `command_policy_snapshot.txt`. Bumping ALLOW_LIST,
-# BINARY_PATHS, or FORBIDDEN_META_PATTERN without ALSO bumping
-# CommandPolicy::VERSION and regenerating the snapshot fails this test.
+# matches the checked-in `command_policy_snapshot.txt`. Bumping READ_ONLY or
+# IrreversibleIntentCatalog.ids without ALSO bumping CommandPolicy::VERSION
+# and regenerating the snapshot fails this test.
 RSpec.describe "CommandPolicy snapshot" do
   SNAPSHOT_PATH = Rails.root.join("command_policy_snapshot.txt").freeze
 
   def self.compute_hash
-    payload = CommandPolicy::BINARY_PATHS.to_json +
-              CommandPolicy::ALLOW_LIST.to_json +
-              CommandPolicy::FORBIDDEN_META_PATTERN.source
+    payload = CommandPolicy::READ_ONLY.sort.to_json +
+              IrreversibleIntentCatalog.ids.sort.to_json
     Digest::SHA256.hexdigest(payload)
   end
 
