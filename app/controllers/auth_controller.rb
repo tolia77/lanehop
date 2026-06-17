@@ -13,13 +13,11 @@ class AuthController < ApplicationController
       if client_type == "desktop"
         @device = Device.find_by(id: device_id) if device_id.present?
 
-        if @device
-          unless @device.user == @user
-            render_error("unauthorized", "Device does not belong to user", status: :unauthorized)
-            return
-          end
+        if @device && @device.user == @user
           @device.update(platform_name: params[:platform_name], platform_version: params[:platform_version])
         else
+          # No stored device_id, or it belongs to a different account (account
+          # switch on this machine) -> mint a fresh device for this user.
           @device = Device.new(user: @user, name: device_name, platform_name: params[:platform_name], platform_version: params[:platform_version])
           unless @device.save
             render_error("validation_failed", "Validation failed", details: @device.errors, status: :unprocessable_entity)
