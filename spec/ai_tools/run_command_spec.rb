@@ -34,7 +34,7 @@ RSpec.describe AiTools::RunCommand do
   describe "#call" do
     before do
       allow(tool).to receive(:policy_verdict).and_return(
-        CommandPolicy::Verdict.new(decision: :allow, reason: :allowlisted, resolved_binary: "/usr/bin/ls")
+        CommandPolicy::Verdict.new(decision: :allow, reason: :read_only, resolved_binary: "ls")
       )
     end
 
@@ -84,6 +84,48 @@ RSpec.describe AiTools::RunCommand do
   describe "#policy_verdict (Phase 19 / D-03 default delegation)" do
     it "RunCommand inherits the default policy_verdict from Base (no override)" do
       expect(described_class.instance_method(:policy_verdict).owner).to eq(AiTools::Base)
+    end
+  end
+
+  # v2.0.0 intent-based policy regression — drive the REAL CommandPolicy.evaluate
+  # (no policy_verdict stub) through RunCommand so the live-agent path is proven.
+  describe "live policy routing (no verdict stub)" do
+    let(:dispatch_response) do
+      { id: "x", status: "ok", result: { stdout: "out\n", stderr: "", exit_code: 0, elapsed_seconds: 0.01 } }
+    end
+
+    it "allows a read-only single command and dispatches without a confirmation envelope" do
+      # `ls` is in READ_ONLY and not compound → :allow / :read_only. No agent_runner
+      # is supplied; if the policy wrongly routed to :needs_confirm the tool would
+      # log 'no agent_runner' and time out instead of dispatching.
+      expect(CommandBridge).to receive(:dispatch).and_return(dispatch_response)
+      result = tool.call(binary: "ls", args: ["-la"], cwd: "/tmp")
+      expect(result).to eq({ stdout: "out\n", stderr: "", exit: 0, elapsed: 0.01 })
+    end
+
+    it "requires confirmation for a non-read-only command (mv) instead of dispatching" do
+      # `mv` is neither read-only nor irreversible → :needs_confirm. With no
+      # agent_runner the confirmation queue times out; the tool must surface the
+      # confirmation_timeout sentinel and NEVER dispatch.
+      expect(CommandBridge).not_to receive(:dispatch)
+      allow_any_instance_of(Queue).to receive(:pop).and_return(nil) # immediate timeout
+      result = tool.call(binary: "mv", args: ["/tmp/a", "/tmp/b"], cwd: "/tmp")
+      expect(result).to eq({ error: "confirmation_timeout" })
+    end
+
+    it "requires confirmation for a compound (piped) read-only command" do
+      # `tasklist | findstr Memory` — bare binary is read-only but the command is
+      # compound, so the READ_ONLY auto-approve does NOT apply → :needs_confirm.
+      expect(CommandBridge).not_to receive(:dispatch)
+      allow_any_instance_of(Queue).to receive(:pop).and_return(nil)
+      result = tool.call(binary: "tasklist", args: ["|", "findstr", "Memory"], cwd: "C:\\")
+      expect(result).to eq({ error: "confirmation_timeout" })
+    end
+
+    it "denies an irreversible command with { error: 'policy_denied', reason: :irreversible }" do
+      expect(CommandBridge).not_to receive(:dispatch)
+      result = tool.call(binary: "rm", args: ["-rf", "/"], cwd: "/")
+      expect(result).to eq({ error: "policy_denied", reason: :irreversible })
     end
   end
 end

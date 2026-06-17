@@ -167,38 +167,26 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  describe "aborts on policy_deny at dispatch" do
-    it "emits start+result for the denied step with policy_deny error result, persists policy_denied row, skips remainder, broadcasts done(policy_deny) with failed_step_index and reason" do
-      # Materialize the scenario_run (and the underlying scenario) BEFORE we
-      # stub CommandPolicy.evaluate — otherwise the save-time evaluate calls
-      # from Scenario#write_classified_intent_at_save (one per step, with
-      # device: nil) would consume positions in our `runtime_call_idx`
-      # counter and the runtime per-step re-eval would never land on the
-      # deny branch. Touching scenario_run forces both `scenario` and
-      # `scenario_run` lets to run before the stub is installed.
-      scenario_run
+  describe "aborts on policy_deny at dispatch (v2.0.0 intent-based, real CommandPolicy)" do
+    # Step 1 is a genuinely irreversible command (`rm -rf /`) — under the
+    # intent-based model the runtime per-step re-eval (RUN-12) denies it for
+    # real, with no CommandPolicy stub. Step 0 (ls) and step 2 (whoami) are
+    # read-only. Save-time write_classified_intent_at_save records the deny but
+    # does not block creation, so the scenario persists and we exercise the
+    # genuine handle_policy_deny path at run time.
+    let(:scenario) do
+      Scenario.create!(
+        user:          owner,
+        name:          "deny-#{SecureRandom.hex(4)}",
+        command_steps: [
+          { binary: "ls",     args: [ "-la" ],   cwd: "/tmp" },
+          { binary: "rm",     args: [ "-rf", "/" ], cwd: "/" },
+          { binary: "whoami", args: [],          cwd: "/tmp" }
+        ]
+      )
+    end
 
-      # The runtime per-step re-eval is the ONLY caller that passes a non-nil
-      # device:. Filter the stub on that to avoid colliding with any other
-      # CommandPolicy.evaluate site (save-time mode passes device: nil).
-      original_evaluate = CommandPolicy.method(:evaluate)
-      runtime_call_idx = 0
-      allow(CommandPolicy).to receive(:evaluate) do |**kwargs|
-        if kwargs[:device].nil?
-          # Defensive — should not be hit post-let materialization, but if any
-          # later caller invokes save-time evaluate, just pass through.
-          original_evaluate.call(**kwargs)
-        else
-          this_idx = runtime_call_idx
-          runtime_call_idx += 1
-          if this_idx == 1
-            CommandPolicy::Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil)
-          else
-            original_evaluate.call(**kwargs)
-          end
-        end
-      end
-
+    it "emits start+result for the denied step with policy_deny error result, persists policy_denied row, skips remainder, broadcasts done(policy_deny) with failed_step_index and reason :irreversible" do
       allow(CommandBridge).to receive(:dispatch).and_return(success_result)
 
       runner_for.run
@@ -220,7 +208,7 @@ RSpec.describe ScenarioRunner do
       expect(dones.length).to eq(1)
       expect(dones.first[1][:stop_reason]).to eq("policy_deny")
       expect(dones.first[1][:failed_step_index]).to eq(1)
-      expect(dones.first[1][:reason]).to eq("metacharacter")
+      expect(dones.first[1][:reason]).to eq("irreversible")
 
       scenario_run.reload
       expect(scenario_run.status).to eq("policy_deny")
@@ -231,6 +219,43 @@ RSpec.describe ScenarioRunner do
 
       # CommandBridge should NOT have been called for the denied step.
       expect(CommandBridge).to have_received(:dispatch).exactly(1).time
+    end
+  end
+
+  describe "dispatches a :needs_confirm step at run time (no per-step block)" do
+    # v2.0.0: a :needs_confirm step (mv — not read-only, not irreversible) is
+    # NOT gated at scenario run time. ScenarioRunner only halts on :deny; the
+    # operator-confirmation gate is a live-agent concept, not a scenario-run one.
+    # So every step here dispatches and the run completes.
+    let(:scenario) do
+      Scenario.create!(
+        user:          owner,
+        name:          "confirm-#{SecureRandom.hex(4)}",
+        command_steps: [
+          { binary: "ls", args: [ "-la" ],         cwd: "/tmp" },
+          { binary: "mv", args: [ "/tmp/a", "/tmp/b" ], cwd: "/tmp" }
+        ]
+      )
+    end
+
+    it "dispatches the needs_confirm step and broadcasts done(completed)" do
+      allow(CommandBridge).to receive(:dispatch).and_return(success_result, success_result)
+
+      runner_for.run
+
+      starts = captured.select { |_, p| p[:type] == "tool_call_start" }
+      dones  = captured.select { |_, p| p[:type] == "done" }
+
+      expect(starts.length).to eq(2)
+      expect(dones.first[1][:stop_reason]).to eq("completed")
+      expect(CommandBridge).to have_received(:dispatch).twice
+
+      # Sanity: the mv step really is :needs_confirm under the live policy.
+      v = CommandPolicy.evaluate(binary: "mv", args: [ "/tmp/a", "/tmp/b" ], cwd: "/tmp", device: device)
+      expect(v.decision).to eq(:needs_confirm)
+
+      scenario_run.reload
+      expect(scenario_run.status).to eq("completed")
     end
   end
 

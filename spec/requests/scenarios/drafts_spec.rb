@@ -48,6 +48,10 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     h
   end
 
+  # v2.0.0 intent-based policy: only IrreversibleScanner hard-denies. The second
+  # step here trips a draft-time amber dry_intent_warning (redirect_to_system)
+  # WITHOUT being irreversible, so the draft still saves (HTTP 200) — proving the
+  # amber-warning path is exercised independently of the deny path.
   def valid_draft_payload
     {
       "name" => "Disk diagnostics",
@@ -60,10 +64,10 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
           "description" => "show free disk space"
         },
         {
-          "binary" => "find",
-          "args" => [ "/var/log", "-mtime", "+30", "-delete" ],
+          "binary" => ">",
+          "args" => [ "/var/log/app.log" ],
           "cwd" => "/",
-          "description" => "purge logs older than 30 days"
+          "description" => "truncate the app log via redirect"
         }
       ]
     }
@@ -104,7 +108,7 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
   # 4
   # Happy path uses a pro user (finite limits) to avoid the Free 0-draft cap
   # and to allow meaningful quota envelope assertions.
-  it "returns 200 with draft + quota envelope + dry_intent_warning on a find -delete step" do
+  it "returns 200 with draft + quota envelope + dry_intent_warning on a redirect step" do
     stub_complete_json
     expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "free disk space" } }
       .to change { AiUsage.current_drafts_count(pro_user) }.by(1)
@@ -119,9 +123,10 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
 
     # First step (df -h) — no warning.
     expect(body["data"]["draft"]["command_steps"][0]).not_to have_key("dry_intent_warning")
-    # Second step (find ... -delete) — amber warning, pattern == "find_delete".
+    # Second step (> /var/log/app.log) — amber warning, pattern == "redirect_to_system".
+    # It is :needs_confirm (NOT denied), so the draft still saves at 200.
     expect(body["data"]["draft"]["command_steps"][1]).to have_key("dry_intent_warning")
-    expect(body["data"]["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("find_delete")
+    expect(body["data"]["draft"]["command_steps"][1]["dry_intent_warning"]["pattern"]).to eq("redirect_to_system")
 
     # Quota envelope shape.
     expect(body["data"]["quota"]["drafts_limit"]).to eq(PlanEntitlements.for(pro_user).ai_draft_daily_limit)
@@ -146,15 +151,17 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
   end
 
   # 6
-  it "returns 422 draft_unsafe and does NOT charge ledgers when CommandPolicy denies a step" do
-    # `|` metacharacter in args → CommandPolicy.evaluate returns
-    # decision: :deny, reason: :metacharacter (command_policy.rb:126).
+  it "returns 422 draft_unsafe and does NOT charge ledgers when CommandPolicy denies an irreversible step" do
+    # v2.0.0 intent-based policy: the ONLY hard deny is IrreversibleScanner.
+    # `rm -rf /` → decision: :deny, reason: :irreversible. (The removed
+    # :metacharacter deny no longer exists — harmless pipes now route to
+    # :needs_confirm and a draft containing one saves at 200, covered below.)
     unsafe = {
       "name" => "Bad scenario",
       "description" => "should not reach the operator",
       "command_steps" => [
-        { "binary" => "ls",   "args" => [ "-la" ], "cwd" => "/tmp", "description" => "list" },
-        { "binary" => "echo", "args" => [ "|" ],   "cwd" => "/tmp", "description" => "pipe injection" }
+        { "binary" => "ls", "args" => [ "-la" ],    "cwd" => "/tmp", "description" => "list" },
+        { "binary" => "rm", "args" => [ "-rf", "/" ], "cwd" => "/",    "description" => "wipe" }
       ]
     }
     stub_complete_json(content: unsafe)
@@ -166,8 +173,47 @@ RSpec.describe "POST /scenarios/drafts", type: :request do
     body = JSON.parse(response.body)
     expect(body["error"]["code"]).to eq("draft_unsafe")
     expect(body["error"]["details"]["step_index"]).to eq(1)
-    expect(body["error"]["details"]["reason"]).to eq("metacharacter")
+    expect(body["error"]["details"]["reason"]).to eq("irreversible")
     expect(AiUsage.current_total(pro_user)).to eq(0)
+  end
+
+  # v2.0.0 regression: a harmless pipe (e.g. tasklist | findstr Memory) is NO
+  # LONGER denied — it is :needs_confirm, so a draft containing one saves at 200.
+  it "accepts a draft containing a harmless Windows pipe (HTTP 200)" do
+    piped = {
+      "name" => "Memory by process",
+      "description" => "list ram usage per process",
+      "command_steps" => [
+        { "binary" => "tasklist", "args" => [ "|", "findstr", "Memory" ], "cwd" => "C:\\", "description" => "ram by proc" }
+      ]
+    }
+    stub_complete_json(content: piped)
+
+    expect { post "/scenarios/drafts", headers: pro_headers, params: { prompt: "check ram" } }
+      .to change { AiUsage.current_drafts_count(pro_user) }.by(1)
+
+    expect(response).to have_http_status(:ok)
+    body = JSON.parse(response.body)
+    expect(body["data"]).to have_key("draft")
+    expect(body["data"]["draft"]["command_steps"].length).to eq(1)
+  end
+
+  # v2.0.0 regression: an irreversible step in any position is the 422 trigger,
+  # with details.reason == "irreversible" (the new model's only hard deny).
+  it "still rejects a draft containing an irreversible step (rm -rf /) with reason irreversible" do
+    wipe = {
+      "name" => "Cleanup",
+      "description" => "clean up",
+      "command_steps" => [
+        { "binary" => "rm", "args" => [ "-rf", "/" ], "cwd" => "/", "description" => "wipe" }
+      ]
+    }
+    stub_complete_json(content: wipe)
+
+    post "/scenarios/drafts", headers: pro_headers, params: { prompt: "clean up" }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "details", "reason")).to eq("irreversible")
   end
 
   # 7

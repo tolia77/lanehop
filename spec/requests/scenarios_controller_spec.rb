@@ -45,15 +45,29 @@ RSpec.describe "/scenarios", type: :request do
       expect(steps[0]["classified_intent_at_save"]["policy_version"]).to eq(CommandPolicy::VERSION)
     end
 
-    it "returns 422 and does NOT persist when any step is deny (metacharacter)" do
-      bad = valid_step(binary: "ls", args: ["|"])
+    it "returns 422 and does NOT persist when any step is deny (irreversible)" do
+      # v2.0.0 intent-based policy: the only save-time hard deny is irreversible.
+      bad = valid_step(binary: "rm", args: ["-rf", "/"], cwd: "/")
       expect {
         post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: [bad]), as: :json
       }.not_to change(Scenario, :count)
       expect(response).to have_http_status(:unprocessable_entity)
       error = expect_error_envelope(code: "validation_failed")
       expect(error["details"]["command_steps"]).to be_an(Array)
-      expect(error["details"]["command_steps"][0]).to include("step_index" => 0, "decision" => "deny", "reason" => "metacharacter")
+      expect(error["details"]["command_steps"][0]).to include("step_index" => 0, "decision" => "deny", "reason" => "irreversible")
+    end
+
+    it "saves a scenario whose step contains a harmless pipe (needs_confirm, not deny)" do
+      # v2.0.0: a piped step (tasklist | findstr) is :needs_confirm — it persists.
+      piped = valid_step(binary: "tasklist", args: ["|", "findstr", "Memory"], cwd: "C:\\")
+      expect {
+        post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: [piped]), as: :json
+      }.to change(Scenario, :count).by(1)
+      expect(response).to have_http_status(:created)
+      data = expect_success_envelope
+      step = data["scenario"]["command_steps"][0]
+      expect(step["verdict_at_save"]["decision"]).to eq("needs_confirm")
+      expect(step["classified_intent_at_save"]["decision"]).to eq("needs_confirm")
     end
 
     it "returns 422 with command_steps error when 0 steps (EDIT-05)" do

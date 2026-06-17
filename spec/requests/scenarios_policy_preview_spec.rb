@@ -40,9 +40,13 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
     data = expect_success_envelope
     expect(data["steps"].length).to eq(2)
     expect(data["steps"][0]["decision"]).to eq("allow")
-    expect(data["steps"][0]["resolved_binary"]).to eq("/usr/bin/ls")
-    # second step: unknown binary on linux pathmap → :needs_confirm / :unverified
+    # v2.0.0: evaluate returns the bare binary name as resolved_binary (no
+    # per-platform absolute-path resolution in the intent-based model).
+    expect(data["steps"][0]["resolved_binary"]).to eq("ls")
+    expect(data["steps"][0]["reason"]).to eq("read_only")
+    # second step: binary not in READ_ONLY → :needs_confirm / :operator_review
     expect(data["steps"][1]["decision"]).to eq("needs_confirm")
+    expect(data["steps"][1]["reason"]).to eq("operator_review")
   end
 
   it "returns current_policy_version matching CommandPolicy::VERSION" do
@@ -58,7 +62,7 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
       step = step.dup
       step["classified_intent_at_save"] = {
         "decision" => "allow",
-        "reason" => "allowlisted",
+        "reason" => "read_only",
         "policy_version" => "v0.0.0-old"
       }
       step

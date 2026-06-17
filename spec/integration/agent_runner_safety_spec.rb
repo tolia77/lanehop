@@ -38,12 +38,16 @@ RSpec.describe "AgentRunner safety and quota integration" do
   end
 
   it "SAFETY-09: Stop beats deny during confirmation and prevents dispatch" do
+    # v2.0.0 intent-based policy: this test needs a :needs_confirm command (so a
+    # requires_confirmation prompt is emitted). `mv` is neither read-only nor
+    # irreversible → :needs_confirm. (`rm` is now an irreversible HARD deny, which
+    # returns policy_denied immediately with no confirmation prompt.)
     tc = {
       "id" => "tc-stop",
       "type" => "function",
       "function" => {
         "name" => "run_command",
-        "arguments" => { binary: "rm", args: ["-rf", "/tmp/test"], cwd: "/tmp" }.to_json
+        "arguments" => { binary: "mv", args: ["/tmp/a", "/tmp/b"], cwd: "/tmp" }.to_json
       }
     }
     client = instance_double(OpenRouterClient)
@@ -67,12 +71,14 @@ RSpec.describe "AgentRunner safety and quota integration" do
   end
 
   it "SAFETY-08: deny aborts one tool call and loop continues to completed" do
+    # v2.0.0: needs a :needs_confirm command so an operator deny is possible.
+    # `mv` → :needs_confirm (see SAFETY-09 note); `rm` would hard-deny pre-prompt.
     tc = {
       "id" => "tc-deny",
       "type" => "function",
       "function" => {
         "name" => "run_command",
-        "arguments" => { binary: "rm", args: ["-rf", "/tmp/test"], cwd: "/tmp" }.to_json
+        "arguments" => { binary: "mv", args: ["/tmp/a", "/tmp/b"], cwd: "/tmp" }.to_json
       }
     }
     client = instance_double(OpenRouterClient)

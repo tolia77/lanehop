@@ -147,13 +147,13 @@ RSpec.describe AiTools::Base do
     end
 
     let(:allow_verdict) do
-      CommandPolicy::Verdict.new(decision: :allow, reason: :allowlisted, resolved_binary: "/usr/bin/ls")
+      CommandPolicy::Verdict.new(decision: :allow, reason: :read_only, resolved_binary: "ls")
     end
     let(:deny_verdict) do
-      CommandPolicy::Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil)
+      CommandPolicy::Verdict.new(decision: :deny, reason: :irreversible, resolved_binary: nil)
     end
     let(:confirm_verdict) do
-      CommandPolicy::Verdict.new(decision: :needs_confirm, reason: :deny_list, resolved_binary: nil)
+      CommandPolicy::Verdict.new(decision: :needs_confirm, reason: :operator_review, resolved_binary: nil)
     end
 
     def build_agent_runner(timeout: 0.5)
@@ -227,7 +227,7 @@ RSpec.describe AiTools::Base do
     it "returns policy_denied and does not dispatch when verdict is :deny" do
       tool = verdict_tool(verdict: deny_verdict)
       expect(CommandBridge).not_to receive(:dispatch)
-      expect(tool.call(valid_args)).to eq({ error: "policy_denied", reason: :metacharacter })
+      expect(tool.call(valid_args)).to eq({ error: "policy_denied", reason: :irreversible })
     end
 
     it "handles needs_confirm allow/deny/user_stopped/timeout outcomes and cleans up registry" do
@@ -247,8 +247,8 @@ RSpec.describe AiTools::Base do
         command: "ls",
         args: ["-la"],
         cwd: "/tmp",
-        reason: :deny_list,
-        zone: "deny_list"
+        reason: :operator_review,
+        zone: "outside_list"
       )
       ConfirmationRegistry.deliver(allow_id, { decision: "allow" })
       allow_thread.join(1.0)

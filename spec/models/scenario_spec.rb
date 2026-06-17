@@ -25,7 +25,7 @@ RSpec.describe Scenario, type: :model do
       expect(step["id"]).to match(/\A[0-9a-f-]{36}\z/i)
       expect(step["classified_intent_at_save"]).to include(
         "decision"       => "allow",
-        "reason"         => "allowlisted",
+        "reason"         => "read_only",
         "policy_version" => CommandPolicy::VERSION
       )
     end
@@ -96,7 +96,7 @@ RSpec.describe Scenario, type: :model do
   end
 
   describe "#write_classified_intent_at_save" do
-    it "writes {decision, reason, policy_version} for an allow-listed binary" do
+    it "writes {decision, reason, policy_version} for a read-only binary" do
       scenario = described_class.create!(
         user: user,
         name: "allow-step",
@@ -105,19 +105,32 @@ RSpec.describe Scenario, type: :model do
       intent = scenario.reload.command_steps.first["classified_intent_at_save"]
       expect(intent.keys).to contain_exactly("decision", "reason", "policy_version")
       expect(intent["decision"]).to eq("allow")
-      expect(intent["reason"]).to eq("allowlisted")
+      expect(intent["reason"]).to eq("read_only")
       expect(intent["policy_version"]).to eq(CommandPolicy::VERSION)
     end
 
-    it "writes :needs_confirm for a binary outside the allow-list" do
+    it "writes :needs_confirm/:operator_review for a non-read-only, non-irreversible binary" do
+      # v2.0.0: `mv` is neither read-only nor irreversible → operator confirmation.
       scenario = described_class.create!(
         user: user,
-        name: "rm-step",
-        command_steps: [ step_attrs(binary: "rm", args: [ "/tmp/foo" ]) ]
+        name: "mv-step",
+        command_steps: [ step_attrs(binary: "mv", args: [ "/tmp/a", "/tmp/b" ]) ]
       )
       intent = scenario.reload.command_steps.first["classified_intent_at_save"]
       expect(intent["decision"]).to eq("needs_confirm")
-      expect(intent["reason"]).to eq("outside_list")
+      expect(intent["reason"]).to eq("operator_review")
+      expect(intent["policy_version"]).to eq(CommandPolicy::VERSION)
+    end
+
+    it "writes :deny/:irreversible for an irreversible binary (rm -rf /)" do
+      scenario = described_class.create!(
+        user: user,
+        name: "rm-rf-step",
+        command_steps: [ step_attrs(binary: "rm", args: [ "-rf", "/" ], cwd: "/") ]
+      )
+      intent = scenario.reload.command_steps.first["classified_intent_at_save"]
+      expect(intent["decision"]).to eq("deny")
+      expect(intent["reason"]).to eq("irreversible")
       expect(intent["policy_version"]).to eq(CommandPolicy::VERSION)
     end
 
