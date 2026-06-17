@@ -362,4 +362,171 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
       expect(Subscription.exists?(sub.id)).to be(true)
     end
   end
+
+  # Pass 6 — sweep_stale_upgrading (REL-05)
+
+  describe "Pass 6: sweep_stale_upgrading (REL-05)" do
+    it "cancels an :upgrading row whose updated_at is beyond the grace window" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.mark_upgrading!
+      Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("cancelled")
+    end
+
+    it "does NOT revert user.plan_id to Free (paid time preserved)" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.mark_upgrading!
+      Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
+
+      described_class.new.perform
+
+      user.reload
+      expect(user.plan_id).to eq(pro_plan.id)
+      expect(user.plan.name).to eq("pro")
+    end
+
+    it "appends a cancelled_from_upgrading event with reason upgrading_grace_window_elapsed" do
+      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.mark_upgrading!
+      Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
+
+      described_class.new.perform
+
+      ev = sub.subscription_events.find_by(event_type: "cancelled_from_upgrading")
+      expect(ev).to be_present
+      expect(ev.from_state).to eq("upgrading")
+      expect(ev.to_state).to eq("cancelled")
+      expect(ev.metadata["reason"]).to eq("upgrading_grace_window_elapsed")
+    end
+
+    it "leaves a recent :upgrading row (inside grace window) untouched" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.mark_upgrading!
+      Subscription.where(id: sub.id).update_all(updated_at: 1.hour.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("upgrading")
+      expect(user.reload.plan_id).to eq(pro_plan.id)
+    end
+  end
+
+  # Pass 7 — expire_lapsed_cancelled
+
+  describe "Pass 7: expire_lapsed_cancelled" do
+    it "expires a lapsed :cancelled row with no live replacement and reverts user to Free" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.cancel!
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+      expect(user.reload.plan.name).to eq("free")
+    end
+
+    it "writes an expired event with reason cancelled_period_end_elapsed and reverted_to_free: true when no replacement" do
+      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.cancel!
+      Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      ev = sub.subscription_events.find_by(event_type: "expired", from_state: "cancelled")
+      expect(ev).to be_present
+      expect(ev.metadata["reason"]).to eq("cancelled_period_end_elapsed")
+      expect(ev.metadata["reverted_to_free"]).to be(true)
+    end
+
+    it "expires a lapsed :cancelled row but does NOT revert user.plan_id when a live replacement exists" do
+      adv = advanced_plan
+      user = create(:user, plan: adv)
+      # old cancelled row (lapsed)
+      old_sub = create(:subscription, :active, user: user, plan: pro_plan)
+      old_sub.cancel!
+      Subscription.where(id: old_sub.id).update_all(period_end: 48.hours.ago)
+      # live replacement subscription
+      _new_sub = create(:subscription, :active, user: user, plan: adv)
+
+      described_class.new.perform
+
+      expect(old_sub.reload.state).to eq("expired")
+      user.reload
+      expect(user.plan_id).to eq(adv.id)
+    end
+
+    it "writes reverted_to_free: false on the event when a live replacement exists" do
+      adv = advanced_plan
+      user = create(:user, plan: adv)
+      old_sub = create(:subscription, :active, user: user, plan: pro_plan)
+      old_sub.cancel!
+      Subscription.where(id: old_sub.id).update_all(period_end: 48.hours.ago)
+      _new_sub = create(:subscription, :active, user: user, plan: adv)
+
+      described_class.new.perform
+
+      ev = old_sub.subscription_events.find_by(event_type: "expired", from_state: "cancelled")
+      expect(ev).to be_present
+      expect(ev.metadata["reverted_to_free"]).to be(false)
+    end
+
+    it "does not expire a :cancelled row whose period_end is still in the future" do
+      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      sub.cancel!
+      # period_end is 1.month.from_now (set by the :active trait) — well inside window
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("cancelled")
+      expect(user.reload.plan_id).to eq(pro_plan.id)
+    end
+  end
+
+  # Comp expiry via Pass 2 (ADMIN-02)
+
+  describe "Comp expiry via Pass 2: expire_lapsed_active (ADMIN-02)" do
+    it "expires a comp subscription (nil liqpay_token) when period_end lapses" do
+      user = create(:user, plan: pro_plan)
+      comp_sub = create(:subscription, :active,
+                        user:         user,
+                        plan:         pro_plan,
+                        liqpay_token: nil)
+      Subscription.where(id: comp_sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(comp_sub.reload.state).to eq("expired")
+    end
+
+    it "reverts the user to Free after comp subscription expires" do
+      user = create(:user, plan: pro_plan)
+      comp_sub = create(:subscription, :active,
+                        user:         user,
+                        plan:         pro_plan,
+                        liqpay_token: nil)
+      Subscription.where(id: comp_sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      expect(user.reload.plan.name).to eq("free")
+    end
+
+    it "appends an expired event with reason grace_window_elapsed for a comp row" do
+      user = create(:user, plan: pro_plan)
+      comp_sub = create(:subscription, :active,
+                        user:         user,
+                        plan:         pro_plan,
+                        liqpay_token: nil)
+      Subscription.where(id: comp_sub.id).update_all(period_end: 48.hours.ago)
+
+      described_class.new.perform
+
+      ev = comp_sub.subscription_events.find_by(event_type: "expired")
+      expect(ev).to be_present
+      expect(ev.metadata["reason"]).to eq("grace_window_elapsed")
+    end
+  end
 end
