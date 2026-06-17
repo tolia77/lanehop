@@ -222,10 +222,17 @@ module AiTools
     # Human-readable command preview for the confirmation/tool cards. The
     # frontend renders `$ {command} {args}`, which is shaped for run_command's
     # binary/args/cwd. Structured tools (e.g. kill_process, whose arguments are
-    # a single pid) override this so the card shows a meaningful preview instead
-    # of a bare `$`. Returning a Hash with :command, :args, :cwd keys.
+    # a single pid) override this so the card shows a meaningful preview.
+    # Returns a Hash with :command, :args, :cwd keys.
+    #
+    # When a subclass neither carries a `:binary` arg nor overrides this, the
+    # command falls back to the tool's NAME so the card never renders a bare
+    # `$` -- this is the single source of truth for the preview, so the frontend
+    # does not need its own empty-command guard.
     def confirmation_display(args)
-      { command: args[:binary], args: args[:args] || [], cwd: args[:cwd] }
+      binary = args[:binary]
+      command = binary.nil? || binary.to_s.strip.empty? ? self.class::NAME : binary
+      { command: command, args: args[:args] || [], cwd: args[:cwd] }
     end
 
     def build_payload(_args)

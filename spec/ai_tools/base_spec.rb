@@ -205,6 +205,12 @@ RSpec.describe AiTools::Base do
       expect(display).to eq({ command: "ls", args: ["-la"], cwd: "/tmp" })
     end
 
+    it "default confirmation_display falls back to the tool NAME when there is no binary" do
+      tool = TestEchoTool.new(device: device)
+      display = tool.send(:confirmation_display, { foo: "hi" })
+      expect(display[:command]).to eq("test_echo")
+    end
+
     it "default policy_verdict delegates to CommandPolicy.evaluate" do
       tool = Phase19BaseTool.new(device: device)
       expect(CommandPolicy).to receive(:evaluate).with(
