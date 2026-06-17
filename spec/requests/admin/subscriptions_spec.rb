@@ -60,6 +60,51 @@ RSpec.describe "Admin subscriptions", type: :request do
       expect(states).to all(eq("active"))
       expect(states).not_to include("cancelled")
     end
+
+    it "narrows results by plan_id filter" do
+      advanced_plan = Plan.find_by(name: "advanced") || create(:plan, :advanced)
+      other_user    = create(:user, plan: free_plan)
+
+      create(:subscription, :active, user: target_user, plan: pro_plan)
+      create(:subscription, :active, user: other_user,  plan: advanced_plan)
+
+      get "/admin/subscriptions", params: { plan_id: pro_plan.id }, headers: headers_for(admin)
+      expect(response).to have_http_status(:ok)
+      data = expect_success_envelope
+      expect(data).to be_an(Array)
+      plan_names = data.map { |s| s["plan_name"] }
+      expect(plan_names).to all(eq("pro"))
+      expect(plan_names).not_to include("advanced")
+    end
+
+    it "returns subscriptions sorted by period_end ascending when sort_by=period_end&sort_dir=asc" do
+      other_user = create(:user, plan: free_plan)
+      early_sub  = create(:subscription, :active, user: target_user, plan: pro_plan,
+                          period_end: 10.days.from_now)
+      late_sub   = create(:subscription, :active, user: other_user,  plan: pro_plan,
+                          period_end: 30.days.from_now)
+
+      get "/admin/subscriptions",
+          params: { sort_by: "period_end", sort_dir: "asc" },
+          headers: headers_for(admin)
+      expect(response).to have_http_status(:ok)
+      data = expect_success_envelope
+      ids = data.map { |s| s["id"] }
+      expect(ids.index(early_sub.id)).to be < ids.index(late_sub.id)
+    end
+
+    it "returns pagination meta with page, per_page, and total keys" do
+      create(:subscription, :active, user: target_user, plan: pro_plan)
+
+      get "/admin/subscriptions", params: { page: 1, per_page: 10 }, headers: headers_for(admin)
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      meta = body["meta"]
+      expect(meta).to include("page", "per_page", "total")
+      expect(meta["page"]).to eq(1)
+      expect(meta["per_page"]).to eq(10)
+      expect(meta["total"]).to be_a(Integer)
+    end
   end
 
   # GET /admin/subscriptions/:id/billing-history
