@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "command_policy/dry_intent_patterns"
+require_relative "command_policy/irreversible_scanner"
 
 # CommandPolicy
 # D-01..D-04 (Phase 19). Middleware between AiTools::Base#validate and #dispatch.
@@ -12,37 +13,43 @@ require_relative "command_policy/dry_intent_patterns"
 # Verdict struct fields:
 #   - decision        :: :allow | :needs_confirm | :deny
 #   - reason          :: Symbol
-#   - resolved_binary :: String absolute path (nil on :deny)
+#   - resolved_binary :: String (nil on :deny)
+#
+# v2.0.0: safety model changed from syntactic allow-list + metacharacter
+# blocklist to intent-based. The ONLY hard deny is IrreversibleScanner.
+# Pipes/redirects are no longer blocked at the policy level; operator
+# confirmation is the gate for anything non-trivially read-only.
 #
 # Plan 23-04 also adds the draft-time helper:
 #   CommandPolicy.dry_intent_check(step) #=> nil | { pattern:, message_key: }
 # which delegates to CommandPolicy::DryIntentPatterns (separate catalog,
-# separate storage per D-02 / D-11). VERSION is NOT bumped — SAFETY-04's
-# command_policy_snapshot.txt covers ALLOW_LIST / BINARY_PATHS /
-# FORBIDDEN_META_PATTERN only; the new draft-time catalog is outside the
-# snapshot scope.
+# separate storage per D-02 / D-11).
 module CommandPolicy
   module_function
 
-  # SAFETY-04: bumped whenever ALLOW_LIST / BINARY_PATHS / FORBIDDEN_META_PATTERN
-  # changes. Snapshot test in spec/services/command_policy_version_spec.rb
-  # asserts the SHA-256 hash of these inputs matches command_policy_snapshot.txt.
-  VERSION = "v1.5.0"
+  # Bumped whenever the safety model changes.
+  # Snapshot test in spec/services/command_policy_version_spec.rb is updated
+  # in a subsequent task.
+  VERSION = "v2.0.0"
 
   Verdict = Struct.new(:decision, :reason, :resolved_binary, keyword_init: true)
 
   # SAFETY-01: read-only allow-list. Platform-agnostic; resolved to absolute
   # paths via BINARY_PATHS below. Order is alphabetical for diff-friendliness.
+  # Still consumed by agent_runner.rb (allowlist hint in live-agent prompt).
   ALLOW_LIST = %w[
     cat df du env file find free grep head id
     ls ps pwd stat tail top uname uptime wc which whoami
   ].freeze
 
-  # SAFETY-03: single shared metacharacter rejection regex. Referenced from
-  # ScenariosController#create/update save-time evaluate (Phase 21) and the
-  # AI draft sanitiser (Phase 23). NEVER duplicate this regex anywhere else.
-  FORBIDDEN_META_PATTERN = /[|&;`<>]|\$\(|&&|\|\|/.freeze
-
+  # ADVISORY ONLY (UX, not a gate): a single command whose binary is in this
+  # set runs in the live AI agent without a confirmation prompt. Membership
+  # never blocks anything — non-members are confirmed, not denied.
+  READ_ONLY = %w[
+    cat df du env file find free grep head id ls ps pwd stat tail top uname
+    uptime wc which whoami
+    findstr hostname systeminfo tasklist where
+  ].freeze
 
   # SAFETY-06 / D-04: per-platform absolute-path map. Backend rejects with
   # reason :unknown_binary if the requested binary is not in the map for
@@ -105,72 +112,31 @@ module CommandPolicy
     }.freeze
   }.freeze
 
-  # Public entry point.
-  # Order of checks (locked; do NOT reorder):
-  #   1. Metacharacter rejection (binary or any arg)         → :deny / :metacharacter
-  #   2. Path-shadow rejection (slash that is not canonical) → :deny / :path_shadow
-  #   3. Pathmap lookup (per device.platform_name):
-  #        hit + on ALLOW_LIST (linux)                       → :allow / :allowlisted
-  #        hit + NOT on allow-list                           → :needs_confirm / :outside_list
-  #        miss → runtime resolve under standard bin dirs    → :needs_confirm / :unverified
-  #        miss + no runtime resolution                      → :deny / :unknown_binary
+  # Public entry point — v2.0.0 intent-based model.
+  # Order of checks:
+  #   1. Empty binary                                        → :deny / :empty_binary
+  #   2. IrreversibleScanner.dangerous? (full pipeline)     → :deny / :irreversible
+  #   3. Non-compound AND bare name in READ_ONLY             → :allow / :read_only
+  #   4. Everything else                                     → :needs_confirm / :operator_review
   #
-  # The previous DENY_LIST was collapsed into :outside_list because the policy
-  # decision was identical (:needs_confirm); the frontend differentiation is
-  # now carried by `reason` (:outside_list vs :unverified), not by a separate
-  # static classification.
+  # Pipes/redirects are NOT blocked here. A pipeline that contains an
+  # irreversible segment is caught by check 2; a harmless pipe just routes
+  # to operator confirmation (check 4). The operator confirmation UI is the
+  # trust gate, not this method.
   def evaluate(binary:, args:, cwd:, device: nil)
-    [binary, *Array(args)].each do |str|
-      next unless str.is_a?(String)
-      return Verdict.new(decision: :deny, reason: :metacharacter, resolved_binary: nil) if str.match?(FORBIDDEN_META_PATTERN)
+    bare = binary.to_s.split(%r{[/\\]}).last.to_s
+    return Verdict.new(decision: :deny, reason: :empty_binary, resolved_binary: nil) if bare.empty?
+
+    if IrreversibleScanner.dangerous?(binary: binary, args: args)
+      return Verdict.new(decision: :deny, reason: :irreversible, resolved_binary: nil)
     end
 
-    if device.nil?
-      # D-11: platform-agnostic save-time mode. Skip per-platform path resolution
-      # and never return :unknown_binary; allow-list classification is by bare
-      # name only. Used by Scenario#before_save (no device_id is known until
-      # the scenario is run on a specific device).
-      bare_name = binary.to_s.split(/[\/\\]/).last
-      return Verdict.new(decision: :deny, reason: :path_shadow, resolved_binary: nil) if binary.to_s != bare_name && !binary.to_s.empty?
-      return Verdict.new(decision: :allow, reason: :allowlisted, resolved_binary: bare_name) if ALLOW_LIST.include?(bare_name)
-      return Verdict.new(decision: :needs_confirm, reason: :outside_list, resolved_binary: bare_name) if bare_name && !bare_name.empty?
-      return Verdict.new(decision: :deny, reason: :unknown_binary, resolved_binary: nil)
+    compound = IrreversibleScanner.compound?(binary: binary, args: args)
+    if !compound && READ_ONLY.include?(bare)
+      return Verdict.new(decision: :allow, reason: :read_only, resolved_binary: bare)
     end
 
-    # Canonical platform_name is lowercase ("linux" / "windows"). Desktop
-    # clients send the lowercase form via *SystemInfoService.GetPlatformName;
-    # device rows are kept in that form via the auth controller's update. Any
-    # other casing is a bug at the source and rejected here.
-    platform = device.platform_name.to_s
-    pathmap = BINARY_PATHS[platform] || {}
-
-    if binary.include?("/") || binary.include?("\\")
-      return Verdict.new(decision: :deny, reason: :path_shadow, resolved_binary: nil) unless pathmap.value?(binary)
-
-      bare_name = pathmap.invert[binary]
-    else
-      bare_name = binary
-    end
-
-    resolved = pathmap[bare_name]
-    if resolved
-      linux_platform = platform == "linux"
-      return Verdict.new(decision: :allow, reason: :allowlisted, resolved_binary: resolved) if linux_platform && ALLOW_LIST.include?(bare_name)
-      return Verdict.new(decision: :needs_confirm, reason: :outside_list, resolved_binary: resolved)
-    end
-
-    # Pathmap miss: route through operator confirmation as :unverified instead
-    # of hard-denying. We don't resolve to an absolute path here -- the backend
-    # container has a different filesystem than the desktop, so scanning bin
-    # dirs locally would falsely reject binaries that exist on the operator's
-    # machine. Pass the bare name through; the desktop's Process.Start with
-    # UseShellExecute=false uses $PATH to resolve, and operator confirmation
-    # is the actual trust gate. This trades the SAFETY-06 absolute-path
-    # guarantee for usability of the documented Allow/Deny escape hatch --
-    # the operator visually approves the binary name before execution.
-    return Verdict.new(decision: :needs_confirm, reason: :unverified, resolved_binary: bare_name) if bare_name && !bare_name.empty?
-
-    Verdict.new(decision: :deny, reason: :unknown_binary, resolved_binary: nil)
+    Verdict.new(decision: :needs_confirm, reason: :operator_review, resolved_binary: bare)
   end
 
   # Plan 23-04 (AI-05). Draft-time amber-warning helper used by
