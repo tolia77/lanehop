@@ -51,8 +51,8 @@ RSpec.describe PlanEntitlements do
       expect(ent.scenario_limit).to eq(25)
     end
 
-    it "returns ai_daily_token_limit 10000" do
-      expect(ent.ai_daily_token_limit).to eq(10_000)
+    it "returns ai_daily_token_limit 200000" do
+      expect(ent.ai_daily_token_limit).to eq(200_000)
     end
 
     it "returns ai_draft_daily_limit 30" do
@@ -80,8 +80,8 @@ RSpec.describe PlanEntitlements do
       expect(ent.scenario_limit).to eq(Float::INFINITY)
     end
 
-    it "returns ai_daily_token_limit 50000" do
-      expect(ent.ai_daily_token_limit).to eq(50_000)
+    it "returns ai_daily_token_limit 500000" do
+      expect(ent.ai_daily_token_limit).to eq(500_000)
     end
 
     it "returns ai_draft_daily_limit 30" do
@@ -109,8 +109,8 @@ RSpec.describe PlanEntitlements do
       expect(ent.scenario_limit).to eq(Float::INFINITY)
     end
 
-    it "returns ai_daily_token_limit 200000" do
-      expect(ent.ai_daily_token_limit).to eq(200_000)
+    it "returns ai_daily_token_limit 1000000" do
+      expect(ent.ai_daily_token_limit).to eq(1_000_000)
     end
 
     it "returns ai_draft_daily_limit 100" do

@@ -148,14 +148,16 @@ RSpec.describe AiUsage, type: :model do
     end
 
     it "VERIFY-07: caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
-      # Exhaust tokens cap fully for a Pro user (token limit 10_000).
+      # Exhaust tokens cap fully for a Pro user (real per-tier cap, read from
+      # PlanEntitlements so this stays valid when the tier limit changes).
       pro2 = create(:user, role: :client, plan: Plan.find_by(name: "pro") || create(:plan))
-      described_class.create!(user: pro2, usage_date: Date.current, tokens_used: 10_000)
+      pro_token_cap = PlanEntitlements.for(pro2).ai_daily_token_limit
+      described_class.create!(user: pro2, usage_date: Date.current, tokens_used: pro_token_cap)
 
       # Tokens are at cap, but drafts are still 0 → charge_draft! succeeds.
       expect(described_class.current_drafts_count(pro2)).to eq(0)
       expect(described_class.charge_draft!(pro2)).to eq(1)
-      expect(described_class.find_by(user_id: pro2.id, usage_date: Date.current).tokens_used).to eq(10_000)
+      expect(described_class.find_by(user_id: pro2.id, usage_date: Date.current).tokens_used).to eq(pro_token_cap)
 
       # Now exhaust drafts cap on a separate Pro user; tokens stay at 0 and charge! still works.
       other = create(:user, role: :client, plan: Plan.find_by(name: "pro") || create(:plan))

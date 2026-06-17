@@ -48,7 +48,7 @@ module PlanEntitlements
     "pro" => {
       device_limit:         10,
       scenario_limit:       25,
-      ai_daily_token_limit: 10_000,
+      ai_daily_token_limit: 200_000,
       ai_draft_daily_limit: 30,
       device_sharing:       true,
       ai_access:            true
@@ -56,7 +56,7 @@ module PlanEntitlements
     "advanced" => {
       device_limit:         50,
       scenario_limit:       INF,
-      ai_daily_token_limit: 50_000,
+      ai_daily_token_limit: 500_000,
       ai_draft_daily_limit: 30,
       device_sharing:       true,
       ai_access:            true
@@ -64,7 +64,7 @@ module PlanEntitlements
     "business" => {
       device_limit:         INF,
       scenario_limit:       INF,
-      ai_daily_token_limit: 200_000,
+      ai_daily_token_limit: 1_000_000,
       ai_draft_daily_limit: 100,
       device_sharing:       true,
       ai_access:            true
