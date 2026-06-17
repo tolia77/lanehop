@@ -46,6 +46,11 @@ class Scenarios::DraftsController < ApplicationController
     end
 
     locale = resolve_locale_from_request
+    # Target OS for the generated commands. The device-control panel sends the
+    # connected device's platform; the device-less /scenarios page omits it and
+    # the renderer falls back to portable guidance. Free-form client string —
+    # the renderer validates (matches only known platforms, else fallback).
+    platform = params[:platform].to_s.strip.presence
 
     # Draft cap pre-check (D-09) — refuse before paying OpenRouter.
     # Free users (ai_draft_daily_limit 0) are refused here with 402
@@ -58,7 +63,7 @@ class Scenarios::DraftsController < ApplicationController
     AiUsage.refuse_if_exceeded!(current_user)
 
     messages = [
-      { role: "system", content: Scenarios::SystemPromptRenderer.call(locale: locale) },
+      { role: "system", content: Scenarios::SystemPromptRenderer.call(locale: locale, platform: platform) },
       { role: "user",   content: prompt }
     ]
     response_format = {

@@ -93,4 +93,43 @@ RSpec.describe Scenarios::SystemPromptRenderer do
       expect(a).to eq(b)
     end
   end
+
+  describe ".call(platform:)" do
+    it "targets Windows and emits Windows-native hints when platform is windows" do
+      prompt = described_class.call(locale: :en, platform: "windows")
+
+      expect(prompt).to include("target endpoint runs Windows")
+      expect(prompt).to include("systeminfo")
+      expect(prompt).to include("tasklist")
+      # Must NOT steer the model toward Linux-only tooling.
+      expect(prompt).not_to include("journalctl")
+      expect(prompt).not_to include("systemctl status")
+    end
+
+    it "targets Linux and emits Linux-native hints when platform is linux" do
+      prompt = described_class.call(locale: :en, platform: "linux")
+
+      expect(prompt).to include("target endpoint runs Linux")
+      expect(prompt).to include("journalctl")
+      expect(prompt).not_to include("systeminfo")
+    end
+
+    it "is case-insensitive on the platform value" do
+      expect(described_class.call(platform: "Windows")).to include("Windows")
+      expect(described_class.call(platform: "WINDOWS")).to include("systeminfo")
+    end
+
+    it "falls back to portable POSIX/Linux guidance when platform is nil" do
+      prompt = described_class.call(locale: :en, platform: nil)
+
+      expect(prompt).to include("target operating system is not specified")
+      expect(prompt).to include("journalctl")
+    end
+
+    it "falls back to portable guidance for an unrecognized platform" do
+      prompt = described_class.call(locale: :en, platform: "plan9")
+
+      expect(prompt).to include("target operating system is not specified")
+    end
+  end
 end
