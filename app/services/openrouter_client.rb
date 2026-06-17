@@ -29,7 +29,7 @@ class OpenRouterClient
   class RateLimitError  < OpenRouterError; end
 
   # Constants (D-02, AGENT-08, AGENT-09)
-  DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "anthropic/claude-haiku-4.5").freeze
+  DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.6").freeze
 
   # AGENT-08: single source of truth for the operator-selectable model
   # allowlist. AssistantChannel#allowed_models reads this constant
