@@ -59,4 +59,31 @@ RSpec.describe ScenarioRunStep, type: :model do
       expect(step).to be_valid
     end
   end
+
+  describe "belongs_to :scenario_run, touch: true" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    it "bumps the parent scenario_run updated_at when a step is created" do
+      # Record updated_at at the point the run exists, then travel forward
+      # so the DB timestamp on the touch is observably newer.
+      original_updated_at = run.updated_at
+
+      travel 10.seconds do
+        described_class.create!(base_attrs(step_index: 1))
+        run.reload
+        expect(run.updated_at).to be > original_updated_at
+      end
+    end
+
+    it "bumps the parent scenario_run updated_at when a step is updated" do
+      step = described_class.create!(base_attrs(step_index: 2))
+      original_updated_at = run.reload.updated_at
+
+      travel 10.seconds do
+        step.update!(status: "success")
+        run.reload
+        expect(run.updated_at).to be > original_updated_at
+      end
+    end
+  end
 end

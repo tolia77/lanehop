@@ -111,4 +111,36 @@ RSpec.describe Plan, type: :model do
       expect(described_class::NAMES.sort).to eq(PlanEntitlements::PLAN_LIMITS.keys.sort)
     end
   end
+
+  describe "dependent: :restrict_with_error" do
+    it "prevents destroying a plan that has an associated user" do
+      plan = Plan.find_by(name: "pro")
+      create(:user, plan: plan)
+
+      result = plan.destroy
+      expect(result).to be false
+      expect(plan.errors).to be_present
+      expect(Plan.find_by(id: plan.id)).not_to be_nil
+    end
+
+    it "prevents destroying a plan that has an associated subscription" do
+      plan = Plan.find_by(name: "pro")
+      create(:subscription, plan: plan)
+
+      result = plan.destroy
+      expect(result).to be false
+      expect(plan.errors).to be_present
+      expect(Plan.find_by(id: plan.id)).not_to be_nil
+    end
+  end
+
+  describe ".free" do
+    it "returns the plan named 'free'" do
+      expect(described_class.free).to eq(Plan.find_by(name: "free"))
+    end
+
+    it "returns a Plan instance" do
+      expect(described_class.free).to be_a(Plan)
+    end
+  end
 end

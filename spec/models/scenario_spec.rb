@@ -133,4 +133,40 @@ RSpec.describe Scenario, type: :model do
       expect(intent["reason"]).to eq(verdict.reason.to_s)
     end
   end
+
+  describe "#nullify_ai_token_count_unless_ai (before_save)" do
+    it "nullifies created_via_ai_token_count when created_via_ai is false" do
+      scenario = described_class.create!(
+        user:                        user,
+        name:                        "manual-scenario",
+        command_steps:               [ step_attrs ],
+        created_via_ai:              false,
+        created_via_ai_token_count:  42
+      )
+      expect(scenario.reload.created_via_ai_token_count).to be_nil
+    end
+
+    it "preserves created_via_ai_token_count when created_via_ai is true" do
+      scenario = described_class.create!(
+        user:                        user,
+        name:                        "ai-scenario",
+        command_steps:               [ step_attrs ],
+        created_via_ai:              true,
+        created_via_ai_token_count:  150
+      )
+      expect(scenario.reload.created_via_ai_token_count).to eq(150)
+    end
+
+    it "also nullifies on update when created_via_ai is changed to false" do
+      scenario = described_class.create!(
+        user:                        user,
+        name:                        "ai-then-manual",
+        command_steps:               [ step_attrs ],
+        created_via_ai:              true,
+        created_via_ai_token_count:  200
+      )
+      scenario.update!(created_via_ai: false)
+      expect(scenario.reload.created_via_ai_token_count).to be_nil
+    end
+  end
 end
