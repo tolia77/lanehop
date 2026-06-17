@@ -158,7 +158,8 @@ class AuthController < ApplicationController
           # Only cascade-revoke if session was revoked more than 30 seconds ago
           # (recent revocation is likely a concurrent refresh race, not token theft)
           if session.updated_at < 30.seconds.ago
-            Session.where(user_id: user_id, session_key: session_key).update_all(status: "revoked")
+            # TODO: enable when fixed
+            # Session.where(user_id: user_id, session_key: session_key).update_all(status: "revoked")
           end
           render_error("unauthorized", "Session revoked", status: :unauthorized)
           return
