@@ -82,6 +82,14 @@ RSpec.describe IrreversibleIntentCatalog do
       # so the order of `-R` and `777` in argv must not affect detection.
       expect(described_class.irreversible?(binary: "chmod", args: [ "777", "-R", "/etc" ])).to be true
     end
+
+    it "flags `rm -rf /home` (literal top-level — all user homes)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/home" ])).to be true
+    end
+
+    it "flags `rm -rf /root/logs` (subpath of a monolithic root)" do
+      expect(described_class.irreversible?(binary: "rm", args: [ "-rf", "/root/logs" ])).to be true
+    end
   end
 
   describe ".irreversible? (negative cases — newly allowed-by-policy: route to operator confirm)" do
