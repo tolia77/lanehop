@@ -199,7 +199,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_06_01_000001) do
     t.uuid "plan_id", null: false
     t.string "locale", default: "en", null: false
     t.index ["plan_id"], name: "index_users_on_plan_id"
-    t.check_constraint "locale::text = ANY (ARRAY['en'::character varying::text, 'uk'::character varying::text])", name: "users_locale_check"
+    t.check_constraint "locale::text = ANY (ARRAY['en'::character varying, 'uk'::character varying]::text[])", name: "users_locale_check"
   end
 
   add_foreign_key "ai_sessions", "devices", on_delete: :nullify
