@@ -375,7 +375,8 @@ RSpec.describe AgentRunner do
 
       expect(captured_messages).to be_an(Array)
       expect(captured_messages.first[:role]).to eq("system")
-      expect(captured_messages.first[:content]).to include("Allowed read-only commands on this linux desktop:")
+      expect(captured_messages.first[:content]).to include("single linux desktop")
+      expect(captured_messages.first[:content]).not_to include("Allowed read-only commands")
       expect(captured_messages[1][:role]).to eq("user")
       expect(captured_messages[1][:content]).to eq("list /tmp")
     end
@@ -402,36 +403,32 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: system prompt platform allowlist injection (D-05)" do
+  describe "system prompt platform injection" do
     let(:linux_device)   { create(:device, user: user, platform_name: "linux") }
     let(:windows_device) { create(:device, user: user, platform_name: "windows") }
 
-    it "interpolates linux platform_name and the linux allow-list keys" do
+    it "interpolates the linux platform and never leaks an allow-list" do
       runner = AgentRunner.new(
         user: user, device: linux_device, prompt: "go",
         model: "anthropic/claude-sonnet-4.6", session_token: SecureRandom.uuid, openrouter_client: client
       )
       system_msg = runner.instance_variable_get(:@messages)[0][:content]
-      expect(system_msg).to include("Allowed read-only commands on this linux desktop:")
-      expect(system_msg).to include("ls")
-      expect(system_msg).to include("cat")
-      expect(system_msg).to include("grep")
-      expect(system_msg).not_to include(", rm,")
-      expect(system_msg).not_to include(", sudo,")
+      expect(system_msg).to include("single linux desktop")
+      expect(system_msg).to include("ANY command")
+      expect(system_msg).not_to include("Allowed read-only commands")
     end
 
-    it "interpolates windows platform_name and the windows pathmap keys" do
+    it "interpolates the windows platform" do
       runner = AgentRunner.new(
         user: user, device: windows_device, prompt: "go",
         model: "anthropic/claude-sonnet-4.6", session_token: SecureRandom.uuid, openrouter_client: client
       )
       system_msg = runner.instance_variable_get(:@messages)[0][:content]
-      expect(system_msg).to include("Allowed read-only commands on this windows desktop:")
-      expect(system_msg).to include("tasklist")
-      expect(system_msg).to include("findstr")
+      expect(system_msg).to include("single windows desktop")
+      expect(system_msg).not_to include("Allowed read-only commands")
     end
 
-    it "falls back to unknown platform with empty allowlist when platform_name is nil" do
+    it "falls back to unknown platform when platform_name is nil" do
       nil_platform_device = build(:device, user: user, platform_name: nil)
       nil_platform_device.save!(validate: false)
       runner = AgentRunner.new(
@@ -439,7 +436,7 @@ RSpec.describe AgentRunner do
         model: "anthropic/claude-sonnet-4.6", session_token: SecureRandom.uuid, openrouter_client: client
       )
       system_msg = runner.instance_variable_get(:@messages)[0][:content]
-      expect(system_msg).to include("Allowed read-only commands on this unknown desktop: (none).")
+      expect(system_msg).to include("single unknown desktop")
     end
   end
 
@@ -505,8 +502,8 @@ RSpec.describe AgentRunner do
         type: "requires_confirmation",
         confirmation_id: "abc",
         label: "Run",
-        reason: :deny_list,
-        zone: "deny_list"
+        reason: :operator_review,
+        zone: "outside_list"
       )
       expect(one.size).to eq(1)
       expect(one[0][:type]).to eq("requires_confirmation")

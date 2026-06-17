@@ -36,7 +36,9 @@ module CommandPolicy
 
   # SAFETY-01: read-only allow-list. Platform-agnostic; resolved to absolute
   # paths via BINARY_PATHS below. Order is alphabetical for diff-friendliness.
-  # Still consumed by agent_runner.rb (allowlist hint in live-agent prompt).
+  # NOTE: no longer surfaced to the live agent — the prompt deliberately hides
+  # the auto-approve set. Retained as the documented read-only baseline and as
+  # an input to the command_policy version snapshot.
   ALLOW_LIST = %w[
     cat df du env file find free grep head id
     ls ps pwd stat tail top uname uptime wc which whoami
@@ -79,11 +81,10 @@ module CommandPolicy
       "wc"       => "/usr/bin/wc",
       "which"    => "/usr/bin/which",
       "whoami"   => "/usr/bin/whoami",
-      # Statefully-mutating common tools. They were previously on a separate
-      # DENY_LIST; that classification was dropped because the resulting policy
-      # decision (:needs_confirm) was identical to :outside_list. Keep them in
-      # the pathmap so they resolve under the strict-PATH guarantee instead of
-      # falling through to runtime path resolution.
+      # Statefully-mutating common tools. Kept in the pathmap so they resolve
+      # under the strict-PATH guarantee instead of falling through to runtime
+      # path resolution; like everything non-read-only they route to operator
+      # confirmation.
       "chmod"    => "/usr/bin/chmod",
       "chown"    => "/usr/bin/chown",
       "dd"       => "/usr/bin/dd",

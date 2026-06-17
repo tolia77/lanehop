@@ -183,16 +183,15 @@ RSpec.describe OpenRouterClient do
     end
   end
 
-  describe "Phase 19: SYSTEM_PROMPT_TEMPLATE interpolation (D-05)" do
-    it "contains the platform and allowlist interpolation points" do
+  describe "SYSTEM_PROMPT_TEMPLATE interpolation" do
+    it "contains the platform interpolation point and no allowlist placeholder" do
       expect(described_class::SYSTEM_PROMPT_TEMPLATE).to include("%{platform}")
-      expect(described_class::SYSTEM_PROMPT_TEMPLATE).to include("%{allowlist}")
+      expect(described_class::SYSTEM_PROMPT_TEMPLATE).not_to include("%{allowlist}")
     end
 
-    it "contains the locked allowed-commands line shape" do
-      expect(described_class::SYSTEM_PROMPT_TEMPLATE).to match(
-        /Allowed read-only commands on this %\{platform\} desktop: %\{allowlist\}\./
-      )
+    it "tells the agent it may run any command and does not advertise an allow-list" do
+      expect(described_class::SYSTEM_PROMPT_TEMPLATE).to include("ANY command")
+      expect(described_class::SYSTEM_PROMPT_TEMPLATE).not_to include("Allowed read-only commands")
     end
 
     it "still contains the AGENT-09 locale directive" do
@@ -200,8 +199,8 @@ RSpec.describe OpenRouterClient do
     end
 
     it "format(...) produces an interpolated, non-frozen String" do
-      out = format(described_class::SYSTEM_PROMPT_TEMPLATE, platform: "linux", allowlist: "ls, cat, grep")
-      expect(out).to include("Allowed read-only commands on this linux desktop: ls, cat, grep.")
+      out = format(described_class::SYSTEM_PROMPT_TEMPLATE, platform: "linux")
+      expect(out).to include("single linux desktop")
       expect(out).not_to be_frozen
     end
   end

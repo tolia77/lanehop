@@ -63,24 +63,13 @@ class AgentRunner
 
     @terminated     = false  # STREAM-06; flipped by broadcast_done / broadcast_error
 
-    # System-prompt allow-list hint. The policy's silent-allow set is Linux-
-    # only (CommandPolicy gates the allow-list check on linux_platform); on
-    # Windows every recognised binary needs operator confirmation. So:
-    #   - linux:   ALLOW_LIST ∩ pathmap   (what runs without prompting)
-    #   - windows: pathmap.keys           (informational; all confirm-gated)
-    platform = @device.platform_name.to_s
-    pathmap  = CommandPolicy::BINARY_PATHS[platform] || {}
-    allowlist_keys =
-      if platform == "linux"
-        (CommandPolicy::ALLOW_LIST & pathmap.keys).sort
-      else
-        pathmap.keys.sort
-      end
-    platform_label = platform.presence || "unknown"
-    allowlist_str  = allowlist_keys.empty? ? "(none)" : allowlist_keys.join(", ")
+    # The agent is deliberately NOT told which commands auto-approve: it may
+    # propose any command, and CommandPolicy gates anything non-read-only behind
+    # operator confirmation at dispatch time. Only the platform is injected so
+    # the model uses OS-native command syntax.
+    platform_label = @device.platform_name.to_s.presence || "unknown"
     system_content = format(OpenRouterClient::SYSTEM_PROMPT_TEMPLATE,
-      platform: platform_label,
-      allowlist: allowlist_str)
+      platform: platform_label)
 
     @messages = [ { role: "system", content: system_content } ] +
                 Array(history) +

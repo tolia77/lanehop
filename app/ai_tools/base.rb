@@ -204,7 +204,9 @@ module AiTools
     end
 
     def build_requires_confirmation_envelope(args, verdict, confirmation_id, tool_call_id)
-      zone = verdict.reason == :deny_list ? "deny_list" : "outside_list"
+      # All confirm-gated commands share one zone; the legacy :deny_list
+      # classification was removed with the deny-list (intent-based policy v2.0.0).
+      zone = "outside_list"
       display = confirmation_display(args)
       {
         type: "requires_confirmation",
