@@ -126,5 +126,10 @@ RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request
 
     expect(response.status).to eq(429)
     expect(response.headers["Retry-After"]).to be_present
+    expect(response.headers["Retry-After"].to_i).to be > 0
+    body = JSON.parse(response.body)
+    expect(body["error"]).to eq("rate_limited")
+    expect(body["retry_after"]).to be_a(Integer)
+    expect(body["retry_after"]).to be > 0
   end
 end
