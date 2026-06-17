@@ -12,6 +12,7 @@ require "rails_helper"
 # requests 1..10 are NOT 429, request 11 IS 429 with Retry-After + JSON body.
 RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request do
   include AuthHelpers
+  include ActiveSupport::Testing::TimeHelpers
 
   around(:each) do |example|
     # Swap rack-attack's cache to a fresh in-memory store so request counters
@@ -21,7 +22,13 @@ RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request
     prev_enabled        = Rack::Attack.enabled
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
     Rack::Attack.enabled = true
-    example.run
+    # Freeze time for the whole example so the 11-request burst always lands in a
+    # single 60s throttle window. Rack::Attack buckets counters by
+    # (Time.now.to_i / period); under full-suite load the burst could otherwise
+    # straddle a window boundary, reset the counter, and the 11th never trips 429.
+    # This makes the throttle assertions deterministic regardless of machine speed
+    # or random spec ordering (config.order = :random).
+    freeze_time { example.run }
   ensure
     Rack::Attack.cache.store = prev_store
     Rack::Attack.enabled     = prev_enabled
