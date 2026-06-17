@@ -3,7 +3,14 @@
 require "rails_helper"
 
 RSpec.describe "Rails.application.config.filter_parameters" do
-  let(:filters) { Rails.application.config.filter_parameters }
+  # Snapshot the raw config array at describe-block evaluation time (file
+  # load), before any request spec or ActionCable harness triggers
+  # Rails.application.env_config, which calls
+  # config.filter_parameters.replace(...) to compile the symbols into a
+  # single Regexp in-place. Using a load-time dup keeps this spec isolated
+  # from that shared-state mutation (mirrors filter_parameter_logging_spec.rb).
+  snapshot = Rails.application.config.filter_parameters.dup
+  let(:filters) { snapshot }
 
   it "includes the existing auth-related filters" do
     expect(filters).to include(:passw, :email, :secret, :token, :_key)
