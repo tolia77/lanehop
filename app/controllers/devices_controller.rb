@@ -18,10 +18,15 @@ class DevicesController < ApplicationController
       return
     end
 
-    devices = build_device_query(Device.all)
+    devices = build_device_query(Device.all.preload(:user))
     result = paginate(apply_sort(devices, allowed_columns: SORTABLE_COLUMNS))
 
-    render_success(result[:records], meta: result[:meta])
+    render_success(
+      ActiveModelSerializers::SerializableResource.new(
+        result[:records], each_serializer: DeviceSerializer
+      ).as_json,
+      meta: result[:meta]
+    )
   end
 
   # GET /devices/me
