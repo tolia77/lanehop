@@ -205,17 +205,27 @@ module AiTools
 
     def build_requires_confirmation_envelope(args, verdict, confirmation_id, tool_call_id)
       zone = verdict.reason == :deny_list ? "deny_list" : "outside_list"
+      display = confirmation_display(args)
       {
         type: "requires_confirmation",
         confirmation_id: confirmation_id,
         tool_call_id: tool_call_id,
         label: self.class::HUMAN_LABEL,
-        command: args[:binary],
-        args: args[:args] || [],
-        cwd: args[:cwd],
+        command: display[:command],
+        args: display[:args] || [],
+        cwd: display[:cwd],
         reason: verdict.reason,
         zone: zone
       }
+    end
+
+    # Human-readable command preview for the confirmation/tool cards. The
+    # frontend renders `$ {command} {args}`, which is shaped for run_command's
+    # binary/args/cwd. Structured tools (e.g. kill_process, whose arguments are
+    # a single pid) override this so the card shows a meaningful preview instead
+    # of a bare `$`. Returning a Hash with :command, :args, :cwd keys.
+    def confirmation_display(args)
+      { command: args[:binary], args: args[:args] || [], cwd: args[:cwd] }
     end
 
     def build_payload(_args)

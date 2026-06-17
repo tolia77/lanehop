@@ -199,6 +199,12 @@ RSpec.describe AiTools::Base do
       expect(described_class.private_instance_methods(false)).to include(:policy_verdict)
     end
 
+    it "default confirmation_display returns the run_command binary/args/cwd shape" do
+      tool = Phase19BaseTool.new(device: device)
+      display = tool.send(:confirmation_display, { binary: "ls", args: ["-la"], cwd: "/tmp" })
+      expect(display).to eq({ command: "ls", args: ["-la"], cwd: "/tmp" })
+    end
+
     it "default policy_verdict delegates to CommandPolicy.evaluate" do
       tool = Phase19BaseTool.new(device: device)
       expect(CommandPolicy).to receive(:evaluate).with(

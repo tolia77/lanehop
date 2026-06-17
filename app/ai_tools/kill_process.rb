@@ -36,6 +36,13 @@ module AiTools
       { command: "terminal.killProcess", payload: { pid: args[:pid] } }
     end
 
+    # kill_process has no binary/args/cwd -- just a pid. Render the confirmation
+    # and tool cards as `$ kill <pid>` rather than the empty `$` the default
+    # run_command-shaped display would produce.
+    def confirmation_display(args)
+      { command: "kill", args: [ args[:pid] ] }
+    end
+
     def parse_response(response)
       {
         killed: response.dig(:result, :killed),

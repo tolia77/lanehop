@@ -78,6 +78,24 @@ RSpec.describe AiTools::KillProcess do
     end
   end
 
+  describe "#confirmation_display (card preview)" do
+    it "renders as `kill <pid>` instead of the empty run_command shape" do
+      display = tool.send(:confirmation_display, { pid: 19648 })
+      expect(display).to eq({ command: "kill", args: [ 19648 ] })
+    end
+
+    it "feeds a non-empty command into the requires_confirmation envelope" do
+      verdict = CommandPolicy::Verdict.new(
+        decision: :needs_confirm, reason: :destructive_tool, resolved_binary: nil
+      )
+      envelope = tool.send(
+        :build_requires_confirmation_envelope, { pid: 19648 }, verdict, "conf-1", "tc-1"
+      )
+      expect(envelope[:command]).to eq("kill")
+      expect(envelope[:args]).to eq([ 19648 ])
+    end
+  end
+
   describe "#policy_verdict (Phase 19 / D-03)" do
     let(:device) { instance_double("Device", platform_name: "linux") }
     let(:tool)   { described_class.new(device: device) }
