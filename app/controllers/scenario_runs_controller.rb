@@ -19,13 +19,13 @@ class ScenarioRunsController < ApplicationController
     render_success(ActiveModelSerializers::SerializableResource.new(@run, serializer: ScenarioRunSerializer).as_json)
   end
 
-  # AUDIT-05 / D-14: hard-delete one run; cascades scenario_run_steps via FK on_delete: :cascade.
+  # Hard-delete one run; cascades scenario_run_steps via FK on_delete: :cascade.
   def destroy
     @run.destroy!
     head :no_content
   end
 
-  # AUDIT-05 / D-14: mass-purge for current_user. Admin CANNOT block self-purge.
+  # Mass-purge for current_user. Admin CANNOT block self-purge.
   def destroy_all
     ScenarioRun.where(user_id: current_user.id).destroy_all
     head :no_content

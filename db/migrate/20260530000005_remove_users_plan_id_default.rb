@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# CR-01: Drop the literal free-plan UUID default on users.plan_id.
+# Drop the literal free-plan UUID default on users.plan_id.
 #
 # Migration 20260530000002 baked the dev free-plan UUID into the column default.
 # Plan ids are gen_random_uuid(), so that literal does not exist after db:schema:load

@@ -56,7 +56,7 @@ RSpec.describe "/scenario-runs", type: :request do
       expect(data["step_count"]).to eq(3)
     end
 
-    it "returns 404 for cross-user access (AUDIT-05 GDPR posture, not 403)" do
+    it "returns 404 for cross-user access (GDPR posture, not 403)" do
       get "/scenario-runs/#{other_run.id}", headers: owner_headers
       expect(response).to have_http_status(:not_found)
       expect_error_envelope(code: "not_found")

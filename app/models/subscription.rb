@@ -35,18 +35,18 @@ class Subscription < ApplicationRecord
   end
 
   # Transitions to upgrading (active→upgrading before a plan change).
-  # Used by the upgrade orchestration (Plan 06) to guard against mid-upgrade Free revert.
+  # Used by the upgrade orchestration to guard against mid-upgrade Free revert.
   def mark_upgrading!
     update!(state: :upgrading)
   end
 
-  # Transitions to expired (used by the period-end reconciliation job, Phase 32).
+  # Transitions to expired (used by the period-end reconciliation job).
   def expire!
     update!(state: :expired)
   end
 
   # Updates period_end only; state is left unchanged (active row stays active).
-  # Only for recurring-success on an already-active row (D-10).
+  # Only for recurring-success on an already-active row.
   # Do NOT call this on a past_due row — use activate! instead to recover state.
   def extend_period!(period_end:)
     update!(period_end: period_end)

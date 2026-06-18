@@ -2,7 +2,7 @@
 
 require "rails_helper"
 
-# Phase-18 acceptance test. Exercises the full pipeline end-to-end:
+# End-to-end pipeline test. Exercises the full path:
 #
 #   AssistantChannel#run_prompt
 #     -> Thread.new { AgentRunner#run }
@@ -11,17 +11,11 @@ require "rails_helper"
 #       -> stubbed CommandBridge.dispatch (canned desktop response)
 #         -> ActionCable.server.broadcast (intercepted -> `captured`)
 #
-# After this spec lands, ALL FIVE Phase-18 broadcast types are exercised
-# (token, tool_call_start, tool_call_result, done, error) and the TWO RESERVED
-# types (requires_confirmation, quota_warning) are proven absent across all
-# captured broadcasts. AGENT-11 thread-kill timing is verified under 1.5 s.
-#
-# No production code is modified by this plan. Only the OpenRouter and
-# CommandBridge boundaries are stubbed; everything in between (AssistantChannel,
-# AgentRunner, AiTools registry + concrete tools, broadcast envelope assembly)
-# runs as production code.
+# Only the OpenRouter and CommandBridge boundaries are stubbed; everything in
+# between (AssistantChannel, AgentRunner, AiTools registry + concrete tools,
+# broadcast envelope assembly) runs as production code.
 
-RSpec.describe "Assistant pipeline (Phase 18)" do
+RSpec.describe "Assistant pipeline" do
   # The channel-test DSL (`stub_connection`, `subscribe`, `subscription`,
   # `transmissions`, `perform`) is provided by `RSpec.describe ChannelClass,
   # type: :channel`. The outer describe above is a plain string group used
@@ -78,8 +72,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       subscription.instance_variable_get(:@agent_thread)&.join(timeout)
     end
 
-    # Test 1: multi-turn pipeline happy path (AGENT-02)
-    describe "happy multi-turn path (AGENT-02)" do
+    describe "happy multi-turn path" do
       it "emits tool_call_start -> tool_call_result -> token -> done(completed)" do
         tc = {
           "id" => "tc-1",
@@ -119,8 +112,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # Test 2: broadcast envelope contract (STREAM-02 + STREAM-04)
-    describe "broadcast envelope contract (STREAM-02 / STREAM-04)" do
+    describe "broadcast envelope contract" do
       it "every broadcast carries monotone seq and a UUID session_token matching the accepted envelope" do
         allow(client).to receive(:stream_chat_completion) do |**_kwargs, &block|
           block&.call(:token, "hi")
@@ -138,7 +130,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
         expect(tokens.length).to eq(1)
         expect(tokens.first).to match(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/)
 
-        # STREAM-04: the channel-side `accepted` transmit MUST carry the same
+        # The channel-side `accepted` transmit MUST carry the same
         # session_token that the broadcasts carry.
         accepted = transmissions.find { |t| t["type"] == "accepted" }
         expect(accepted).not_to be_nil
@@ -146,8 +138,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # Test 3: STREAM-03 reserved types are NEVER emitted in Phase 18
-    describe "reserved types stay reserved (STREAM-03 defensive)" do
+    describe "reserved types stay reserved" do
       it "never emits requires_confirmation or quota_warning across happy/tool/error paths" do
         # Drive three different scenarios into the same captured stream so the
         # negative assertion holds across the union of paths.
@@ -190,20 +181,18 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
         join_runner_thread
 
         types = captured.map { |_, p| p[:type] }
-        # The two reserved Phase-19 broadcast types appear nowhere across all
-        # three scenarios. Plan 19 will lift this negative for those two
-        # specific types (and only those two).
+        # The two reserved broadcast types appear nowhere across all three
+        # scenarios.
         expect(types).not_to include("requires_confirmation")
         expect(types).not_to include("quota_warning")
-        # Sanity: the surface that DID get exercised covers every Phase-18 type
+        # Sanity: the surface that DID get exercised covers every broadcast type
         # that any branch of the loop can emit.
         expect(types).to include("token", "tool_call_start", "tool_call_result", "done", "error")
       end
     end
 
-    # Test 4: AGENT-10 openrouter mid-stream error -> exactly one error,
-    # source: openrouter, no retry.
-    describe "openrouter mid-stream error (AGENT-10)" do
+    # Exactly one error, source: openrouter, no retry.
+    describe "openrouter mid-stream error" do
       it "emits exactly one error broadcast with source=openrouter and does not retry" do
         allow(client).to receive(:stream_chat_completion).and_raise(
           OpenRouterClient::MidStreamError, "model upstream timeout"
@@ -220,8 +209,7 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # Test 5: D-08 sequential multi-tool dispatch within a single turn
-    describe "sequential multi-tool-call dispatch (D-08)" do
+    describe "sequential multi-tool-call dispatch" do
       it "dispatches and broadcasts two tool_calls in order: start(a) -> result(a) -> start(b) -> result(b)" do
         tc1 = {
           "id" => "tc-a",
@@ -267,9 +255,9 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
       end
     end
 
-    # Test 6: AGENT-11 / STREAM-06 unsubscribed mid-stream -- thread killed
-    # under 1.5 s and a terminating broadcast is emitted by the ensure block.
-    describe "unsubscribed mid-stream (AGENT-11 / STREAM-06)" do
+    # Unsubscribed mid-stream -- thread killed under 1.5 s and a terminating
+    # broadcast is emitted by the ensure block.
+    describe "unsubscribed mid-stream" do
       it "kills the agent thread within 1.5 s and the ensure block emits a terminator" do
         # The OpenRouter mock signals when it has actually entered its long
         # sleep; the test then waits on that latch before issuing the kill.
@@ -293,19 +281,19 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
         # the wait at 2 s so a regression here cannot wedge the suite.
         expect(entered_long_sleep.wait(2.0)).to be(true)
 
-        # AGENT-11: unsubscribe -> AssistantChannel#unsubscribed runs
+        # unsubscribe -> AssistantChannel#unsubscribed runs
         # @agent_thread.kill + join(1.0).
         start_t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         subscription.unsubscribe_from_channel
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_t
 
-        # 1.0 s join cap + a small overhead for the kill propagation. AGENT-11
-        # contract: "kill within 1 second"; we allow 1.5 s here to absorb CI
+        # 1.0 s join cap + a small overhead for the kill propagation. The
+        # contract is "kill within 1 second"; we allow 1.5 s here to absorb CI
         # scheduler jitter on a busy host.
         expect(elapsed).to be < 1.5
         expect(thread.alive?).to be false
 
-        # STREAM-06: the runner's ensure block guarantees a terminator
+        # The runner's ensure block guarantees a terminator
         # broadcast (either a normal done/error or the fail-safe internal
         # error: "agent thread exited unexpectedly"). The invariant is that
         # AT LEAST ONE such broadcast was emitted before the thread unwound.
@@ -315,12 +303,12 @@ RSpec.describe "Assistant pipeline (Phase 18)" do
     end
   end
 
-  # D-07: concurrent agent threads per device. The channel-test DSL above
+  # Concurrent agent threads per device. The channel-test DSL above
   # covers a single subscription at a time. To verify that two AgentRunner
   # instances on the same (user, device) produce DISJOINT session_tokens and
   # PER-RUNNER monotone seq counters (no shared global counter), we
   # instantiate two AgentRunners directly and run them in two threads.
-  describe "concurrent runners for the same (user, device) (D-07)" do
+  describe "concurrent runners for the same (user, device)" do
     let(:user)     { create(:user) }
     let(:device)   { create(:device, user: user, platform_name: "linux") }
     let(:captured) { [] }

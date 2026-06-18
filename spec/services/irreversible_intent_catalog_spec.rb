@@ -35,7 +35,7 @@ RSpec.describe IrreversibleIntentCatalog do
       expect(described_class.ids).to eq(IRREVERSIBLE_EXPECTED_IDS)
     end
 
-    it "returns a frozen array (single source-of-truth for Plan 22.02 parity test)" do
+    it "returns a frozen array (frozen so the parity test can rely on it)" do
       expect(described_class.ids.frozen?).to be true
     end
   end
@@ -78,7 +78,7 @@ RSpec.describe IrreversibleIntentCatalog do
     end
 
     it "flags `chmod 777 -R /etc` (commutative arg order)" do
-      # T-22-04 mitigation: arg_match + arg2_match are both args.any?-based,
+      # arg_match + arg2_match are both args.any?-based,
       # so the order of `-R` and `777` in argv must not affect detection.
       expect(described_class.irreversible?(binary: "chmod", args: [ "777", "-R", "/etc" ])).to be true
     end

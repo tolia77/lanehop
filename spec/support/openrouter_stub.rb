@@ -2,7 +2,7 @@
 
 # OpenRouterStub
 # Minimal SSE response fixtures for OpenRouterClient specs. The stream shapes
-# follow OpenRouter / OpenAI streaming contract per RESEARCH RF-3:
+# follow the OpenRouter / OpenAI streaming contract:
 #
 #   - data lines: `data: <json>\n\n`
 #   - end-of-stream sentinel: `data: [DONE]\n\n` (application-level, not
@@ -46,7 +46,7 @@ module OpenRouterStub
   # Single tool_call whose function.arguments JSON is split across `chunks`
   # deltas at the same index. Only the first chunk carries `id` +
   # `function.name`; subsequent chunks carry only `function.arguments` slices.
-  # Verifies RF-3's index-keyed accumulator across multi-chunk reconstruction.
+  # Exercises the index-keyed accumulator across multi-chunk reconstruction.
   def split_tool_call_stream(name:, arguments_json:, chunks: 5, id: "call_x", finish_reason: "tool_calls")
     lines = []
     slice_size = (arguments_json.length / chunks.to_f).ceil
@@ -87,7 +87,7 @@ module OpenRouterStub
       done_line
   end
 
-  # Mid-stream error envelope (AGENT-10 / RF-3): HTTP 200 + finish_reason "error".
+  # Mid-stream error envelope: HTTP 200 + finish_reason "error".
   def mid_stream_error_stream(message: "upstream model timed out")
     data_line(
       "id" => "x", "object" => "chat.completion.chunk",

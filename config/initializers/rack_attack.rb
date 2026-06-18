@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# Phase 23 (AI-08): per-user rate limit for POST /scenarios/drafts.
+# Per-user rate limit for POST /scenarios/drafts.
 #
 # The throttle fires BEFORE the controller's `authenticate_user!` runs, so the
 # discriminator (user identity) is derived directly from the JWT bearer token
 # inside the throttle block. When the token is absent / malformed / expired,
-# the throttle falls back to the client IP — accepted per T-23-04 because the
-# controller itself returns 401 without consuming OpenRouter tokens.
+# the throttle falls back to the client IP — acceptable because the controller
+# itself returns 401 without consuming OpenRouter tokens.
 #
 # Mounted in config/application.rb via `config.middleware.use Rack::Attack`.
 
@@ -40,7 +40,7 @@ class Rack::Attack
     discriminator || req.ip
   end
 
-  # 429 responder: JSON body + Retry-After header (T-23-01).
+  # 429 responder: JSON body + Retry-After header.
   # `match_data` shape per rack-attack: { discriminator:, count:, limit:, period:, epoch_time:, ... }
   self.throttled_responder = lambda do |request|
     match_data  = request.env["rack.attack.match_data"] || {}

@@ -17,10 +17,10 @@ default: &default
   encoding: unicode
   # For details on connection pooling, see Rails configuration guide
   # https://guides.rubyonrails.org/configuring.html#database-pooling
-  # REL-01: pool must cover Puma HTTP threads (RAILS_MAX_THREADS, default 3 per puma.rb)
+  # Pool must cover Puma HTTP threads (RAILS_MAX_THREADS, default 3 per puma.rb)
   # + ActionCable channel/AgentRunner/ScenarioRunner threads
   # + Solid Queue worker threads (3 per queue.yml) + buffer.
-  # DB_POOL_HEADROOM defaults to 10 and is ENV-overridable (D-05).
+  # DB_POOL_HEADROOM defaults to 10 and is ENV-overridable.
   pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 }.to_i + ENV.fetch("DB_POOL_HEADROOM", 10).to_i %>
 
 

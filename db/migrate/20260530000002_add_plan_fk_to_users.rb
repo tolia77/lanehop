@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# D-05/D-06: Replace users.plan_name string column with a plan_id FK to plans.
-# Three-step migration (Pitfall 4): add nullable FK → backfill via SQL → set NOT NULL + default.
+# Replace users.plan_name string column with a plan_id FK to plans.
+# Three-step migration: add nullable FK → backfill via SQL → set NOT NULL + default.
 class AddPlanFkToUsers < ActiveRecord::Migration[8.0]
   def up
     # Step 1: add nullable FK (constraint-safe while plan_name still exists).

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # PlansController
-# Returns the public plan catalog for the plan-picker UI (SUB-02).
+# Returns the public plan catalog for the plan-picker UI.
 # Requires authentication to prevent unauthenticated enumeration of plan UUIDs.
 #
 # GET /plans — returns the four plan tiers ordered by monthly_price ascending

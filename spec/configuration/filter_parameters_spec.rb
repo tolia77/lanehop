@@ -16,7 +16,7 @@ RSpec.describe "Rails.application.config.filter_parameters" do
     expect(filters).to include(:passw, :email, :secret, :token, :_key)
   end
 
-  it "includes the four Phase 19 SAFETY-13 additions" do
+  it "includes the four AI-message-related additions" do
     expect(filters).to include(:messages, :content, :tool_results, :openrouter_response)
   end
 
@@ -33,7 +33,7 @@ RSpec.describe "Rails.application.config.filter_parameters" do
     expect(out.dig("payload", "messages")).to eq("[FILTERED]")
   end
 
-  it "filters the Phase 31 LiqPay callback fields (:data, :signature) wholesale" do
+  it "filters the LiqPay callback fields (:data, :signature) wholesale" do
     pf = ActiveSupport::ParameterFilter.new(filters)
     out = pf.filter("data" => "base64blob", "signature" => "sig", "order_id" => "ok")
     expect(out["data"]).to eq("[FILTERED]")

@@ -3,7 +3,7 @@
 require_relative "../support/auth_helpers"
 require "rails_helper"
 
-RSpec.describe "POST /scenarios/:id/duplicate (LIB-05/LIB-07)", type: :request do
+RSpec.describe "POST /scenarios/:id/duplicate", type: :request do
   include AuthHelpers
 
   let!(:owner) { create(:user, plan: Plan.find_by(name: "pro") || create(:plan)) }
@@ -38,7 +38,7 @@ RSpec.describe "POST /scenarios/:id/duplicate (LIB-05/LIB-07)", type: :request d
     expect(data3["scenario"]["name"]).to eq("Routine (copy 3)")
   end
 
-  it "assigns fresh per-step UUIDs (LIB-07)" do
+  it "assigns fresh per-step UUIDs" do
     src.reload
     original_ids = src.command_steps.map { |s| s["id"] }
     post "/scenarios/#{src.id}/duplicate", headers: owner_headers

@@ -16,13 +16,13 @@ RSpec.describe AiTools::KillProcess do
   end
 
   describe "registration" do
-    it "auto-registers under kill_process (D-10)" do
+    it "auto-registers under kill_process" do
       expect(AiTools.fetch("kill_process")).to eq(described_class)
     end
   end
 
   describe ".to_openrouter_definition" do
-    it "exposes pid as required integer (TOOL-03)" do
+    it "exposes pid as required integer" do
       params = described_class.to_openrouter_definition[:function][:parameters]
       expect(params["required"]).to include("pid")
       expect(params["properties"]["pid"]["type"]).to eq("integer")
@@ -34,7 +34,7 @@ RSpec.describe AiTools::KillProcess do
       allow(tool).to receive(:await_confirmation).and_return(:proceed)
     end
 
-    it "dispatches terminal.killProcess with integer pid (TOOL-08)" do
+    it "dispatches terminal.killProcess with integer pid" do
       expect(CommandBridge).to receive(:dispatch).with(
         device: device,
         payload: { command: "terminal.killProcess", payload: { pid: 1234 } },
@@ -44,7 +44,7 @@ RSpec.describe AiTools::KillProcess do
       expect(tool.call(pid: 1234)).to eq({ killed: true })
     end
 
-    it "rejects string pid (D-12, TOOL-03 -- no shell substitution / no string coercion per RF-4)" do
+    it "rejects string pid (no shell substitution / no string coercion)" do
       expect(CommandBridge).not_to receive(:dispatch)
       out = tool.call(pid: "1234")
       expect(out[:error]).to eq("invalid_arguments")
@@ -96,7 +96,7 @@ RSpec.describe AiTools::KillProcess do
     end
   end
 
-  describe "#policy_verdict (Phase 19 / D-03)" do
+  describe "#policy_verdict" do
     let(:device) { instance_double("Device", platform_name: "linux") }
     let(:tool)   { described_class.new(device: device) }
 

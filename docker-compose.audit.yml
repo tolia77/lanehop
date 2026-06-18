@@ -1,4 +1,4 @@
-# Isolated audit container stack for Phase 42.2 frontend audit.
+# Isolated audit container stack for the frontend audit.
 #
 # Fully isolated from the dev stack:
 #   - Own Postgres DB (recontrol_backend_audit) and volume (postgres_data_audit)

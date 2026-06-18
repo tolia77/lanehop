@@ -275,7 +275,7 @@ RSpec.describe "Admin subscriptions", type: :request do
       end
     end
 
-    context "when plan_id does not resolve to a real plan (CR-02)" do
+    context "when plan_id does not resolve to a real plan" do
       let!(:paid_sub) do
         sub = create(:subscription, :active, user: target_user, plan: pro_plan)
         sub.update!(liqpay_order_id: sub.id, liqpay_token: "tok_#{SecureRandom.hex(4)}")
@@ -382,7 +382,7 @@ RSpec.describe "Admin subscriptions", type: :request do
       expect_error_envelope(code: "not_found")
     end
 
-    context "when the subscription is already in a terminal state (CR-01)" do
+    context "when the subscription is already in a terminal state" do
       let!(:dead_paid_sub) do
         sub = create(:subscription, :active, user: target_user, plan: pro_plan)
         sub.update!(liqpay_order_id: sub.id, liqpay_token: "tok_#{SecureRandom.hex(4)}",

@@ -34,7 +34,7 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
     )
   }
 
-  it "returns per-step verdicts using platform-specific resolution (POLICY-01)" do
+  it "returns per-step verdicts using platform-specific resolution" do
     get "/scenarios/#{scenario.id}/policy-preview", headers: owner_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:ok)
     data = expect_success_envelope
@@ -55,7 +55,7 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
     expect(data["current_policy_version"]).to eq(CommandPolicy::VERSION)
   end
 
-  it "returns policy_drift: true when a step's snapshot policy_version differs from current (POLICY-06)" do
+  it "returns policy_drift: true when a step's snapshot policy_version differs from current" do
     # Mutate snapshot directly in DB to simulate a stale policy version.
     scenario.reload
     drifted_steps = scenario.command_steps.map do |step|
@@ -74,7 +74,7 @@ RSpec.describe "GET /scenarios/:id/policy-preview", type: :request do
     expect(data["policy_drift"]).to be(true)
   end
 
-  it "returns 404 when stranger (not in visible_to scope) tries to preview (SHARE-05)" do
+  it "returns 404 when stranger (not in visible_to scope) tries to preview" do
     get "/scenarios/#{scenario.id}/policy-preview", headers: stranger_headers, params: { device_id: device.id }
     expect(response).to have_http_status(:not_found)
     expect_error_envelope(code: "not_found")

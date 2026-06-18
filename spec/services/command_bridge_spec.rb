@@ -11,7 +11,7 @@ RSpec.describe CommandBridge do
   after { AgentToolCallRegistry.delete(tool_call_id) }
 
   describe "TOOL_CALL_TIMEOUT_SECONDS" do
-    it "is exactly 15 seconds (TOOL-07)" do
+    it "is exactly 15 seconds" do
       expect(described_class::TOOL_CALL_TIMEOUT_SECONDS).to eq(15)
     end
   end
@@ -77,7 +77,7 @@ RSpec.describe CommandBridge do
       expect(queue.pop(timeout: 1)).to eq({ result: 1 })
     end
 
-    it "is a silent no-op (with warn-log) when the id is not registered (D-09 late response)" do
+    it "is a silent no-op (with warn-log) when the id is not registered (late response)" do
       expect(Rails.logger).to receive(:warn).with(/\[CommandBridge\] late response for #{tool_call_id}/)
       expect { described_class.deliver(tool_call_id, { result: 1 }) }.not_to raise_error
     end

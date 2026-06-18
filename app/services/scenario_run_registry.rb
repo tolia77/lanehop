@@ -2,10 +2,9 @@
 
 # ScenarioRunRegistry
 # Process-global in-memory registry keyed by `device_id`. One slot per device.
-# This is the first tier of RUN-04 dual single-in-flight enforcement; the
-# second tier is the DB unique partial index
-# `index_scenario_runs_unique_running_per_device` on
-# `scenario_runs (device_id) WHERE status = 'running'` (shipped in P21).
+# This is the first tier of dual single-in-flight enforcement; the second tier
+# is the DB unique partial index `index_scenario_runs_unique_running_per_device`
+# on `scenario_runs (device_id) WHERE status = 'running'`.
 #
 # The registry catches the in-process race (two tabs of the same operator both
 # calling `start_run` on the same device); the DB unique index catches the

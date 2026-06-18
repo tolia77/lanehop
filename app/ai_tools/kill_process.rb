@@ -1,21 +1,16 @@
 # frozen_string_literal: true
 
 module AiTools
-  # TOOL-03: terminate a process by integer PID. Wire payload maps to the
-  # existing `terminal.killProcess` desktop command (TOOL-08). Per RF-4 / D-10,
-  # `Dry::Schema.JSON` (not `.Params`) is used so a string `"1234"` from a
-  # confused LLM is REJECTED as invalid_arguments rather than silently
-  # coerced to integer 1234 -- which would defeat the type contract that
-  # this tool is supposed to express to the model.
-  #
-  # The Phase 19 safety layer adds operator-confirmation gating for
-  # destructive tools; Phase 18's contribution is the type-validated
-  # dispatch path (D-12 / TOOL-06).
+  # Terminate a process by integer PID. Wire payload maps to the
+  # existing `terminal.killProcess` desktop command. `Dry::Schema.JSON`
+  # (not `.Params`) is used so a string `"1234"` from a confused LLM is
+  # REJECTED as invalid_arguments rather than silently coerced to integer
+  # 1234 -- which would defeat the type contract that this tool is supposed
+  # to express to the model.
   class KillProcess < Base
     NAME        = "kill_process"
     DESCRIPTION = "Terminate a process on the operator's connected desktop by integer PID. " \
-                  "Always classified as destructive (Phase 19 adds operator confirmation; " \
-                  "in Phase 18 the call dispatches after dry-schema type-validation only)."
+                  "Always classified as destructive."
     HUMAN_LABEL = "Kill process"
 
     SCHEMA = Dry::Schema.JSON do

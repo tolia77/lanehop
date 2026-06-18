@@ -15,12 +15,12 @@
 # Idempotency: looks up the subscription row by liqpay_order_id (the merchant's order_id
 # from the callback), acquires a SELECT FOR UPDATE lock (with_lock), then checks current
 # state before applying any transition. A duplicate callback serialises on the lock and
-# hits the state guard, resulting in a no-op. (PAY-03)
+# hits the state guard, resulting in a no-op.
 #
-# The unsubscribe handler NEVER writes user.plan_id regardless of subscription state (D-13):
+# The unsubscribe handler NEVER writes user.plan_id regardless of subscription state:
 #   - upgrading → cancelled: the new subscription's subscribe-success will set the new plan.
-#   - active    → cancelled: plan kept at current tier until the Phase 32 period-end job
-#                            applies the Free revert.
+#   - active    → cancelled: plan kept at current tier until the period-end reconciliation
+#                            job applies the Free revert.
 
 class ProcessLiqPayCallback
   def self.call(payload)
@@ -49,7 +49,7 @@ class ProcessLiqPayCallback
 
   private
 
-  # Dispatch on status first, then action as secondary discriminator (RESEARCH RF-2).
+  # Dispatch on status first, then action as secondary discriminator.
   def dispatch(subscription)
     case @status
     when "subscribed", "sandbox"
@@ -80,7 +80,7 @@ class ProcessLiqPayCallback
     append_event(sub, "subscribed")
   end
 
-  # recurring success → extend period_end (D-10: reuse same active row, never create new).
+  # recurring success → extend period_end (reuse same active row, never create new).
   # Branches on current state:
   #   active   → extend_period! (state stays active, only period_end updated)
   #   past_due → activate! (recover to active AND extend period_end in one transition)
@@ -117,9 +117,10 @@ class ProcessLiqPayCallback
 
   # unsubscribed → cancelled in all cases.
   #
-  # CRITICAL (D-13 / Pitfall 3): DO NOT write user.plan_id in either branch.
+  # CRITICAL: DO NOT write user.plan_id in either branch.
   #   - upgrading branch: the new subscription's subscribe-success callback sets the new plan.
-  #   - active branch:    the current plan is kept until the Phase 32 period-end job reverts to Free.
+  #   - active branch:    the current plan is kept until the period-end reconciliation job
+  #                       reverts to Free when the period expires.
   # Touching user.plan_id here would cause a mid-upgrade Free flash or premature plan loss.
   def handle_unsubscribe(sub)
     sub.cancel!
@@ -140,7 +141,7 @@ class ProcessLiqPayCallback
 
   # Parse the subscription period_end from the callback payload.
   # Preferred field: end_date (canonical per official LiqPay Go SDK Callback struct).
-  # Fallback:        date_next (community-observed alias, not in official structs — RF-1).
+  # Fallback:        date_next (community-observed alias, not in official structs).
   # Last resort:     1.month.from_now (safe fallback; logs a warning so the anomaly is visible).
   #
   # LiqPay sends these dates as epoch MILLISECONDS — and as a JSON Integer, not a string

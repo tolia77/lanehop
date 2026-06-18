@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# PAY-07: Block sandbox credentials in production at boot time.
+# Block sandbox credentials in production at boot time.
 # A startup assertion prevents accidentally routing real payments through the sandbox
 # or exposing test credentials in production. Uses after_initialize so it runs after
 # the full app stack is loaded, producing a traceable stack on failure (not abort).

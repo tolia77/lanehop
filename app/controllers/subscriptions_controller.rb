@@ -3,13 +3,11 @@
 # SubscriptionsController
 # JWT-authenticated endpoints for subscription management.
 #
-# Actions (31-04):
-#   POST   /subscriptions/checkout          — creates a pending row + returns signed LiqPay blob (PAY-01)
-#   GET    /subscriptions/status            — returns the D-16 contract for frontend polling (D-15)
-#
-# Actions (31-05):
-#   DELETE /subscriptions/cancel            — calls LiqPay unsubscribe; plan retained until period end (PAY-05)
-#   POST   /subscriptions/upgrade-downgrade — upgrade (immediate, upgrading guard) or downgrade (deferred, scheduled_plan) (PAY-06)
+# Actions:
+#   POST   /subscriptions/checkout          — creates a pending row + returns signed LiqPay blob
+#   GET    /subscriptions/status            — returns the subscription status contract for frontend polling
+#   DELETE /subscriptions/cancel            — calls LiqPay unsubscribe; plan retained until period end
+#   POST   /subscriptions/upgrade-downgrade — upgrade (immediate, upgrading guard) or downgrade (deferred, scheduled_plan)
 class SubscriptionsController < ApplicationController
   before_action :authenticate_user!
 
@@ -18,12 +16,12 @@ class SubscriptionsController < ApplicationController
   # Guards (in order):
   #   1. LiqPay keys must be configured (ENV guard — mirrors TurnCredentialsController)
   #   2. Plan must not be free (free has no checkout)
-  #   3. Creates a NEW pending subscriptions row (D-08/D-09)
-  #   4. Sets liqpay_order_id = subscription.id (server-generated — T-31-15)
-  #   5. Returns {data, signature, action_url} — private key NEVER in response (PAY-01 / T-31-17)
+  #   3. Creates a NEW pending subscriptions row
+  #   4. Sets liqpay_order_id = subscription.id (server-generated)
+  #   5. Returns {data, signature, action_url} — private key NEVER in response
   #
   # IMPORTANT: This action never sets state to active and never writes current_user.plan_id.
-  # The webhook is the sole activation path (success criterion 2 / T-31-14).
+  # The webhook is the sole activation path.
   def checkout
     if ENV["LIQPAY_PUBLIC_KEY"].blank?
       Rails.logger.error "[LiqPay] LIQPAY_PUBLIC_KEY env var missing"
@@ -45,7 +43,7 @@ class SubscriptionsController < ApplicationController
 
   # GET /subscriptions/status
   #
-  # Returns the D-16 contract for the current user's most relevant subscription.
+  # Returns the status contract for the current user's most relevant subscription.
   # Selection: most recently created NON-pending subscription. A pending row is a
   # checkout-in-progress that has not been paid for — it must never be presented as the
   # user's current plan (the webhook is the sole activation path). While only a pending
@@ -65,16 +63,16 @@ class SubscriptionsController < ApplicationController
     render_success(ActiveModelSerializers::SerializableResource.new(subscription, serializer: SubscriptionStatusSerializer).as_json)
   end
 
-  # GET /subscriptions/usage (D-10 / SUB-07)
+  # GET /subscriptions/usage
   #
   # Returns a single flat object with the current user's usage counts and
   # per-resource limits in one call, so the frontend usage bars never duplicate
-  # PlanEntitlements::PLAN_LIMITS client-side (D-10 Option A — the preferred path).
+  # PlanEntitlements::PLAN_LIMITS client-side.
   #
   # All counts are scoped to current_user only — user_id is never accepted as a
-  # request param (T-33-01 Information Disclosure mitigation).
+  # request param (information disclosure mitigation).
   #
-  # Float::INFINITY limits are coerced to nil on the wire (D-11 / D-03 convention).
+  # Float::INFINITY limits are coerced to nil on the wire.
   def usage
     entitlements = PlanEntitlements.for(current_user)
 
@@ -92,17 +90,17 @@ class SubscriptionsController < ApplicationController
     })
   end
 
-  # DELETE /subscriptions/cancel (PAY-05)
+  # DELETE /subscriptions/cancel
   #
   # Stops future LiqPay charges by calling the LiqPay unsubscribe API.
-  # The user's plan is NOT immediately reverted to Free; the Phase 32 period-end job
-  # reverts the plan when the period expires (D-11 / terminal-at-period-end).
+  # The user's plan is NOT immediately reverted to Free; the period-end
+  # reconciliation job reverts the plan when the period expires.
   #
   # Ownership is enforced by resolving the subscription via current_user.subscriptions —
-  # a subscription belonging to another user is never in scope (T-31-18).
+  # a subscription belonging to another user is never in scope.
   #
   # State transition: cancel! is called ONLY after a successful API call.
-  # A Faraday::Error leaves the row untouched and returns 502 (T-31-20).
+  # A Faraday::Error leaves the row untouched and returns 502.
   def cancel
     subscription = set_active_subscription
     return unless subscription
@@ -118,22 +116,22 @@ class SubscriptionsController < ApplicationController
     render_success({ status: "cancellation_requested" })
   end
 
-  # POST /subscriptions/upgrade-downgrade (PAY-06)
+  # POST /subscriptions/upgrade-downgrade
   #
   # Upgrade (target price > current): immediate.
-  #   1. mark_upgrading! BEFORE api_call (D-13 / anti-race-condition linchpin).
+  #   1. mark_upgrading! BEFORE api_call (anti-race-condition linchpin).
   #   2. Call LiqPay unsubscribe on the old row.
   #   3. Create a new pending subscription for the target plan and return the checkout blob.
   #   On Faraday failure: explicitly restore to active via activate! (committed-before-HTTP;
-  #   cannot rely on transaction rollback — T-31-20).
+  #   cannot rely on transaction rollback).
   #
-  # Downgrade (target price < current, or target == free): deferred at period end (D-11/D-14).
-  #   1. Set scheduled_plan_id to the target plan (D-14).
+  # Downgrade (target price < current, or target == free): deferred at period end.
+  #   1. Set scheduled_plan_id to the target plan.
   #   2. Call LiqPay unsubscribe.
   #   3. Return downgrade_scheduled; user.plan and subscription serving tier unchanged.
-  #   On Faraday failure: explicitly revert scheduled_plan to nil (T-31-20).
+  #   On Faraday failure: explicitly revert scheduled_plan to nil.
   #
-  # Ownership enforced via set_active_subscription (T-31-18).
+  # Ownership enforced via set_active_subscription.
   def upgrade_downgrade
     subscription = set_active_subscription
     return unless subscription
@@ -149,21 +147,21 @@ class SubscriptionsController < ApplicationController
       perform_upgrade(subscription, target)
     else
       # target.monthly_price <= subscription.plan.monthly_price — downgrade (or downgrade-to-free)
-      # D-14: treat target == free as a downgrade via scheduled_plan (not a cancel).
+      # Treat target == free as a downgrade via scheduled_plan (not a cancel).
       perform_downgrade(subscription, target)
     end
   end
 
   private
 
-  # Coerces Float::INFINITY to nil for JSON serialisation (D-11 / D-03).
+  # Coerces Float::INFINITY to nil for JSON serialisation.
   # Mirrors the same rule used in PlanLimitRenderable#render_plan_limit_reached.
   def coerce_limit(value)
     value.is_a?(Float) && value.infinite? ? nil : value
   end
 
   # Resolves the current_user's cancellable (active or past_due) subscription.
-  # Scoped entirely to current_user — cross-user access is impossible by construction (T-31-18).
+  # Scoped entirely to current_user — cross-user access is impossible by construction.
   # Returns nil and renders 404 if no qualifying subscription exists.
   def set_active_subscription
     subscription = current_user.subscriptions
@@ -179,11 +177,11 @@ class SubscriptionsController < ApplicationController
     subscription
   end
 
-  # UPGRADE: immediate (D-11/D-12).
-  # Critical invariant: mark_upgrading! BEFORE api_call (D-13).
-  # On Faraday failure: activate! restores the row to active explicitly (T-31-20).
+  # UPGRADE: immediate.
+  # Critical invariant: mark_upgrading! BEFORE api_call.
+  # On Faraday failure: activate! restores the row to active explicitly.
   def perform_upgrade(subscription, target)
-    # D-13 / T-31-19: set upgrading state BEFORE the unsubscribe API call so that
+    # Set upgrading state BEFORE the unsubscribe API call so that
     # the incoming unsubscribe callback (ProcessLiqPayCallback#handle_unsubscribe) sees
     # the upgrading state and does NOT revert user.plan_id to Free.
     subscription.mark_upgrading!
@@ -194,7 +192,7 @@ class SubscriptionsController < ApplicationController
       Rails.logger.error "[LiqPay] upgrade unsubscribe error: #{e.class}: #{e.message}"
       # mark_upgrading! committed to the DB BEFORE the HTTP call; a DB transaction wrapping
       # both cannot undo a committed state after an out-of-transaction HTTP failure.
-      # Explicitly restore via activate! (reuses existing transition — T-31-20).
+      # Explicitly restore via activate! (reuses existing transition).
       subscription.activate!(
         token:        subscription.liqpay_token,
         period_start: subscription.period_start,
@@ -204,19 +202,19 @@ class SubscriptionsController < ApplicationController
       return
     end
 
-    # Create a new pending subscription for the target plan (D-08/D-09).
+    # Create a new pending subscription for the target plan.
     new_sub = create_pending_subscription!(target)
 
     render_success(checkout_blob_for(target, new_sub))
   end
 
-  # DOWNGRADE: deferred to period end (D-11/D-14).
+  # DOWNGRADE: deferred to period end.
   # Sets scheduled_plan_id; unsubscribes; current tier serves until period_end.
-  # Phase 32 period-end job applies the swap.
+  # The period-end reconciliation job applies the swap.
   # target.free? is treated as a downgrade to free via scheduled_plan (not a cancel call).
-  # On Faraday failure: explicitly revert scheduled_plan to nil (T-31-20).
+  # On Faraday failure: explicitly revert scheduled_plan to nil.
   def perform_downgrade(subscription, target)
-    # D-14: set the scheduled_plan FK before the API call.
+    # Set the scheduled_plan FK before the API call.
     subscription.update!(scheduled_plan: target)
 
     begin
@@ -224,7 +222,7 @@ class SubscriptionsController < ApplicationController
     rescue Faraday::Error => e
       Rails.logger.error "[LiqPay] downgrade unsubscribe error: #{e.class}: #{e.message}"
       # scheduled_plan was committed before the HTTP call; cannot rely on transaction rollback.
-      # Explicitly revert (T-31-20).
+      # Explicitly revert.
       subscription.update!(scheduled_plan: nil)
       render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
       return
@@ -235,7 +233,7 @@ class SubscriptionsController < ApplicationController
 
   # Creates a pending subscription whose id IS its liqpay_order_id, in a single INSERT.
   # A non-atomic create-then-update could die between statements and strand a pending
-  # row with a NULL order_id the webhook can never correlate (CR-03).
+  # row with a NULL order_id the webhook can never correlate.
   def create_pending_subscription!(plan)
     order_id = SecureRandom.uuid
     current_user.subscriptions.create!(
@@ -244,7 +242,7 @@ class SubscriptionsController < ApplicationController
   end
 
   # Builds the server-signed LiqPay checkout blob. Amount is formatted straight from
-  # integer kopiyky (no intermediate float) to avoid money rounding drift (WR-01).
+  # integer kopiyky (no intermediate float) to avoid money rounding drift.
   def checkout_blob_for(plan, subscription)
     LiqPayClient.new.checkout_params(
       "action"                => "subscribe",
@@ -261,7 +259,7 @@ class SubscriptionsController < ApplicationController
     )
   end
 
-  # The server-to-server callback target LiqPay POSTs activation to (PAY-02). Defaults
+  # The server-to-server callback target LiqPay POSTs activation to. Defaults
   # to the request-derived route (correct for prod behind a real domain), but an explicit
   # LIQPAY_CALLBACK_URL overrides it for tunneled/proxied dev — where the app is reached
   # via localhost yet LiqPay must POST to a public tunnel forwarding back to it.
@@ -271,7 +269,7 @@ class SubscriptionsController < ApplicationController
 
   # The browser post-payment redirect target. Taken from the client but validated
   # against a host allowlist before signing — an attacker-controlled result_url is an
-  # open-redirect/phishing vector (WR-07). Returns nil (LiqPay omits the redirect) when
+  # open-redirect/phishing vector. Returns nil (LiqPay omits the redirect) when
   # the URL is malformed or its host is not allowlisted. Status polling does not depend
   # on it, so dropping it degrades gracefully.
   def safe_result_url

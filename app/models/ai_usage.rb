@@ -53,7 +53,7 @@ class AiUsage < ApplicationRecord
     # Coerce Float::INFINITY to the max bigint sentinel for the SQL $4 parameter only.
     # Postgres cannot bind a Ruby Float::INFINITY to a bigint comparison column; the
     # Ruby-level `delta > limit` guard above still uses the true Float::INFINITY so
-    # admin/unlimited users are never blocked by that check (T-29-09).
+    # admin/unlimited users are never blocked by that check.
     sql_limit = limit == Float::INFINITY ? 9_223_372_036_854_775_807 : limit
     result = connection.exec_query(sql, "AiUsage Charge", [ user.id, today, delta, sql_limit ])
     new_total, applied = result.rows.first
@@ -110,7 +110,7 @@ class AiUsage < ApplicationRecord
     # Coerce Float::INFINITY to the max integer sentinel for the SQL $3 parameter only.
     # scenario_drafts_count is an integer column (max 2_147_483_647); the Ruby-level raise
     # after a non-applied upsert still uses the true limit value so unlimited tiers (admin)
-    # are never spuriously blocked (T-30-07).
+    # are never spuriously blocked.
     sql_limit = limit == Float::INFINITY ? 2_147_483_647 : limit
 
     sql = <<~SQL.squish

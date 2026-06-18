@@ -61,7 +61,7 @@ RSpec.describe "/subscriptions/usage", type: :request do
           get usage_subscriptions_path, headers: auth_for(advanced_user)
 
           data = expect_success_envelope
-          # Advanced has Float::INFINITY for scenario_limit — must be null on the wire (D-11).
+          # Advanced has Float::INFINITY for scenario_limit — must be null on the wire.
           expect(data["scenario_limit"]).to be_nil
           # Advanced has device_limit 50.
           expect(data["device_limit"]).to eq(50)

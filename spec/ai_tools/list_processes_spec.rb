@@ -16,7 +16,7 @@ RSpec.describe AiTools::ListProcesses do
   end
 
   describe "registration" do
-    it "auto-registers under list_processes (D-10)" do
+    it "auto-registers under list_processes" do
       expect(AiTools.fetch("list_processes")).to eq(described_class)
     end
   end
@@ -39,7 +39,7 @@ RSpec.describe AiTools::ListProcesses do
       end
     end
 
-    it "dispatches terminal.listProcesses with empty payload (TOOL-08)" do
+    it "dispatches terminal.listProcesses with empty payload" do
       expect(CommandBridge).to receive(:dispatch).with(
         device: device,
         payload: { command: "terminal.listProcesses", payload: {} },
@@ -77,7 +77,7 @@ RSpec.describe AiTools::ListProcesses do
     end
   end
 
-  describe "#policy_verdict (Phase 19 / D-03)" do
+  describe "#policy_verdict" do
     let(:device) { instance_double("Device", platform_name: "linux") }
     let(:tool)   { described_class.new(device: device) }
 

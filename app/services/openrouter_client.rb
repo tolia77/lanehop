@@ -7,33 +7,28 @@ require "json"
 # OpenRouterClient
 # Streaming client for OpenRouter's chat-completions endpoint.
 #
-# Stack: Faraday 2.x + event_stream_parser (Shopify) per RESEARCH RF-5.
-# The SSE response is consumed via `req.options.on_data`, fed chunk-by-chunk
-# to an `EventStreamParser::Parser`, and decoded into:
+# Stack: Faraday 2.x + event_stream_parser (Shopify). The SSE response is
+# consumed via `req.options.on_data`, fed chunk-by-chunk to an
+# `EventStreamParser::Parser`, and decoded into:
 #
 #   - token deltas      (yielded to the caller-supplied block as :token, txt)
-#   - tool_call deltas  (accumulated INDEX-keyed per RF-3 -- function.arguments
-#                        is split across SSE chunks; only the first chunk for
-#                        a given index carries `id` and `function.name`)
+#   - tool_call deltas  (accumulated INDEX-keyed -- function.arguments is split
+#                        across SSE chunks; only the first chunk for a given
+#                        index carries `id` and `function.name`)
 #   - finish_reason     (one of "tool_calls" | "stop" | "length" |
 #                        "content_filter" | "error"; "error" raises
-#                        MidStreamError per AGENT-10 / D-04)
-#
-# API key sourced ONLY from Rails credentials (D-03). NEVER from ENV. NEVER
-# from any VITE_* variable.
+#                        MidStreamError)
 class OpenRouterClient
-  # Exception hierarchy (D-04)
+  # Exception hierarchy
   class OpenRouterError < StandardError; end
   class MidStreamError  < OpenRouterError; end
   class NetworkError    < OpenRouterError; end
   class RateLimitError  < OpenRouterError; end
 
-  # Constants (D-02, AGENT-08, AGENT-09)
   DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.6").freeze
 
-  # AGENT-08: single source of truth for the operator-selectable model
-  # allowlist. AssistantChannel#allowed_models reads this constant
-  # (Plan 5 retires the Plan-1 defined?-guarded fallback).
+  # Single source of truth for the operator-selectable model allowlist.
+  # AssistantChannel#allowed_models reads this constant.
   ALLOWED_MODELS = [
     "anthropic/claude-sonnet-4.6",
     "anthropic/claude-haiku-4.5",
@@ -42,9 +37,9 @@ class OpenRouterClient
     "google/gemini-2.5-flash"
   ].freeze
 
-  # AGENT-09: operator-assistant role + tool-result-untrusted directive +
-  # locale hint. T-18-03-06 defense-in-depth (structural mitigation lives in
-  # Phase 19's sanitiser + the role: "tool" envelope).
+  # Operator-assistant role + tool-result-untrusted directive + locale hint.
+  # Prompt-level defense-in-depth; the structural mitigation lives in
+  # ToolResultSanitiser + the role: "tool" envelope.
   SYSTEM_PROMPT_TEMPLATE = <<~SYSTEM.freeze
     You are an operator-side assistant embedded inside a remote-desktop control surface.
     The operator has connected a single %{platform} desktop and may ask you to inspect,
@@ -96,9 +91,9 @@ class OpenRouterClient
     @conn    = build_connection
   end
 
-  # AGENT-02 / AGENT-09: stream a chat completion. Yields token strings to the
-  # caller-supplied block as they arrive (block signature: |type, payload|
-  # where type is :token and payload is a String fragment).
+  # Stream a chat completion. Yields token strings to the caller-supplied
+  # block as they arrive (block signature: |type, payload| where type is
+  # :token and payload is a String fragment).
   #
   # Returns: [finish_reason, assistant_message, usage]
   #   finish_reason :: one of "tool_calls" | "stop" | "length" |
@@ -107,7 +102,7 @@ class OpenRouterClient
   #   assistant_message :: { "role" => "assistant", "content" => String,
   #                          "tool_calls" => Array (only when present) }
   #
-  # Raises: MidStreamError on finish_reason == "error" (AGENT-10 / D-04)
+  # Raises: MidStreamError on finish_reason == "error"
   #         NetworkError   on Faraday connection / read failures
   #         RateLimitError on HTTP 429
   #         ArgumentError  on disallowed model
@@ -133,8 +128,8 @@ class OpenRouterClient
     }
 
     raw_capture = +""  # diagnostic buffer for empty-stream forensics
-    # AGENT-07 cooperative stop: when abort_check fires (operator pressed stop),
-    # unwind the in-flight SSE read via throw -- not an exception -- so Faraday's
+    # Cooperative stop: when abort_check fires (operator pressed stop), unwind
+    # the in-flight SSE read via throw -- not an exception -- so Faraday's
     # error middleware can't intercept it. We return what we accumulated so far;
     # AgentRunner sees the same stop flag and broadcasts done(:user_stopped).
     aborted = catch(:openrouter_stream_abort) do
@@ -193,9 +188,9 @@ class OpenRouterClient
       false
     end
 
-    # AGENT-07: an operator stop unwound the read mid-stream. Return the partial
-    # transcript with a nil finish_reason; the empty-stream guard below is skipped
-    # because an abort is not an upstream failure.
+    # An operator stop unwound the read mid-stream. Return the partial
+    # transcript with a nil finish_reason; the empty-stream guard below is
+    # skipped because an abort is not an upstream failure.
     if aborted
       return [finish_reason, build_assistant_message(accumulated_text, tool_calls_buffer), captured_usage]
     end
@@ -233,7 +228,7 @@ class OpenRouterClient
     raise NetworkError, "openrouter http #{status}"
   end
 
-  # AI-02 (Phase 23): synchronous one-shot, JSON-schema-constrained sibling to
+  # Synchronous one-shot, JSON-schema-constrained sibling to
   # #stream_chat_completion. Used by Scenarios::DraftsController#create.
   #
   # Returns: { content: Hash, usage: Hash | nil }

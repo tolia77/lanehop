@@ -61,7 +61,7 @@ RSpec.describe ScenarioRun, type: :model do
       expect { scenario.destroy }.not_to change(described_class, :count)
       run.reload
       expect(run.scenario_id).to be_nil
-      # AUDIT-01 / LIB-06: snapshot preserved across hard-delete of parent
+      # Snapshot is preserved across hard-delete of the parent scenario
       expect(run.scenario_name_snapshot).to eq("to-be-deleted")
     end
   end

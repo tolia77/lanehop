@@ -12,7 +12,7 @@ class CreatePlans < ActiveRecord::Migration[8.0]
     add_index :plans, :name, unique: true
 
     # Seed the four tiers inline so FK-backfill migrations in the same wave can depend
-    # on these rows existing (D-03, D-04 — prices as DB-backed plan facts).
+    # on these rows existing. Prices are DB-backed plan facts.
     reversible do |dir|
       dir.up do
         execute <<~SQL

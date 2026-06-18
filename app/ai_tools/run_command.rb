@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module AiTools
-  # TOOL-01: execute a command on the operator's connected desktop.
+  # Execute a command on the operator's connected desktop.
   # Dispatches `terminal.runCommand` -- the one-shot execve path that uses
   # Process.Start with discrete args (no shell parsing). Distinct from
   # `terminal.execute` which runs through a persistent /bin/bash session and
@@ -13,16 +13,13 @@ module AiTools
   class RunCommand < Base
     NAME        = "run_command"
     DESCRIPTION = "Execute a command on the operator's connected desktop. " \
-                  "Returns sanitized stdout, stderr, exit code, and elapsed seconds. " \
-                  "Phase 19 will enforce whitelist + metacharacter rejection; " \
-                  "in Phase 18 the binary/args/cwd are passed through after dry-schema " \
-                  "type-validation only."
+                  "Returns sanitized stdout, stderr, exit code, and elapsed seconds."
     HUMAN_LABEL = "Run command"
 
-    # RF-4: Dry::Schema.JSON (NOT .Params) -- arguments arrive as already-typed
+    # Dry::Schema.JSON (NOT .Params) -- arguments arrive as already-typed
     # JSON from OpenRouter; we do not want HTML-form string-coercion.
-    # TOOL-06: cwd is mandatory so AgentRunner's loop-detector triple
-    # `[binary, args, cwd]` is fully populated per CONTEXT specifics.
+    # cwd is mandatory so AgentRunner's loop-detector triple
+    # `[binary, args, cwd]` is fully populated.
     SCHEMA = Dry::Schema.JSON do
       required(:binary).filled(:string)
       required(:args).array(:string)

@@ -109,8 +109,8 @@ class CommandChannel < ApplicationCable::Channel
       return
     end
 
-    # Phase 18: AI-tool responses share the desktop response shape with legacy
-    # operator commands -- both deliver `{id, status, result|error}`. Disambiguate
+    # AI-tool responses share the desktop response shape with operator
+    # commands -- both deliver `{id, status, result|error}`. Disambiguate
     # by checking whether the id matches an outstanding AgentRunner dispatch.
     # If yes, deliver to CommandBridge (AgentRunner thread reads the queue);
     # otherwise fall through to the normal user broadcast.

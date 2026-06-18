@@ -4,11 +4,11 @@
 # Renders the SYSTEM message for `OpenRouterClient#complete_json` in
 # `Scenarios::DraftsController#create`.
 #
-# Content (per D-07 + D-09):
+# Content:
 #   - role description (operator-side diagnostic-draft assistant)
 #   - target-OS directive + platform-appropriate diagnostic binary HINTS
-#     (NOT the canonical CommandPolicy::ALLOW_LIST; PROJECT.md "AI is not
-#     allow-list-aware"). The target OS is an explicit caller input: the
+#     (NOT the canonical CommandPolicy::ALLOW_LIST; the AI is intentionally not
+#     allow-list-aware). The target OS is an explicit caller input: the
 #     device-control panel passes the connected device's platform; the
 #     device-less /scenarios page passes nil and gets portable POSIX/Linux
 #     guidance.
@@ -18,8 +18,8 @@
 #     binaries + args canonical English
 #   - brevity guidance (per-step descriptions ≤ 80 chars)
 #
-# Unknown locales fall back to `:en` (D-09 acceptance criterion). Unknown /
-# blank platforms fall back to portable POSIX/Linux hints.
+# Unknown locales fall back to `:en`. Unknown / blank platforms fall back to
+# portable POSIX/Linux hints.
 # Pure-Ruby template; no ENV access, no DB, no I/O — fully unit-testable
 # and safe to log under `config.filter_parameters` rules (no secrets leak).
 module Scenarios

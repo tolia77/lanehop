@@ -70,14 +70,14 @@ RSpec.describe "/scenarios", type: :request do
       expect(step["classified_intent_at_save"]["decision"]).to eq("needs_confirm")
     end
 
-    it "returns 422 with command_steps error when 0 steps (EDIT-05)" do
+    it "returns 422 with command_steps error when 0 steps" do
       post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: []), as: :json
       expect(response).to have_http_status(:unprocessable_entity)
       error = expect_error_envelope(code: "validation_failed")
       expect(error["details"]).to have_key("command_steps")
     end
 
-    it "returns 422 when more than 20 steps (EDIT-05)" do
+    it "returns 422 when more than 20 steps" do
       twenty_one = Array.new(21) { valid_step }
       post "/scenarios", headers: owner_headers, params: valid_scenario_params(steps: twenty_one), as: :json
       expect(response).to have_http_status(:unprocessable_entity)
@@ -85,7 +85,7 @@ RSpec.describe "/scenarios", type: :request do
       expect(error["details"]).to have_key("command_steps")
     end
 
-    it "returns 422 on duplicate name for same user (LIB-01)" do
+    it "returns 422 on duplicate name for same user" do
       post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "DupName"), as: :json
       expect(response).to have_http_status(:created)
       post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "DupName"), as: :json
@@ -94,14 +94,14 @@ RSpec.describe "/scenarios", type: :request do
       expect(error["details"]).to have_key("name")
     end
 
-    it "allows same name across different users (LIB-01 per-user uniqueness)" do
+    it "allows same name across different users (per-user uniqueness)" do
       post "/scenarios", headers: owner_headers, params: valid_scenario_params(name: "SharedName"), as: :json
       expect(response).to have_http_status(:created)
       post "/scenarios", headers: other_headers, params: valid_scenario_params(name: "SharedName"), as: :json
       expect(response).to have_http_status(:created)
     end
 
-    it "returns 422 when is_shared=true without pinned_device_id (SHARE-03)" do
+    it "returns 422 when is_shared=true without pinned_device_id" do
       post "/scenarios", headers: owner_headers,
            params: valid_scenario_params(is_shared: true), as: :json
       expect(response).to have_http_status(:unprocessable_entity)
@@ -135,7 +135,7 @@ RSpec.describe "/scenarios", type: :request do
       expect(names).to include("Owner-Only", "SharedToRecipient", "OtherUserScenario")
     end
 
-    it "filters by case-insensitive substring (LIB-03)" do
+    it "filters by case-insensitive substring" do
       get "/scenarios?q=OWNER", headers: owner_headers
       data = expect_success_envelope
       names = data.map { |s| s["name"] }
@@ -143,7 +143,7 @@ RSpec.describe "/scenarios", type: :request do
       expect(names).not_to include("SharedToRecipient")
     end
 
-    it "filters by pinned_device_id (LIB-03)" do
+    it "filters by pinned_device_id" do
       get "/scenarios?pinned_device_id=#{device.id}", headers: owner_headers
       data = expect_success_envelope
       names = data.map { |s| s["name"] }
@@ -194,14 +194,14 @@ RSpec.describe "/scenarios", type: :request do
       expect(data["scenario"]["command_steps"][0]).to have_key("verdict_at_save")
     end
 
-    it "recipient gets 403 on update (SHARE-06)" do
+    it "recipient gets 403 on update" do
       patch "/scenarios/#{shared.id}", headers: recipient_headers,
             params: { scenario: { name: "RecipientRename" } }, as: :json
       expect(response).to have_http_status(:forbidden)
       expect_error_envelope(code: "forbidden")
     end
 
-    it "returns 422 on rename collision (LIB-04)" do
+    it "returns 422 on rename collision" do
       patch "/scenarios/#{scenario_a.id}", headers: owner_headers,
             params: { scenario: { name: "TakenName" } }, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
@@ -223,7 +223,7 @@ RSpec.describe "/scenarios", type: :request do
       )
     }
 
-    it "hard-deletes scenario and nullifies scenario_id on runs while preserving name snapshot (LIB-06)" do
+    it "hard-deletes scenario and nullifies scenario_id on runs while preserving name snapshot" do
       delete "/scenarios/#{scenario_x.id}", headers: owner_headers
       expect(response).to have_http_status(:no_content)
       expect(Scenario.exists?(scenario_x.id)).to be false
@@ -233,9 +233,9 @@ RSpec.describe "/scenarios", type: :request do
     end
   end
 
-  # Scenario cap enforcement (ENF-02, ROADMAP success 2)
+  # Scenario cap enforcement
 
-  describe "POST /scenarios — scenario cap (ENF-02)" do
+  describe "POST /scenarios — scenario cap" do
     let!(:free_owner) { create(:user) }
     let(:free_headers) { headers_for(free_owner) }
 
@@ -283,7 +283,7 @@ RSpec.describe "/scenarios", type: :request do
       end
     end
 
-    context "Free user at scenario limit on #duplicate (ENF-02 — both create paths gated)" do
+    context "Free user at scenario limit on #duplicate (both create paths gated)" do
       let!(:src) { Scenario.create!(user: free_owner, name: "Fourth", command_steps: [valid_step]) }
 
       before do
@@ -312,7 +312,7 @@ RSpec.describe "/scenarios", type: :request do
     let!(:owner) { create(:user, plan: Plan.find_by(name: "pro") || create(:plan)) }
     let!(:src) { Scenario.create!(user: owner, name: "Original", command_steps: [valid_step]) }
 
-    it "first copy is named '<name> (copy)'; subsequent are '(copy 2)' and '(copy 3)' (LIB-05)" do
+    it "first copy is named '<name> (copy)'; subsequent are '(copy 2)' and '(copy 3)'" do
       post "/scenarios/#{src.id}/duplicate", headers: owner_headers
       expect(response).to have_http_status(:created)
       data1 = expect_success_envelope
@@ -327,7 +327,7 @@ RSpec.describe "/scenarios", type: :request do
       expect(data3["scenario"]["name"]).to eq("Original (copy 3)")
     end
 
-    it "generates fresh step UUIDs on copy (LIB-07)" do
+    it "generates fresh step UUIDs on copy" do
       src.reload
       original_ids = src.command_steps.map { |s| s["id"] || s[:id] }
       post "/scenarios/#{src.id}/duplicate", headers: owner_headers

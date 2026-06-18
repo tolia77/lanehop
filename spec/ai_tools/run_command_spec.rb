@@ -16,7 +16,7 @@ RSpec.describe AiTools::RunCommand do
   end
 
   describe ".to_openrouter_definition" do
-    it "exposes binary/args/cwd as required JSON Schema fields (TOOL-01)" do
+    it "exposes binary/args/cwd as required JSON Schema fields" do
       params = described_class.to_openrouter_definition[:function][:parameters]
       expect(params["required"]).to include("binary", "args", "cwd")
       expect(params["properties"]["binary"]["type"]).to eq("string")
@@ -26,7 +26,7 @@ RSpec.describe AiTools::RunCommand do
   end
 
   describe "registration" do
-    it "auto-registers under run_command (D-10)" do
+    it "auto-registers under run_command" do
       expect(AiTools.fetch("run_command")).to eq(described_class)
     end
   end
@@ -45,7 +45,7 @@ RSpec.describe AiTools::RunCommand do
       }
     end
 
-    it "dispatches a terminal.runCommand payload with binary/args/cwd (TOOL-08)" do
+    it "dispatches a terminal.runCommand payload with binary/args/cwd" do
       expect(CommandBridge).to receive(:dispatch).with(
         device: device,
         payload: {
@@ -59,7 +59,7 @@ RSpec.describe AiTools::RunCommand do
       expect(result).to eq({ stdout: "foo\n", stderr: "", exit: 0, elapsed: 0.012 })
     end
 
-    it "rejects missing cwd with invalid_arguments envelope (D-12, TOOL-06)" do
+    it "rejects missing cwd with invalid_arguments envelope" do
       expect(CommandBridge).not_to receive(:dispatch)
       out = tool.call(binary: "ls", args: [])
       expect(out[:error]).to eq("invalid_arguments")
@@ -81,7 +81,7 @@ RSpec.describe AiTools::RunCommand do
     end
   end
 
-  describe "#policy_verdict (Phase 19 / D-03 default delegation)" do
+  describe "#policy_verdict (default delegation)" do
     it "RunCommand inherits the default policy_verdict from Base (no override)" do
       expect(described_class.instance_method(:policy_verdict).owner).to eq(AiTools::Base)
     end

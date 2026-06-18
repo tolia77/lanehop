@@ -4,8 +4,8 @@ require_relative "command_policy/dry_intent_patterns"
 require_relative "command_policy/irreversible_scanner"
 
 # CommandPolicy
-# D-01..D-04 (Phase 19). Middleware between AiTools::Base#validate and #dispatch.
-# Classifies a `run_command` invocation as :allow / :needs_confirm / :deny.
+# Middleware between AiTools::Base#validate and #dispatch. Classifies a
+# `run_command` invocation as :allow / :needs_confirm / :deny.
 #
 # Stateless module_function service. Single entry point:
 #   CommandPolicy.evaluate(binary:, args:, cwd:, device:) #=> Verdict
@@ -15,27 +15,25 @@ require_relative "command_policy/irreversible_scanner"
 #   - reason          :: Symbol
 #   - resolved_binary :: String (nil on :deny)
 #
-# v2.0.0: safety model changed from syntactic allow-list + metacharacter
-# blocklist to intent-based. The ONLY hard deny is IrreversibleScanner.
+# The safety model is intent-based: the ONLY hard deny is IrreversibleScanner.
 # Pipes/redirects are no longer blocked at the policy level; operator
 # confirmation is the gate for anything non-trivially read-only.
 #
-# Plan 23-04 also adds the draft-time helper:
+# Also provides the draft-time helper:
 #   CommandPolicy.dry_intent_check(step) #=> nil | { pattern:, message_key: }
-# which delegates to CommandPolicy::DryIntentPatterns (separate catalog,
-# separate storage per D-02 / D-11).
+# which delegates to CommandPolicy::DryIntentPatterns (a separate catalog with
+# separate storage).
 module CommandPolicy
   module_function
 
-  # Bumped whenever the safety model changes.
-  # Snapshot test in spec/services/command_policy_version_spec.rb is updated
-  # in a subsequent task.
+  # Bumped whenever the safety model changes. A snapshot test in
+  # spec/services/command_policy_version_spec.rb guards this version.
   VERSION = "v2.0.0"
 
   Verdict = Struct.new(:decision, :reason, :resolved_binary, keyword_init: true)
 
-  # SAFETY-01: read-only allow-list. Platform-agnostic; resolved to absolute
-  # paths via BINARY_PATHS below. Order is alphabetical for diff-friendliness.
+  # Read-only allow-list. Platform-agnostic; resolved to absolute paths via
+  # BINARY_PATHS below. Order is alphabetical for diff-friendliness.
   # NOTE: no longer surfaced to the live agent — the prompt deliberately hides
   # the auto-approve set. Retained as the documented read-only baseline and as
   # an input to the command_policy version snapshot.
@@ -53,13 +51,13 @@ module CommandPolicy
     findstr hostname systeminfo tasklist where
   ].freeze
 
-  # SAFETY-06 / D-04: per-platform absolute-path map. Backend rejects with
-  # reason :unknown_binary if the requested binary is not in the map for
-  # the device's platform. The resolved path replaces args[:binary] before
+  # Per-platform absolute-path map. Backend rejects with reason
+  # :unknown_binary if the requested binary is not in the map for the
+  # device's platform. The resolved path replaces args[:binary] before
   # dispatch.
   BINARY_PATHS = {
     "linux" => {
-      # SAFETY-01 allow-list (read-only).
+      # Read-only allow-list.
       "cat"      => "/usr/bin/cat",
       "df"       => "/usr/bin/df",
       "du"       => "/usr/bin/du",
@@ -140,12 +138,12 @@ module CommandPolicy
     Verdict.new(decision: :needs_confirm, reason: :operator_review, resolved_binary: bare)
   end
 
-  # Plan 23-04 (AI-05). Draft-time amber-warning helper used by
+  # Draft-time amber-warning helper used by
   # Scenarios::DraftsController#create AFTER `evaluate` returns :allow or
   # :needs_confirm (:deny steps already 422 before this code runs). Accepts
   # either string-keyed or symbol-keyed step hashes (controller pulls from
   # parsed JSON, save-time path uses symbol keys) and delegates to the
-  # separately-stored DryIntentPatterns catalog (D-02 / D-11).
+  # separately-stored DryIntentPatterns catalog.
   #
   # Returns nil OR { pattern: "<id>", message_key: "scenarios.ai.dry_intent.<id>" }.
   def dry_intent_check(step)

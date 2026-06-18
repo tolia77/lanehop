@@ -11,7 +11,7 @@ RSpec.describe Scenario, ".visible_to" do
   #
   # Scenarios:
   #   private_unshared        — owner-only, is_shared=false, no pin
-  #   private_shared_unpinned — is_shared=true, pinned_device_id=nil (SHARE-02 — unpinned never visible to non-owners)
+  #   private_shared_unpinned — is_shared=true, pinned_device_id=nil (unpinned never visible to non-owners)
   #   shared_pinned_to_owner  — is_shared=true, pinned to owner_device (recipient SHOULD see)
   #   private_pinned_not_shared — is_shared=false, pinned to owner_device (recipient should NOT see)
   #
@@ -41,7 +41,7 @@ RSpec.describe Scenario, ".visible_to" do
   end
 
   let!(:private_shared_unpinned) do
-    # SHARE-02: an unpinned scenario is never visible to a non-owner regardless of is_shared.
+    # An unpinned scenario is never visible to a non-owner regardless of is_shared.
     Scenario.create!(
       user: owner, name: "shared-unpinned",
       is_shared: true, pinned_device_id: nil,
@@ -121,7 +121,7 @@ RSpec.describe Scenario, ".visible_to" do
       expect(visible_ids(recipient)).not_to include(private_pinned_not_shared.id)
     end
 
-    it "recipient does NOT see is_shared=true AND pinned_device_id IS NULL (SHARE-02 — unpinned never visible to non-owners)" do
+    it "recipient does NOT see is_shared=true AND pinned_device_id IS NULL (unpinned never visible to non-owners)" do
       expect(visible_ids(recipient)).not_to include(private_shared_unpinned.id)
     end
 

@@ -5,17 +5,17 @@ require "zlib"
 module CountLimitGuardable
   extend ActiveSupport::Concern
 
-  # Distinct second-arg lock keys for device and scenario create paths (D-05).
+  # Distinct second-arg lock keys for device and scenario create paths.
   # Different values ensure the two resource types never contend with each other.
   RESOURCE_KEYS = { "device" => 1, "scenario" => 2 }.freeze
 
   private
 
   # Wraps the caller's block in a transaction holding a per-(user, resource_type)
-  # transaction-scoped advisory lock (D-05, ENF-07).
+  # transaction-scoped advisory lock.
   #
   # The lock is acquired via pg_advisory_xact_lock (transaction-scoped), which
-  # is automatically released at commit or rollback — no leak risk (T-30-02).
+  # is automatically released at commit or rollback — no leak risk.
   #
   # Usage:
   #   with_count_limit_lock(user_id: owner.id, resource_type: "device") do
@@ -37,7 +37,7 @@ module CountLimitGuardable
   # Derives a stable signed int4 from a UUID string for use as the first
   # pg_advisory_xact_lock key (two-arg form requires int4 keys).
   # Zlib.crc32 collisions across distinct UUIDs only cause harmless
-  # over-serialization, never a cap bypass (T-30-03 — accepted risk).
+  # over-serialization, never a cap bypass (accepted risk).
   def advisory_int4(uuid)
     [ Zlib.crc32(uuid.to_s) ].pack("L").unpack1("l")
   end

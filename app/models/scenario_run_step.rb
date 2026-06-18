@@ -7,7 +7,7 @@ class ScenarioRunStep < ApplicationRecord
   # parent row's updated_at is a REAL liveness signal. ScenarioRunsReaperJob
   # measures ORPHAN_AFTER against it — without the touch, updated_at froze at
   # run creation and a legitimate long run (approaching 20 steps x 15s bridge
-  # timeout) could be reaped mid-flight, voiding the RUN-04 single-in-flight
+  # timeout) could be reaped mid-flight, voiding the single-in-flight
   # guarantee.
   belongs_to :scenario_run, touch: true
 

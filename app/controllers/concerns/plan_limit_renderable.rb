@@ -16,7 +16,7 @@ module PlanLimitRenderable
 
   private
 
-  # Renders the unified 402 plan_limit_reached envelope (D-01..D-04, ENF-06).
+  # Renders the unified 402 plan_limit_reached envelope.
   #
   # Parameters:
   #   limit_name:    String — one of device_limit | scenario_limit | ai_token_limit |
@@ -24,15 +24,15 @@ module PlanLimitRenderable
   #   entitlements:  PlanEntitlements::Entitlements — value object from PlanEntitlements.for(user)
   #   current:       Integer — caller-supplied current usage count (or 0 for boolean gates)
   #
-  # Envelope shape (D-03):
+  # Envelope shape:
   #   { error:, limit_name:, limit:, current:, plan_name: } + reset_at only for AI daily limits
-  # HTTP status: 402 Payment Required (D-02)
-  # No human message key (D-04) — i18n lives in the frontend.
+  # HTTP status: 402 Payment Required
+  # No human message key — i18n lives in the frontend.
   def render_plan_limit_reached(limit_name:, entitlements:, current:)
     field = LIMIT_FIELD[limit_name]
     raw_limit = field ? entitlements.public_send(field) : nil
 
-    # Float::INFINITY → nil (D-11 / D-03): unlimited dimensions never trip this
+    # Float::INFINITY → nil: unlimited dimensions never trip this
     # error in practice, but coerce defensively for serialisation safety.
     limit = (raw_limit.is_a?(Float) && raw_limit.infinite?) ? nil : raw_limit
 
@@ -43,7 +43,7 @@ module PlanLimitRenderable
       plan_name:  current_user.plan.name
     }
 
-    # reset_at is present ONLY on AI daily dimensions (D-03).
+    # reset_at is present ONLY on AI daily dimensions.
     if AI_DAILY_LIMITS.include?(limit_name)
       details[:reset_at] = Date.current.next_day.beginning_of_day.iso8601
     end

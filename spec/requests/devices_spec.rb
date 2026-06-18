@@ -293,9 +293,9 @@ RSpec.describe "/devices", type: :request do
     end
   end
 
-  # Plan limit enforcement (ENF-01, D-07, D-08, ROADMAP success 1/5/6)
+  # Plan limit enforcement
 
-  describe "POST /devices — device cap enforcement (ENF-01)" do
+  describe "POST /devices — device cap enforcement" do
     let!(:free_user) { create(:user, password: password) }
 
     before do
@@ -350,7 +350,7 @@ RSpec.describe "/devices", type: :request do
     end
   end
 
-  describe "POST /devices — admin-owner semantics (D-08, ROADMAP success 1)" do
+  describe "POST /devices — admin-owner semantics" do
     let!(:free_client) { create(:user, password: password) }
 
     before do
@@ -358,7 +358,7 @@ RSpec.describe "/devices", type: :request do
       create_list(:device, 2, user: free_client)
     end
 
-    it "admin creating a 3rd device for a Free client at limit returns 402 (D-08)" do
+    it "admin creating a 3rd device for a Free client at limit returns 402" do
       signed = sign_in_user(admin, client_type: "web")
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
 
@@ -399,7 +399,7 @@ RSpec.describe "/devices", type: :request do
     end
   end
 
-  describe "POST /devices — grandfathering (D-07, ROADMAP success 6)" do
+  describe "POST /devices — grandfathering" do
     # A user who had 5 devices before a downgrade to Free still has them (grandfathered).
     # Only registering NEW devices is blocked; existing ones remain fully controllable.
     let!(:free_user_over_limit) { create(:user, password: password) }
@@ -443,7 +443,7 @@ RSpec.describe "/devices", type: :request do
     end
   end
 
-  describe "POST /devices — race-safety via advisory lock (ENF-07, ROADMAP success 5)" do
+  describe "POST /devices — race-safety via advisory lock" do
     # Lightweight concurrency test: N threads each POST /devices for a Free user
     # with 1 existing device (limit = 2). Only one extra device should succeed;
     # the rest should get 402.

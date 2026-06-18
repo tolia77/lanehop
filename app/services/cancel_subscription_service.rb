@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 # CancelSubscriptionService
-# Shared cancel logic for both the user-facing cancel endpoint (PAY-05) and the
-# admin cancel/supersede paths (D-07, D-08).
+# Shared cancel logic for both the user-facing cancel endpoint and the admin
+# cancel/supersede paths.
 #
-# immediate: false  — graceful (D-07): call LiqPay unsubscribe if liqpay_token present,
-#                     then cancel!; user retains access until period_end (reconciliation
-#                     job handles Free revert).
-# immediate: true   — supersede path (D-06): same LiqPay step, but the caller wraps this
+# immediate: false  — graceful: call LiqPay unsubscribe if liqpay_token present,
+#                     then cancel!; user retains access until period_end (the
+#                     reconciliation job handles the Free revert).
+# immediate: true   — supersede path: same LiqPay step, but the caller wraps this
 #                     in a transaction that immediately creates a replacement active row,
 #                     so no grace window applies. The service itself is stateless about
 #                     grace — the caller controls what happens after.

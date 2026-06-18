@@ -2,7 +2,7 @@
 
 class SubscriptionMailer < ApplicationMailer
   # Re-subscribe URL built from the backend-controlled FRONTEND_BASE_URL env var.
-  # The path `/subscription` is the cross-phase contract Phase 33 must honor.
+  # The frontend serves the re-subscribe screen at this path.
   RESUBSCRIBE_PATH = "/subscription"
 
   def payment_failure(subscription)

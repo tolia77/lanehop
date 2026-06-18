@@ -2,14 +2,10 @@
 
 require "rails_helper"
 
-# Plan 23-04 (AI-05). Spec for the draft-time amber-warning regex catalog.
-# Covers each of the 7 patterns with at least one positive match and one
-# false-positive control, plus return-shape and edge-case assertions.
-#
-# Cross-ref:
-#   - Catalog: app/services/command_policy/dry_intent_patterns.rb
-#   - Plan must_haves enumerate the specific positive + negative cases each
-#     pattern must honor; this spec encodes them executably.
+# Spec for the draft-time amber-warning regex catalog
+# (app/services/command_policy/dry_intent_patterns.rb). Covers each of the 7
+# patterns with at least one positive match and one false-positive control,
+# plus return-shape and edge-case assertions.
 RSpec.describe CommandPolicy::DryIntentPatterns do
   DRY_INTENT_EXPECTED_IDS = %w[
     find_delete
@@ -45,7 +41,7 @@ RSpec.describe CommandPolicy::DryIntentPatterns do
       expect(described_class::IDS).to eq(DRY_INTENT_EXPECTED_IDS)
     end
 
-    it "is frozen (single source-of-truth for Plan 23-07 frontend locale parity)" do
+    it "is frozen (single source of truth shared with the frontend locale catalog)" do
       expect(described_class::IDS.frozen?).to be true
     end
   end
@@ -83,7 +79,7 @@ RSpec.describe CommandPolicy::DryIntentPatterns do
       expect(result).to include(pattern: "chmod_777_recursive")
     end
 
-    it "matches commutative arg order `chmod 777 -R /var` (T-22-04 mitigation)" do
+    it "matches commutative arg order `chmod 777 -R /var`" do
       result = described_class.check(binary: "chmod", args: [ "777", "-R", "/var" ])
       expect(result).to include(pattern: "chmod_777_recursive")
     end

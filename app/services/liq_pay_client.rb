@@ -41,7 +41,7 @@ class LiqPayClient
     { data: data, signature: signature, action_url: CHECKOUT_URL }
   end
 
-  # Verify a callback's signature. Timing-safe via secure_compare (T-31-07).
+  # Verify a callback's signature. Timing-safe via secure_compare.
   # Returns true/false.
   def valid_signature?(data, signature)
     expected = sign(data)

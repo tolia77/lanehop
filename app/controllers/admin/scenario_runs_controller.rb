@@ -2,7 +2,7 @@
 
 module Admin
   class ScenarioRunsController < Admin::ApplicationController
-    # AUDIT-07 / SAFETY-06: aggregates only. Group by (user_id, device_id, status, started_at::date).
+    # Aggregates only. Group by (user_id, device_id, status, started_at::date).
     # NEVER return per-step rows or the human-readable name snapshot.
     def index
       rows = ScenarioRun

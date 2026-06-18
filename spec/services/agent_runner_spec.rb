@@ -74,8 +74,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 1-4: happy path + STREAM-02 + STREAM-04 + stream namespace
-  describe "happy path: completed (AGENT-02 / STREAM-02 / STREAM-04)" do
+  describe "happy path: completed" do
     it "emits at least one token broadcast and a done(stop_reason: completed)" do
       assistant_msg = { "role" => "assistant", "content" => "hello" }
       allow(client).to receive(:stream_chat_completion) do |&block|
@@ -91,7 +90,7 @@ RSpec.describe AgentRunner do
       expect(captured.last[1][:stop_reason]).to eq("completed")
     end
 
-    it "monotonically increases seq across all broadcasts (STREAM-02)" do
+    it "monotonically increases seq across all broadcasts" do
       allow(client).to receive(:stream_chat_completion) do |&block|
         block&.call(:token, "hi")
         [ "stop", { "role" => "assistant", "content" => "hi" } ]
@@ -102,7 +101,7 @@ RSpec.describe AgentRunner do
       expect(seqs).to eq((1..seqs.length).to_a)
     end
 
-    it "threads session_token through every broadcast (STREAM-04)" do
+    it "threads session_token through every broadcast" do
       allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
       make_runner.run
       tokens = captured.map { |_, p| p[:session_token] }.uniq
@@ -117,8 +116,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 5: AGENT-04 max_turns
-  describe "max_turns cap (AGENT-04)" do
+  describe "max_turns cap" do
     it "halts after MAX_TURNS with stop_reason: max_turns" do
       @turn = 0
       allow(client).to receive(:stream_chat_completion) do
@@ -142,8 +140,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 6: AGENT-05 wall_clock
-  describe "wall_clock cap (AGENT-05)" do
+  describe "wall_clock cap" do
     it "halts when monotonic clock exceeds WALL_CLOCK_SECONDS" do
       # Build the runner BEFORE installing the Process.clock_gettime stub so the
       # factory_bot user/device creation (which calls clock_gettime under the hood
@@ -175,8 +172,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 7: AGENT-06 loop_detected
-  describe "loop_detected (AGENT-06)" do
+  describe "loop_detected" do
     it "halts when two consecutive run_command tool_calls share [binary, args, cwd]" do
       tc = { "id" => "loop", "type" => "function",
              "function" => { "name" => "run_command",
@@ -193,8 +189,7 @@ RSpec.describe AgentRunner do
       expect(done[1][:message]).to match(/Agent appears stuck/)
     end
 
-    it "VERIFY-06: synthetic-prompt 3-identical-call scenario halts at the 2nd call" do
-      # Per CONTEXT D-09 / D-10: VERIFY-06 extends this existing describe in place.
+    it "synthetic-prompt 3-identical-call scenario halts at the 2nd call" do
       # The model emits 3 identical tool_calls; the loop-detector must halt at the
       # 2nd consecutive identical call. We assert (a) the done.stop_reason is
       # "loop_detected" and (b) exactly ONE tool_call_start broadcast was emitted --
@@ -227,8 +222,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 8-9: AGENT-07 user_stopped (two scenarios)
-  describe "user_stopped (AGENT-07)" do
+  describe "user_stopped" do
     it "emits user_stopped when stop is requested during a single-turn stream (no tool calls)" do
       # Reproduces the operator-visible bug: pressing stop during a plain text
       # answer (the common case) must end the run as user_stopped, not completed.
@@ -261,8 +255,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 10: AGENT-10 mid-stream error
-  describe "openrouter mid-stream error (AGENT-10)" do
+  describe "openrouter mid-stream error" do
     it "broadcasts error with source openrouter and does not retry" do
       allow(client).to receive(:stream_chat_completion).and_raise(
         OpenRouterClient::MidStreamError, "upstream model timed out"
@@ -277,8 +270,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 11: STREAM-06 ensure-block fail-safe terminator
-  describe "ensure-block fail-safe terminator (STREAM-06)" do
+  describe "ensure-block fail-safe terminator" do
     it "emits error broadcast when broadcast_error did not flip @terminated" do
       # The cleanest way to exercise the ensure-block fallback is to force
       # broadcast_error to no-op (so @terminated stays false). The ensure block
@@ -294,8 +286,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 12: STREAM-07 tool_call envelope shape
-  describe "tool_call broadcast envelope (STREAM-07)" do
+  describe "tool_call broadcast envelope" do
     it "includes label: HUMAN_LABEL on tool_call_start; result: parsed hash on tool_call_result; never raw arguments JSON string" do
       tc = { "id" => "tc-1", "type" => "function",
              "function" => { "name" => "run_command",
@@ -322,9 +313,8 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 13: STREAM-03 reserved types not emitted
-  describe "reserved broadcast types (STREAM-03)" do
-    it "NEVER emits requires_confirmation or quota_warning in Phase 18" do
+  describe "reserved broadcast types" do
+    it "NEVER emits requires_confirmation or quota_warning" do
       allow(client).to receive(:stream_chat_completion).and_return([ "stop", { "role" => "assistant", "content" => "x" } ])
       make_runner.run
       types = captured.map { |_, p| p[:type] }
@@ -332,8 +322,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 14: TOOL-05 history grounding
-  describe "history grounding (TOOL-05)" do
+  describe "history grounding" do
     it "accumulates tool result text into bounded @history_text" do
       tc = { "id" => "tc-1", "type" => "function",
              "function" => { "name" => "run_command",
@@ -357,8 +346,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 15: AGENT-09 system prompt threading
-  describe "system prompt + user prompt threading (AGENT-09)" do
+  describe "system prompt + user prompt threading" do
     it "passes an interpolated system prompt as the first message and the user prompt second" do
       captured_messages = nil
       allow(client).to receive(:stream_chat_completion) do |args, **|
@@ -382,8 +370,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Test 16: STREAM-05 token batching
-  describe "token batching (STREAM-05)" do
+  describe "token batching" do
     it "joins multiple in-stream tokens into a single token broadcast" do
       allow(client).to receive(:stream_chat_completion) do |&block|
         # Simulate three rapid token deltas within a single OpenRouter call.
@@ -440,7 +427,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: request_stop sentinel push (D-07 / SAFETY-09)" do
+  describe "request_stop sentinel push" do
     let(:runner) do
       AgentRunner.new(
         user: user, device: device, prompt: "go",
@@ -463,7 +450,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: confirmation queue helpers" do
+  describe "confirmation queue helpers" do
     let(:runner) do
       AgentRunner.new(
         user: user, device: device, prompt: "go",
@@ -513,7 +500,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: AiSession lifecycle (AUDIT-01)" do
+  describe "AiSession lifecycle" do
     it "creates an AiSession row at run start, UPDATEs it in the ensure block" do
       allow(client).to receive(:stream_chat_completion).and_return(
         [ "stop", { "role" => "assistant", "content" => "done" }, { "prompt_tokens" => 50, "completion_tokens" => 100, "total_tokens" => 150 } ]
@@ -534,7 +521,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: per-turn AiUsage.charge! (QUOTA-04 / D-11)" do
+  describe "per-turn AiUsage.charge!" do
     let(:admin_user) { create(:user, role: :admin) }
     let(:admin_device) { create(:device, user: admin_user, platform_name: "linux") }
 
@@ -561,7 +548,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: 80% warning emit-once-per-run (QUOTA-05)" do
+  describe "80% warning emit-once-per-run" do
     let(:client_user) { create(:user, role: :client) }
     let(:client_device) { create(:device, user: client_user, platform_name: "linux") }
 
@@ -598,7 +585,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  describe "Phase 19: hard cap -> done(:quota) (QUOTA-06)" do
+  describe "hard cap -> done(:quota)" do
     let(:client_user) { create(:user, role: :client) }
     let(:client_device) { create(:device, user: client_user, platform_name: "linux") }
 
@@ -626,7 +613,7 @@ RSpec.describe AgentRunner do
       expect(done[1][:limit]).to eq(PlanEntitlements.for(client_user).ai_daily_token_limit)
     end
 
-    it "refuses pre-call when already at limit (QUOTA-04 pre-call check)" do
+    it "refuses pre-call when already at limit" do
       AiUsage.where(user: client_user, usage_date: Date.current).delete_all
       AiUsage.create!(user: client_user, usage_date: Date.current, tokens_used: 2_001)
 
@@ -637,8 +624,7 @@ RSpec.describe AgentRunner do
     end
   end
 
-  # Phase 30 Plan 06: per-turn token enforcement (ENF-04, ROADMAP success 4)
-  describe "Phase 30: per-turn quota enforcement -> broadcast_done(:quota) (ENF-04)" do
+  describe "per-turn quota enforcement -> broadcast_done(:quota)" do
     it "terminates with broadcast_done(:quota,...) carrying limit and limit_name when refuse_if_exceeded! raises mid-loop" do
       runner = make_runner
 
@@ -675,7 +661,7 @@ RSpec.describe AgentRunner do
       expect(done[1][:limit_name]).to eq("ai_token_limit")
     end
 
-    it "stops the loop and makes no further OpenRouter call after quota raise (ENF-04)" do
+    it "stops the loop and makes no further OpenRouter call after quota raise" do
       runner = make_runner
 
       call_count = 0
@@ -693,7 +679,7 @@ RSpec.describe AgentRunner do
       expect(done[1][:stop_reason]).to eq("quota")
     end
 
-    it "completes normally with broadcast_done(:completed) when quota is not exceeded (happy path, ENF-04)" do
+    it "completes normally with broadcast_done(:completed) when quota is not exceeded (happy path)" do
       allow(AiUsage).to receive(:refuse_if_exceeded!).and_return(100)
       allow(client).to receive(:stream_chat_completion).and_return(
         [ "stop", { "role" => "assistant", "content" => "all good" } ]

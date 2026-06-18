@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-# Phase 23 / Plan 23-11 (AI-10) — Accept-time AI token persistence on the
-# scenarios row. Verifies:
+# Accept-time AI token persistence on the scenarios row. Verifies:
 #   (a) created_via_ai: true + created_via_ai_token_count: N persists N
 #   (b) created_via_ai: false + created_via_ai_token_count: N persists nil
-#       (Scenario#before_save guard — T-23-44 mitigation)
+#       (Scenario#before_save guard)
 #   (c) created_via_ai: true with no token_count persists nil (graceful)
 
 require_relative "../support/auth_helpers"
@@ -42,7 +41,7 @@ RSpec.describe "/scenarios AI origin token persistence", type: :request do
       expect(scenario.created_via_ai_token_count).to eq(1234)
     end
 
-    it "nullifies created_via_ai_token_count when created_via_ai: false (T-23-44 guard)" do
+    it "nullifies created_via_ai_token_count when created_via_ai: false (before_save guard)" do
       post_scenario(created_via_ai: false, created_via_ai_token_count: 9999)
 
       expect(response).to have_http_status(:created)

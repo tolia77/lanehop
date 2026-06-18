@@ -2,13 +2,13 @@
 
 require "rails_helper"
 
-# POST /liqpay/callback — unauthenticated, signature-verified endpoint (PAY-02).
+# POST /liqpay/callback — unauthenticated, signature-verified endpoint.
 #
 # The controller always returns 200 (head :ok) regardless of outcome:
-#   - Invalid signature  → 200, no state change (T-31-13)
+#   - Invalid signature  → 200, no state change
 #   - Unknown order_id   → 200, ProcessLiqPayCallback logs + no-ops
 #   - Valid callback     → 200, subscription transitioned
-#   - Internal error     → 200, exception rescued (Pitfall 2)
+#   - Internal error     → 200, exception rescued
 #
 # No Authorization / Refresh-Token headers needed (anonymous endpoint).
 

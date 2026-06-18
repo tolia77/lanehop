@@ -114,7 +114,7 @@ RSpec.describe '/device-shares', type: :request do
       expect_error_envelope(code: 'not_found')
     end
 
-    context 'ENF-03: device_sharing boolean gate' do
+    context 'device_sharing boolean gate' do
       let!(:free_owner) { create(:user, password: password) }
       let!(:free_device) { create(:device, user: free_owner, name: 'Free PC') }
       let!(:free_group) { create(:permissions_group, user: free_owner, name: 'Free PG', see_screen: true) }
@@ -142,7 +142,7 @@ RSpec.describe '/device-shares', type: :request do
         expect(response).to have_http_status(:created)
       end
 
-      it 'blocks admin acting on a Free owner device (D-08 owner-subject semantics)' do
+      it 'blocks admin acting on a Free owner device (owner-subject semantics)' do
         signed = sign_in_user(admin)
         headers = auth_headers(signed[:access_token], signed[:refresh_token])
         params = { device_share: { device_id: free_device.id, user_id: recipient.id, permissions_group_id: free_group.id } }

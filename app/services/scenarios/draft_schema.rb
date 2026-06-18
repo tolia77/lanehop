@@ -3,8 +3,7 @@
 require "dry/schema"
 
 # Scenarios::DraftSchema
-# AI-03 (Phase 23): two-layer JSON-schema enforcement for AI-generated scenario
-# drafts.
+# Two-layer JSON-schema enforcement for AI-generated scenario drafts.
 #
 # Layer 1 — OPENROUTER_SCHEMA: strict-mode JSON Schema literal handed verbatim
 # to OpenRouter as the inner `json_schema.schema` of
@@ -31,10 +30,10 @@ require "dry/schema"
 #
 # Layer 2 — VALIDATOR: Dry::Schema.JSON re-validator. Runs AFTER
 # `JSON.parse(content)` in `Scenarios::DraftsController#create`. Defense-in-
-# depth against strict-mode "lying" (AI-SPEC §1 Critical Failure #2 / RESEARCH
-# Pitfall #3) — models occasionally emit extra fields, off-by-one item counts
-# (>20 / <1 steps), wrong types, over-long per-arg strings. On failure the
-# controller renders HTTP 422 `draft_unparseable` with `result.errors.to_h`.
+# depth against strict-mode "lying" — models occasionally emit extra fields,
+# off-by-one item counts (>20 / <1 steps), wrong types, over-long per-arg
+# strings. On failure the controller renders HTTP 422 `draft_unparseable` with
+# `result.errors.to_h`.
 #
 # Entry point: `Scenarios::DraftSchema.call(hash) → Dry::Schema::Result`.
 # Caller deep_symbolize_keys NOT required — `.call` does it internally so

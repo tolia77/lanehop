@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # PlanEntitlements
-# Single authoritative source for per-tier plan limits (PLAN-01, PLAN-03).
+# Single authoritative source for per-tier plan limits.
 #
 # Stateless module_function service. Single public entry point:
 #   PlanEntitlements.for(user) #=> Entitlements
@@ -14,10 +14,10 @@
 #   - device_sharing        :: Boolean
 #   - ai_access             :: Boolean
 #
-# Unlimited numeric dimensions are encoded as Float::INFINITY (D-11).
+# Unlimited numeric dimensions are encoded as Float::INFINITY.
 # Comparison expressions like `count >= limit` work without special-casing.
-# Caveat for Phase 33: Float::INFINITY serialises to JSON as `null` — the
-# frontend usage indicators must handle the unlimited case at the API edge.
+# Caveat: Float::INFINITY serialises to JSON as `null` — frontend usage
+# indicators must handle the unlimited case at the API edge.
 module PlanEntitlements
   module_function
 
@@ -33,9 +33,8 @@ module PlanEntitlements
 
   INF = Float::INFINITY
 
-  # Per-tier limit catalog (D-05 through D-11).
-  # PLAN_LIMITS and each nested hash are frozen to prevent runtime mutation
-  # (T-29-06 — Tampering mitigation).
+  # Per-tier limit catalog.
+  # PLAN_LIMITS and each nested hash are frozen to prevent runtime mutation.
   PLAN_LIMITS = {
     "free" => {
       device_limit:         2,
@@ -71,7 +70,7 @@ module PlanEntitlements
     }.freeze
   }.freeze
 
-  # Truly-unlimited entitlements for admin users (D-04).
+  # Truly-unlimited entitlements for admin users.
   # A superset of Business — NOT Business-equivalent.
   ADMIN_ENTITLEMENTS = Entitlements.new(
     device_limit:         INF,
@@ -84,12 +83,12 @@ module PlanEntitlements
 
   # Returns an Entitlements value object for the given user.
   #
-  # Admin short-circuit (D-04 / T-29-05): the unlimited branch reads
-  # user.admin? which derives from the role enum (server-controlled, not a
-  # request param). user.plan.name cannot influence the admin branch.
+  # Admin short-circuit: the unlimited branch reads user.admin? which derives
+  # from the role enum (server-controlled, not a request param). user.plan.name
+  # cannot influence the admin branch.
   #
-  # Raises KeyError for an unknown plan name (T-29-07 — accepted risk; a bad
-  # plan row is a data bug and should surface loudly, not grant nil limits).
+  # Raises KeyError for an unknown plan name — a bad plan row is a data bug and
+  # should surface loudly, not grant nil limits.
   def for(user)
     return ADMIN_ENTITLEMENTS if user.admin?
 

@@ -1,4 +1,4 @@
-# Idempotent audit seed for the isolated Phase 42.2 frontend audit stack.
+# Idempotent audit seed for the isolated frontend audit stack.
 #
 # Baked-in credentials (deterministic, committed, non-secret):
 #   email:    audit-admin@recontrol.local
@@ -8,7 +8,7 @@
 # These credentials are safe to commit because this seed runs ONLY against
 # the isolated audit DB (recontrol_backend_audit) brought up by
 # docker-compose.audit.yml — a throwaway, local-only database with no
-# production data (D-05 isolation rationale).
+# production data.
 #
 # The operator provides nothing and seeds nothing manually.
 # Re-running this seed is safe — all operations use find_or_create_by!

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# D-05/D-06: Replace subscriptions.plan string column with a plan_id FK to plans.
-# Three-step migration (Pitfall 4): add nullable FK → backfill via SQL → set NOT NULL.
+# Replace subscriptions.plan string column with a plan_id FK to plans.
+# Three-step migration: add nullable FK → backfill via SQL → set NOT NULL.
 class AddPlanFkToSubscriptions < ActiveRecord::Migration[8.0]
   def up
     # Step 1: add nullable FK.

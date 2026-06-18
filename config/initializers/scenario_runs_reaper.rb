@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# RUN-11: enqueue one ScenarioRunsReaperJob on boot so abandoned rows from
+# Enqueue one ScenarioRunsReaperJob on boot so abandoned rows from
 # the previous process incarnation (crash, deploy, host kill) are cleaned
 # without waiting for the first cron tick. Solid Queue does not auto-invoke
 # recurring jobs on boot — this initializer covers that gap.

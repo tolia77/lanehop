@@ -1,14 +1,10 @@
 # frozen_string_literal: true
 
 # Spec: Plan Limit 402 Envelope Contract
-# Asserts that the unified plan_limit_reached envelope (D-01..D-04, ENF-06)
-# is emitted with the exact key set on HTTP 402 Payment Required.
+# Asserts that the unified plan_limit_reached envelope is emitted with the
+# exact key set on HTTP 402 Payment Required.
 #
-# The device-create gate that exercises this contract lands in Plan 03.
-# Until then, the gate-specific example is explicitly skipped so CI stays green.
-#
-# The shared example group can be reused by Plan 03's device spec to DRY up
-# the envelope-shape assertion.
+# Reused by the device-create spec to DRY up the envelope-shape assertion.
 
 require_relative "../support/auth_helpers"
 require "rails_helper"

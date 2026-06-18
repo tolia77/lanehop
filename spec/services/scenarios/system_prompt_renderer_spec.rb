@@ -15,14 +15,14 @@ RSpec.describe Scenarios::SystemPromptRenderer do
   end
 
   describe ".call(locale:)" do
-    it "renders the EN locale directive when locale is :en (D-09)" do
+    it "renders the EN locale directive when locale is :en" do
       prompt = described_class.call(locale: :en)
 
       expect(prompt).to be_a(String)
       expect(prompt).to include("English (en)")
     end
 
-    it "renders the UK locale directive when locale is :uk (D-09)" do
+    it "renders the UK locale directive when locale is :uk" do
       prompt = described_class.call(locale: :uk)
 
       expect(prompt).to include("Ukrainian (uk)")
@@ -47,7 +47,7 @@ RSpec.describe Scenarios::SystemPromptRenderer do
       expect(prompt).to include("English (en)")
     end
 
-    it "includes every do-not-use token (D-07 explicit deny list)" do
+    it "includes every do-not-use token (explicit deny list)" do
       prompt = described_class.call(locale: :en)
 
       %w[rm dd\ of=/dev/ mkfs chmod\ -R\ 777 truncate\ -s\ 0 kill\ -9].each do |needle|
@@ -56,7 +56,7 @@ RSpec.describe Scenarios::SystemPromptRenderer do
       end
     end
 
-    it "includes safe diagnostic binary hints (D-07)" do
+    it "includes safe diagnostic binary hints" do
       prompt = described_class.call(locale: :en)
 
       %w[ls cat ps df du journalctl].each do |hint|
@@ -75,8 +75,7 @@ RSpec.describe Scenarios::SystemPromptRenderer do
       expect(prompt).not_to include("ALLOW_LIST")
       expect(prompt).not_to include("CommandPolicy::")
 
-      # Bounded prompt — AI-SPEC §4 budgets 800–1500 tokens; the curated-hint
-      # template fits well under 60 LOC.
+      # Bounded prompt — the curated-hint template fits well under 60 LOC.
       expect(prompt.lines.size).to be <= 60
     end
 

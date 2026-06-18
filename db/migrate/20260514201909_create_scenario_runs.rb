@@ -14,8 +14,8 @@ class CreateScenarioRuns < ActiveRecord::Migration[8.0]
       t.timestamps
     end
 
-    # RUN-04 / D-13 forward dep: single-in-flight enforcement at DB level.
-    # Dormant in P21; first populated by Plan 22's ScenarioRunner.
+    # Single-in-flight enforcement at the DB level: at most one running scenario
+    # run per device. ScenarioRunner relies on this partial unique index.
     add_index :scenario_runs, :device_id, unique: true, where: "status = 'running'",
               name: "index_scenario_runs_unique_running_per_device"
 

@@ -4,7 +4,7 @@ require "rails_helper"
 require "digest"
 require "json"
 
-# SAFETY-04: hash-snapshot test. Asserts the SHA-256 of the policy inputs
+# Hash-snapshot test. Asserts the SHA-256 of the policy inputs
 # matches the checked-in `command_policy_snapshot.txt`. Bumping READ_ONLY or
 # IrreversibleIntentCatalog.ids without ALSO bumping CommandPolicy::VERSION
 # and regenerating the snapshot fails this test.

@@ -13,10 +13,10 @@ Rails.application.routes.draw do
     end
   end
 
-  # Phase 23 / Plan 23-06 (AI-01): POST /scenarios/drafts → Scenarios::DraftsController#create.
+  # POST /scenarios/drafts → Scenarios::DraftsController#create.
   # Sibling namespace block — must NOT nest inside `resources :scenarios` (that would
   # mount under `/scenarios/:scenario_id/drafts`, which the frontend contract rejects).
-  # Path is top-level (no `/api` prefix — matches existing route conventions, D-04).
+  # Path is top-level (no `/api` prefix — matches existing route conventions).
   namespace :scenarios do
     post :drafts, to: "drafts#create"
   end
@@ -31,7 +31,7 @@ Rails.application.routes.draw do
     get "ai-usage", to: "ai_usage#index"
     get "scenario-runs", to: "scenario_runs#index"
 
-    # Admin subscription management (Phase 40 — ADMIN-01/02/03/04)
+    # Admin subscription management.
     # Bare /:id PATCH/DELETE paths (no /:id/override or /:id/cancel sub-paths).
     resources :subscriptions, only: [:index] do
       member do

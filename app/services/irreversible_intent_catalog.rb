@@ -5,8 +5,7 @@
 # CATASTROPHIC — the ONLY command shapes that `CommandPolicy.evaluate` hard-denies.
 # Backend uses these to annotate verdicts in `/policy-preview`; the frontend mirror
 # at `recontrol_frontend/src/services/scenarios/irreversibleIntentCatalog.ts`
-# (shipped in Plan 22.02) must remain in sync, asserted by a CI parity test
-# mirroring the SAFETY-04 `command_policy_version_spec.rb` hash-snapshot pattern.
+# must remain in sync (asserted by a CI parity test).
 #
 # Scope is deliberately CATASTROPHIC-ONLY: only truly unrecoverable, system-
 # destroying command forms (recursive removal of system roots, raw writes to
@@ -16,10 +15,9 @@
 # ~/subdir` — are NOT hard-denied here; they route to operator confirmation
 # (:needs_confirm) in CommandPolicy instead.
 #
-# These patterns are public security policy — they are deliberately exposed so
-# operators can see exactly which command shapes will red-border in the
-# pre-approve modal. T-22-03 (information disclosure) is `accept` per the
-# threat register: opacity in safety surfaces is itself a trust failure.
+# These patterns are deliberately exposed so operators can see exactly which
+# command shapes will red-border in the pre-approve modal — opacity in safety
+# surfaces is itself a trust failure.
 #
 # Pattern shape:
 #   { id:         String,        # stable id mirrored to frontend catalog
@@ -29,7 +27,7 @@
 #
 # `arg_match` + `arg2_match` are evaluated with `args.any? { ... }` — they are
 # commutative on the argv array, so `chmod -R 777 /etc` and `chmod 777 -R /etc`
-# both flag (T-22-04 mitigation).
+# both flag.
 module IrreversibleIntentCatalog
   module_function
 
@@ -68,7 +66,7 @@ module IrreversibleIntentCatalog
   end
 
   # Frozen array of pattern :id strings, in the canonical order. Consumed by
-  # Plan 22.02's CI parity assertion against the frontend mirror catalog.
+  # the CI parity assertion against the frontend mirror catalog.
   def ids
     IDS
   end

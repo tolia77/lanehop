@@ -23,7 +23,7 @@ RSpec.describe "GET /admin/scenario-runs", type: :request do
     end
   end
 
-  describe "aggregates payload (AUDIT-07, SAFETY-06)" do
+  describe "aggregates payload" do
     let(:day) { Date.current }
 
     before do
@@ -62,7 +62,7 @@ RSpec.describe "GET /admin/scenario-runs", type: :request do
       expect(failed_row["count"]).to eq(1)
     end
 
-    it "response body NEVER contains scenario_name_snapshot (SAFETY-06)" do
+    it "response body NEVER contains scenario_name_snapshot" do
       get "/admin/scenario-runs", headers: headers_for(admin)
       expect(response.body).not_to include("scenario_name_snapshot")
       expect(response.body).not_to include("Daily routine")

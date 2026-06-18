@@ -11,7 +11,7 @@ module RecontrolBackend
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.0
 
-    # Phase 23 (AI-08): per-user rate limit on POST /scenarios/drafts.
+    # Per-user rate limit on POST /scenarios/drafts.
     # Inserted early so the throttle fires before controller authentication.
     config.middleware.use Rack::Attack
 
@@ -20,7 +20,7 @@ module RecontrolBackend
     # Common ones are `templates`, `generators`, or `middleware`, for example.
     config.autoload_lib(ignore: %w[assets tasks])
 
-    # Phase 18: app/ai_tools/ is namespaced under the AiTools module rather
+    # app/ai_tools/ is namespaced under the AiTools module rather
     # than treated as an autoload root. Zeitwerk normally infers
     # app/ai_tools/base.rb -> top-level Base; we want AiTools::Base. Remove
     # the directory from the default-pushed roots and re-attach it as a
@@ -30,7 +30,7 @@ module RecontrolBackend
     config.eager_load_paths   -= [ai_tools_path]
 
     initializer "ai_tools.namespace", before: :setup_main_autoloader do
-      # Phase 18: AiTools is a top-level namespace whose body lives in
+      # AiTools is a top-level namespace whose body lives in
       # app/ai_tools/base.rb (umbrella REGISTRY + register/fetch/all_definitions
       # + Base abstract class). Zeitwerk normally wants app/ai_tools/base.rb
       # to define top-level Base; we re-attach the directory as a namespaced
@@ -43,7 +43,7 @@ module RecontrolBackend
       )
     end
 
-    # Phase 18: eager-load every concrete tool at boot so AiTools::REGISTRY is
+    # Eager-load every concrete tool at boot so AiTools::REGISTRY is
     # populated before AgentRunner's first AiTools.fetch / .all_definitions
     # call. Rails' default eager_load is false in dev/test, so without this
     # the four tools only register lazily on first const reference -- which
@@ -56,7 +56,7 @@ module RecontrolBackend
         ::AiTools.const_get(const_name)
       end
 
-      # Phase 19: warn (do not fail) if any allow-listed binary is missing on
+      # Warn (do not fail) if any allow-listed binary is missing on
       # the host running the Rails server. This is a forensics aid; the policy
       # itself fails closed at request time regardless.
       ::CommandPolicy.warn_missing_paths! if defined?(::CommandPolicy)

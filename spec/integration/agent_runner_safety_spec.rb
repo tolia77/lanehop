@@ -37,7 +37,7 @@ RSpec.describe "AgentRunner safety and quota integration" do
     ConfirmationRegistry::REGISTRY.clear
   end
 
-  it "SAFETY-09: Stop beats deny during confirmation and prevents dispatch" do
+  it "Stop beats deny during confirmation and prevents dispatch" do
     # v2.0.0 intent-based policy: this test needs a :needs_confirm command (so a
     # requires_confirmation prompt is emitted). `mv` is neither read-only nor
     # irreversible → :needs_confirm. (`rm` is now an irreversible HARD deny, which
@@ -70,9 +70,10 @@ RSpec.describe "AgentRunner safety and quota integration" do
     expect(CommandBridge).not_to have_received(:dispatch)
   end
 
-  it "SAFETY-08: deny aborts one tool call and loop continues to completed" do
+  it "deny aborts one tool call and loop continues to completed" do
     # v2.0.0: needs a :needs_confirm command so an operator deny is possible.
-    # `mv` → :needs_confirm (see SAFETY-09 note); `rm` would hard-deny pre-prompt.
+    # `mv` → :needs_confirm (neither read-only nor irreversible); `rm` would
+    # hard-deny pre-prompt.
     tc = {
       "id" => "tc-deny",
       "type" => "function",
@@ -101,7 +102,7 @@ RSpec.describe "AgentRunner safety and quota integration" do
     expect(done[1][:stop_reason]).to eq("completed")
   end
 
-  it "SAFETY-11/12: sanitises AWS key from tool stdout before broadcast" do
+  it "sanitises AWS key from tool stdout before broadcast" do
     tc = {
       "id" => "tc-sanitize",
       "type" => "function",
@@ -127,7 +128,7 @@ RSpec.describe "AgentRunner safety and quota integration" do
     expect(stdout).not_to include("AKIAIOSFODNN7EXAMPLE")
   end
 
-  it "QUOTA-06: emits done(quota) when turn usage crosses hard cap" do
+  it "emits done(quota) when turn usage crosses hard cap" do
     AiUsage.create!(user: user, usage_date: Date.current, tokens_used: 99_900)
     client = instance_double(OpenRouterClient)
     allow(client).to receive(:stream_chat_completion).and_return(
@@ -140,7 +141,7 @@ RSpec.describe "AgentRunner safety and quota integration" do
     expect(done[1][:stop_reason]).to eq("quota")
   end
 
-  it "QUOTA-03: atomic charge race does not exceed role limit", :concurrent do
+  it "atomic charge race does not exceed role limit", :concurrent do
     concurrency_level = 4
     calls_per_thread = 30
     delta_per_call = 100

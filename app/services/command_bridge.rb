@@ -3,22 +3,22 @@
 module CommandBridge
   module_function
 
-  # TOOL-07: 15-second per-tool-call timeout. Native Queue#pop(timeout:) returns nil
-  # on timeout (Ruby >= 3.2 keyword form, RESEARCH §RF-2). Do NOT wrap with the
-  # stdlib async-exception based timeout helper -- it injects exceptions into ensure blocks.
+  # 15-second per-tool-call timeout. Native Queue#pop(timeout:) returns nil
+  # on timeout (Ruby >= 3.2 keyword form). Do NOT wrap with the stdlib
+  # async-exception based timeout helper -- it injects exceptions into ensure blocks.
   TOOL_CALL_TIMEOUT_SECONDS = 15
 
   # AgentRunner / AiTools::Base#call invoke this. Returns either the desktop's
   # parsed response hash or `{ error: "tool_timeout" }`. Never raises on timeout.
   #
-  # D-06 / D-07: tool_call_id is the OpenRouter `tool_calls[].id` propagated
+  # tool_call_id is the OpenRouter `tool_calls[].id` propagated
   # through AgentRunner -> AiTools::Base#call (default kwarg falls back to
   # SecureRandom.uuid for standalone callers without an AgentRunner). On the
   # desktop wire the same value is sent as `id` (the existing request/response
   # correlation field used by every other command); on frontend broadcasts it
   # ties requires_confirmation / tool_call_start / tool_call_result together
   # so the transcript reducer renders one row per tool call.
-  # D-09: on return-or-timeout, the registry entry is deleted in the ensure block.
+  # On return-or-timeout, the registry entry is deleted in the ensure block.
   def dispatch(device:, payload:, tool_call_id:)
     queue = AgentToolCallRegistry.register(tool_call_id)
 

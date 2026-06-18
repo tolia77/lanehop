@@ -124,7 +124,7 @@ RSpec.describe AiUsage, type: :model do
     end
 
     context "with a Free user (ai_draft_daily_limit: 0)" do
-      it "raises DraftAttemptsExceededError on the first charge attempt with limit 0 (ENF-05)" do
+      it "raises DraftAttemptsExceededError on the first charge attempt with limit 0" do
         expect do
           described_class.charge_draft!(user)
         end.to raise_error(AiUsage::DraftAttemptsExceededError) { |err|
@@ -137,7 +137,7 @@ RSpec.describe AiUsage, type: :model do
     context "with an admin user (ai_draft_daily_limit: Float::INFINITY)" do
       let(:admin_user) { create(:user, :admin) }
 
-      it "never raises within a small loop — exercises the INFINITY->integer sentinel SQL bind (T-30-07)" do
+      it "never raises within a small loop — exercises the INFINITY->integer sentinel SQL bind" do
         # Admin limit is Float::INFINITY; the sql_limit sentinel must bind cleanly as integer.
         # If the sentinel coercion is missing or wrong, Postgres raises a bind error here.
         expect do
@@ -147,7 +147,7 @@ RSpec.describe AiUsage, type: :model do
       end
     end
 
-    it "VERIFY-07: caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
+    it "caps are independent — exhausting tokens does NOT consume draft slots and vice versa" do
       # Exhaust tokens cap fully for a Pro user (real per-tier cap, read from
       # PlanEntitlements so this stays valid when the tier limit changes).
       pro2 = create(:user, role: :client, plan: Plan.find_by(name: "pro") || create(:plan))
@@ -223,7 +223,7 @@ RSpec.describe AiUsage, type: :model do
   end
 
   describe ".refuse_if_drafts_exceeded!" do
-    context "with a Free user (ai_draft_daily_limit: 0, ENF-05)" do
+    context "with a Free user (ai_draft_daily_limit: 0)" do
       it "raises DraftAttemptsExceededError immediately (0 used >= 0 limit) with limit 0" do
         expect do
           described_class.refuse_if_drafts_exceeded!(user)
@@ -290,8 +290,7 @@ RSpec.describe AiUsage, type: :model do
       ActiveRecord::Base.connection_pool.disconnect!
     end
 
-    it "VERIFY-03: 4 concurrent sessions near 80% threshold never observe over-limit usage" do
-      # Per CONTEXT D-09 / D-10: VERIFY-03 extends this existing describe in place.
+    it "4 concurrent sessions near 80% threshold never observe over-limit usage" do
       # Seed the user near 80% of the Free plan limit (2000 tokens) so the race window
       # is at the precise quota boundary.
       described_class.create!(user: user, usage_date: Date.current, tokens_used: 1_600)

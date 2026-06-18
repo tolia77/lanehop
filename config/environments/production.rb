@@ -57,7 +57,7 @@ Rails.application.configure do
   # Set host to be used by links generated in mailer templates.
   config.action_mailer.default_url_options = { host: "example.com" }
 
-  # D-08: ENV-driven SMTP. Falls back to :log delivery when SMTP_ADDRESS is unset.
+  # ENV-driven SMTP. Falls back to :log delivery when SMTP_ADDRESS is unset.
   # Set SMTP_ADDRESS (and optionally SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, etc.)
   # in the deployment environment. Never use Rails.application.credentials for SMTP.
   if ENV["SMTP_ADDRESS"].present?

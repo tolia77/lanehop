@@ -169,7 +169,7 @@ RSpec.describe ScenarioRunner do
 
   describe "aborts on policy_deny at dispatch (v2.0.0 intent-based, real CommandPolicy)" do
     # Step 1 is a genuinely irreversible command (`rm -rf /`) — under the
-    # intent-based model the runtime per-step re-eval (RUN-12) denies it for
+    # intent-based model the runtime per-step re-eval denies it for
     # real, with no CommandPolicy stub. Step 0 (ls) and step 2 (whoami) are
     # read-only. Save-time write_classified_intent_at_save records the deny but
     # does not block creation, so the scenario persists and we exercise the
@@ -323,7 +323,7 @@ RSpec.describe ScenarioRunner do
     end
   end
 
-  describe "SAFETY-01 — scenario_run_steps has no stdout column" do
+  describe "scenario_run_steps has no stdout column" do
     it "ScenarioRunStep.column_names does not include 'stdout'" do
       expect(ScenarioRunStep.column_names).not_to include("stdout")
     end

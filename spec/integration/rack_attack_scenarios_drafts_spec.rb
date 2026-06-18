@@ -3,13 +3,11 @@
 require_relative "../support/auth_helpers"
 require "rails_helper"
 
-# Phase 23 / AI-08: per-user 10 req/min throttle on POST /scenarios/drafts.
+# Per-user 10 req/min throttle on POST /scenarios/drafts.
 #
-# Asserts middleware-layer short-circuit behavior — the controller does NOT yet
-# exist (Plan 23-06 ships it). Until the controller exists, the 1st-10th calls
-# fall through Rack::Attack and hit Rails' routing layer, which returns 404 /
-# 500 / 401 (depending on routing state). The contract for THIS spec is purely:
-# requests 1..10 are NOT 429, request 11 IS 429 with Retry-After + JSON body.
+# Asserts middleware-layer short-circuit behavior: requests 1..10 fall through
+# Rack::Attack to the real DraftsController (any status except 429); request 11
+# IS 429 with a Retry-After header and a JSON body.
 RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request do
   include AuthHelpers
   include ActiveSupport::Testing::TimeHelpers
@@ -119,7 +117,7 @@ RSpec.describe "Rack::Attack throttle on POST /scenarios/drafts", type: :request
     expect(response.status).not_to eq(429)
   end
 
-  it "falls back to IP keying when the Authorization header is absent (T-23-03 / T-23-04)" do
+  it "falls back to IP keying when the Authorization header is absent" do
     # 10 unauthenticated requests share an IP-keyed budget; the 11th is throttled.
     10.times { post "/scenarios/drafts", params: { prompt: "ping" } }
     post "/scenarios/drafts", params: { prompt: "ping" }

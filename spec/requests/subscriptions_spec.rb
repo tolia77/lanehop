@@ -114,7 +114,7 @@ RSpec.describe "/subscriptions", type: :request do
           expect_error_envelope(code: "unauthorized")
         end
 
-        # WR-07: result_url is attacker-controllable and signed into the blob, so it
+        # result_url is attacker-controllable and signed into the blob, so it
         # must be validated against a host allowlist before signing (open-redirect guard).
         context "result_url validation" do
           def signed_result_url(response)
@@ -221,7 +221,7 @@ RSpec.describe "/subscriptions", type: :request do
         sub
       end
 
-      it "returns the six D-16 contract fields" do
+      it "returns the six contract fields" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         data = expect_success_envelope
@@ -233,7 +233,7 @@ RSpec.describe "/subscriptions", type: :request do
         expect(data).to have_key("currency")
       end
 
-      it "returns correct D-16 values for the active row" do
+      it "returns correct values for the active row" do
         headers = auth_for(user)
         get status_subscriptions_path, headers: headers, as: :json
         data = expect_success_envelope

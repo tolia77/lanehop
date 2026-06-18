@@ -63,7 +63,7 @@ RSpec.describe AiTools::Base do
   let(:device) { create(:device, user: user) }
   let(:tool)   { TestEchoTool.new(device: device) }
 
-  describe ".inherited registration (D-10)" do
+  describe ".inherited registration" do
     it "auto-registers the subclass under its NAME" do
       expect(AiTools.fetch("test_echo")).to eq(TestEchoTool)
     end
@@ -84,7 +84,7 @@ RSpec.describe AiTools::Base do
     end
   end
 
-  describe ".to_openrouter_definition (D-13)" do
+  describe ".to_openrouter_definition" do
     it "returns a function-typed OpenRouter tool entry with json_schema parameters" do
       definition = TestEchoTool.to_openrouter_definition
       expect(definition[:type]).to eq("function")
@@ -117,7 +117,7 @@ RSpec.describe AiTools::Base do
       expect(tool.call(foo: "hi")).to eq({ echoed: "echoed-foo" })
     end
 
-    it "returns invalid_arguments envelope when args do not match SCHEMA (D-12)" do
+    it "returns invalid_arguments envelope when args do not match SCHEMA" do
       expect(CommandBridge).not_to receive(:dispatch)
       out = tool.call(foo: 123) # wrong type
       expect(out[:error]).to eq("invalid_arguments")
@@ -132,14 +132,14 @@ RSpec.describe AiTools::Base do
       expect(out[:details]).to have_key(:foo)
     end
 
-    it "passes tool_timeout envelope through without calling parse_response (TOOL-07)" do
+    it "passes tool_timeout envelope through without calling parse_response" do
       allow(CommandBridge).to receive(:dispatch).and_return({ error: "tool_timeout" })
       expect(tool).not_to receive(:parse_response)
       expect(tool.call(foo: "hi")).to eq({ error: "tool_timeout" })
     end
   end
 
-  describe "Phase 19 policy + sanitiser integration" do
+  describe "policy + sanitiser integration" do
     let(:valid_args) { { binary: "ls", args: ["-la"], cwd: "/tmp" } }
 
     let(:dispatch_response) do

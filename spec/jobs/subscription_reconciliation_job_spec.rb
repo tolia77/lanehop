@@ -73,9 +73,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 1 — apply_scheduled_downgrades (D-01)
+  # Pass 1 — apply_scheduled_downgrades
 
-  describe "Pass 1: apply_scheduled_downgrades (D-01)" do
+  describe "Pass 1: apply_scheduled_downgrades" do
     it "applies the scheduled downgrade when period_end is past the grace window" do
       adv = advanced_plan
       user = create(:user, plan: adv)
@@ -117,9 +117,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 2 — expire_lapsed_active (BILL-01)
+  # Pass 2 — expire_lapsed_active
 
-  describe "Pass 2: expire_lapsed_active (BILL-01)" do
+  describe "Pass 2: expire_lapsed_active" do
     it "expires an active sub whose period_end is beyond the grace window" do
       user, sub = subscribed_user_with([:active], plan: pro_plan)
       # Force period_end outside grace window
@@ -153,9 +153,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 3 — expire_aged_past_due (BILL-02)
+  # Pass 3 — expire_aged_past_due
 
-  describe "Pass 3: expire_aged_past_due (BILL-02)" do
+  describe "Pass 3: expire_aged_past_due" do
     it "expires a past_due sub whose past_due event is older than 7 days" do
       user, sub = subscribed_user_with([:past_due], plan: pro_plan)
       past_due_event_for(sub, created_at: 8.days.ago)
@@ -197,9 +197,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 4 — send_dunning_emails (BILL-03)
+  # Pass 4 — send_dunning_emails
 
-  describe "Pass 4: send_dunning_emails (BILL-03)" do
+  describe "Pass 4: send_dunning_emails" do
     before { ActionMailer::Base.delivery_method = :test }
 
     it "enqueues a payment_failure email and writes a dunning_email_failure event when no prior failure event" do
@@ -305,9 +305,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # D-02 non-destructive revert
+  # non-destructive revert
 
-  describe "D-02: non-destructive revert to Free" do
+  describe "non-destructive revert to Free" do
     it "expires the subscription but does NOT delete the user's devices" do
       user, sub = subscribed_user_with([:active], plan: pro_plan)
       device = create(:device, user: user)
@@ -330,9 +330,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 5: sweep_stale_pending (PAY-01)
+  # Pass 5: sweep_stale_pending
 
-  describe "Pass 5: sweep_stale_pending (PAY-01)" do
+  describe "Pass 5: sweep_stale_pending" do
     it "deletes a pending sub older than PENDING_TTL" do
       user = create(:user, plan: pro_plan)
       sub  = create(:subscription, user: user, plan: pro_plan, state: :pending)
@@ -363,9 +363,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Pass 6 — sweep_stale_upgrading (REL-05)
+  # Pass 6 — sweep_stale_upgrading
 
-  describe "Pass 6: sweep_stale_upgrading (REL-05)" do
+  describe "Pass 6: sweep_stale_upgrading" do
     it "cancels an :upgrading row whose updated_at is beyond the grace window" do
       user, sub = subscribed_user_with([:active], plan: pro_plan)
       sub.mark_upgrading!
@@ -485,9 +485,9 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
-  # Comp expiry via Pass 2 (ADMIN-02)
+  # Comp expiry via Pass 2
 
-  describe "Comp expiry via Pass 2: expire_lapsed_active (ADMIN-02)" do
+  describe "Comp expiry via Pass 2: expire_lapsed_active" do
     it "expires a comp subscription (nil liqpay_token) when period_end lapses" do
       user = create(:user, plan: pro_plan)
       comp_sub = create(:subscription, :active,

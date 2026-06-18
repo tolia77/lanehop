@@ -7,41 +7,33 @@ require "securerandom"
 # ScenarioRunner
 # Thread-spawnable orchestrator that walks a Scenario's `command_steps` array
 # sequentially, dispatches each step through CommandBridge, persists per-step
-# rows to scenario_run_steps, and broadcasts the v1.4 AgentRunner envelope
-# shapes (tool_call_start / tool_call_result / done) verbatim plus two new
-# types (run_started, scenario_step_skipped) on the channel stream
+# rows to scenario_run_steps, and broadcasts envelopes on the channel stream
 # `scenario_run_<user_id>_to_<device_id>`.
 #
 # Structural mirror of `app/services/agent_runner.rb` with the LLM loop
 # replaced by a fixed-length `command_steps.each_with_index`. The LLM client,
 # token buffer, flush timer, turn cap, wall-clock cap, loop detector, quota
-# logic, and session row are all stripped per RESEARCH.md §Summary point 1.
+# logic, and session row do not apply here and are absent.
 #
-# Closes:
-#   - RUN-02  sequential dispatch
-#   - RUN-03  per-step timeout default (60s via CommandBridge wrapper; not
-#             enforced here, the bridge owns it via TOOL_CALL_TIMEOUT_SECONDS
-#             in P18 — the constant lives here for documentation/spec match)
-#   - RUN-05  user_stopped halt with ≤5s latency at next step boundary
-#   - RUN-06  ensure-block fail-safe cleanup (registry release + run row
-#             finalization) survives Thread#kill
-#   - RUN-07  CommandBridge.dispatch per step (verbatim reuse)
-#   - RUN-08  broadcast envelope shapes from v1.4 reused verbatim plus
-#             run_started + scenario_step_skipped new types
-#   - RUN-09  ToolResultSanitiser.call wraps every raw result
-#   - RUN-10  per-step DB row writes in real time
-#   - RUN-12  CommandPolicy.evaluate re-evaluated at every step dispatch
-#             with the resolved device (TOCTOU defense-in-depth)
-#   - RUN-13  DeviceShare.exists? re-checked for non-owner runs before
-#             every step dispatch (mid-run revocation handling)
-#   - SAFETY-01 zero stdout persistence — only stderr_first_line column
-#               is ever written; the scenario_run_steps schema has NO
-#               stdout column
-#   - AUDIT-04 every dispatched + skipped step lands in scenario_run_steps
-#               so the History detail view can reconstruct the exit-code
-#               timeline glyph row faithfully
+# What it does:
+#   - Dispatches steps sequentially through CommandBridge.dispatch.
+#   - Re-evaluates CommandPolicy.evaluate at every step with the resolved
+#     device (TOCTOU defense-in-depth) and, for non-owner runs, re-checks
+#     DeviceShare.exists? before each step (mid-run revocation handling).
+#   - Supports cooperative user_stopped halt at the next step boundary.
+#   - Wraps every raw result via ToolResultSanitiser.call and writes a
+#     scenario_run_steps row per step in real time — both dispatched and
+#     skipped steps get a row so the History detail view can reconstruct
+#     the exit-code timeline glyph row faithfully.
+#   - Reuses the AgentRunner broadcast envelope shapes (tool_call_start /
+#     tool_call_result / done) plus two extra types (run_started,
+#     scenario_step_skipped).
+#   - Ensure-block fail-safe cleanup (registry release + run row
+#     finalization) survives Thread#kill.
+#   - Zero stdout persistence — only stderr_first_line is ever written;
+#     the scenario_run_steps schema has NO stdout column.
 class ScenarioRunner
-  # RUN-03 documented default. The actual per-tool-call timeout is owned by
+  # Documented default. The actual per-tool-call timeout is owned by
   # CommandBridge::TOOL_CALL_TIMEOUT_SECONDS; this constant exists so callers
   # and downstream specs can assert the documented contract.
   STEP_TIMEOUT_SECONDS = 60
@@ -59,15 +51,15 @@ class ScenarioRunner
     @seq          = 0
     @seq_mutex    = Mutex.new
 
-    # RESEARCH Pitfall 3: the frontend session_token filter logic stays
-    # compatible because we map run_id -> session_token end-to-end.
+    # Map run_id -> session_token end-to-end so the frontend's session_token
+    # filter logic stays compatible.
     @session_token = scenario_run.id
 
     @terminated   = false
     @stop_reason  = nil
   end
 
-  # RUN-05: cooperative stop. Loop checks at step boundaries.
+  # Cooperative stop. Loop checks at step boundaries.
   def request_stop
     @stop_flag.make_true
   end
@@ -76,21 +68,20 @@ class ScenarioRunner
     @stop_flag.true?
   end
 
-  # Main entry point. Spawned in a Thread by ScenarioRunChannel#start_run
-  # (Plan 22.04). Returns nil; all reporting is via emit() broadcasts +
+  # Main entry point. Spawned in a Thread by ScenarioRunChannel#start_run.
+  # Returns nil; all reporting is via emit() broadcasts +
   # scenario_run / scenario_run_steps DB rows.
   def run
-    # REL-01: lease a connection from the pool for the lifetime of this thread.
+    # Lease a connection from the pool for the lifetime of this thread.
     # All DB calls in the run body AND in the ensure block share this single
     # leased connection. ONE wrap at thread entry — do not nest at individual
     # call sites (double-checkout leak).
     ActiveRecord::Base.connection_pool.with_connection do
-      # Phase 23 / Plan 23-11 (AI-10): stamp the AI-generation token count onto
-      # the scenario_run row at run start. Copied from the scenario when the
-      # scenario originated from an AI draft (`created_via_ai: true`); NULL
-      # otherwise so manually-created scenarios remain audit-distinguishable.
-      # Manually-created scenarios get NULL; AI scenarios without a captured
-      # token count (older drafts pre-this-column) also get NULL — gracefully.
+      # Stamp the AI-generation token count onto the scenario_run row at run
+      # start. Copied from the scenario when it originated from an AI draft
+      # (`created_via_ai: true`); NULL otherwise so manually-created scenarios
+      # remain audit-distinguishable. AI scenarios without a captured token
+      # count also get NULL — gracefully.
       if @scenario.created_via_ai
         @scenario_run.update_column(:total_ai_gen_tokens, @scenario.created_via_ai_token_count)
       end
@@ -104,22 +95,22 @@ class ScenarioRunner
       )
 
       @scenario.command_steps.each_with_index do |step, idx|
-        # RUN-05: stop boundary check FIRST so the in-flight in-process call
-        # never sees a stale stop flag.
+        # Stop boundary check FIRST so the in-flight in-process call never
+        # sees a stale stop flag.
         if @stop_flag.true?
           mark_remaining_skipped(idx, reason: "user_stopped")
           broadcast_done(:user_stopped)
           return
         end
 
-        # RUN-13: mid-run DeviceShare re-check for non-owner runs.
+        # Mid-run DeviceShare re-check for non-owner runs.
         if @device.user_id != @user.id && !DeviceShare.exists?(user_id: @user.id, device_id: @device.id)
           mark_remaining_skipped(idx, reason: "access_revoked")
           broadcast_done(:access_revoked, failed_step_index: idx)
           return
         end
 
-        # RUN-12: per-step CommandPolicy re-evaluation with resolved device.
+        # Per-step CommandPolicy re-evaluation with the resolved device.
         verdict = CommandPolicy.evaluate(
           binary: step["binary"].to_s,
           args:   Array(step["args"]),
@@ -143,8 +134,8 @@ class ScenarioRunner
       Rails.logger.error "[ScenarioRunner] unexpected: #{e.class}"
       broadcast_error(source: "internal", message: "internal_error")
     ensure
-      # RUN-06 fail-safe cleanup. Always release the in-memory registry slot
-      # AND finalize the scenario_run row even on Thread#kill.
+      # Fail-safe cleanup. Always release the in-memory registry slot AND
+      # finalize the scenario_run row even on Thread#kill.
       ScenarioRunRegistry.release(@device.id)
 
       begin
@@ -157,22 +148,23 @@ class ScenarioRunner
         # finalize. Safe to skip silently.
       end
 
-      # STREAM-06 mirror: if the loop exited without emitting any terminal
-      # done/error (e.g. Thread#kill before the rescue ran), emit one now so
-      # the frontend never sees a frozen Run-mode takeover.
+      # If the loop exited without emitting any terminal done/error (e.g.
+      # Thread#kill before the rescue ran), emit one now so the frontend
+      # never sees a frozen Run-mode takeover.
       unless @terminated
         emit(type: "done", stop_reason: "error")
         @terminated = true
       end
     end
   rescue ActiveRecord::ConnectionTimeoutError => e
-    # REL-01 hardening: if pool CHECKOUT itself fails (exhausted pool — the very
-    # failure mode REL-01 defends against), the with_connection block body never
-    # ran, so RUN-06's ensure never fired. Perform the DB-free fail-safes here:
-    # release the registry slot (leaked slots block the device until reaped) and
-    # emit the terminal envelope so the frontend never sees a frozen Run-mode
-    # takeover. The scenario_run row stays "running" until ScenarioRunsReaperJob
-    # abandons it — finalizing it here is impossible without a connection.
+    # Pool-checkout hardening: if the pool checkout itself fails (exhausted
+    # pool — the very failure mode the with_connection wrap defends against),
+    # the with_connection block body never ran, so the ensure never fired.
+    # Perform the DB-free fail-safes here: release the registry slot (leaked
+    # slots block the device until reaped) and emit the terminal envelope so
+    # the frontend never sees a frozen Run-mode takeover. The scenario_run row
+    # stays "running" until ScenarioRunsReaperJob abandons it — finalizing it
+    # here is impossible without a connection.
     Rails.logger.error "[ScenarioRunner] pool checkout failed: #{e.class}"
     ScenarioRunRegistry.release(@device.id)
     unless @terminated
@@ -183,7 +175,7 @@ class ScenarioRunner
 
   private
 
-  # Per-step dispatch (RUN-07 / RUN-09 / RUN-10)
+  # Per-step dispatch.
   def dispatch_step(step, idx, verdict)
     step_row = @scenario_run.scenario_run_steps.create!(
       step_index:      idx,
@@ -192,7 +184,7 @@ class ScenarioRunner
       status:          "running"
     )
 
-    # RUN-08: tool_call_start envelope (v1.4 verbatim shape).
+    # tool_call_start envelope.
     emit(
       type:         "tool_call_start",
       name:         "run_command",
@@ -232,8 +224,8 @@ class ScenarioRunner
 
     step_status = classify_step_status(result)
 
-    # SAFETY-01: only stderr_first_line is persisted. Standard-output never
-    # lands in Postgres — the scenario_run_steps schema lacks that column.
+    # Only stderr_first_line is persisted. Standard-output never lands in
+    # Postgres — the scenario_run_steps schema lacks that column.
     step_row.update!(
       ended_at:          Time.current,
       status:            step_status,
@@ -242,7 +234,7 @@ class ScenarioRunner
       stderr_first_line: extract_first_line(extract_stderr(result))
     )
 
-    # RUN-08: tool_call_result envelope (v1.4 verbatim shape).
+    # tool_call_result envelope.
     emit(
       type:         "tool_call_result",
       name:         "run_command",
@@ -258,7 +250,7 @@ class ScenarioRunner
     broadcast_done(:failed, failed_step_index: idx)
   end
 
-  # RUN-12 policy_deny path: emit a tool_call_start so the operator sees the
+  # policy_deny path: emit a tool_call_start so the operator sees the
   # step appeared, persist the step row with status=policy_denied, emit a
   # tool_call_result with the deny reason, skip the rest of the steps, and
   # broadcast a single terminal done(:policy_deny, failed_step_index:, reason:).
@@ -350,8 +342,8 @@ class ScenarioRunner
         reason:     reason
       )
 
-      # AUDIT-04: every skipped step gets a DB row so the History detail
-      # view can reconstruct the exit-code glyph row faithfully (e.g. ✗⊘⊘).
+      # Every skipped step gets a DB row so the History detail view can
+      # reconstruct the exit-code glyph row faithfully (e.g. ✗⊘⊘).
       @scenario_run.scenario_run_steps.create!(
         step_index:      i,
         binary_snapshot: step["binary"].to_s,
@@ -364,7 +356,7 @@ class ScenarioRunner
   end
 
   # Broadcast helpers (mirrors AgentRunner stream_name / next_seq / emit /
-  # broadcast_done / broadcast_error). STREAM-02 / STREAM-04 / STREAM-06.
+  # broadcast_done / broadcast_error).
   def stream_name
     "scenario_run_#{@user.id}_to_#{@device.id}"
   end

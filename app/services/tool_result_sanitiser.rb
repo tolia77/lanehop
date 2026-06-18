@@ -4,12 +4,12 @@
 # Invoked by AiTools::Base#call after parse_response and before tool results are
 # appended to the model message stream or broadcast to the operator transcript.
 # The sanitiser recursively walks Hash / Array / String values and applies the
-# locked SAFETY-11 pipeline to String values only:
+# following fixed-order pipeline to String values only:
 #
 #   1) Strip ANSI escapes (7-bit, strings-ansi style)
 #   2) Strip ASCII control bytes (preserving newline + tab)
 #   3) Truncate with mb_chars.limit(4_096).to_s (byte budget, UTF-8 safe)
-#   4) Redact secrets with fixed-order SAFETY-12 pattern passes
+#   4) Redact secrets with fixed-order pattern passes
 #
 # Notes:
 # - Hash keys are intentionally left untouched.
@@ -44,7 +44,7 @@ module ToolResultSanitiser
 
   CTRL_RE = /[\x00-\x08\x0B-\x1F\x7F]/.freeze
 
-  # SAFETY-12: fixed-order secret redaction passes.
+  # Fixed-order secret redaction passes.
   # - PEM block
   # - AWS access key
   # - DB URI
@@ -90,7 +90,7 @@ module ToolResultSanitiser
     end
   end
 
-  # Locked SAFETY-11 pipeline:
+  # Fixed-order pipeline:
   # ANSI -> control-char strip -> mb_chars byte truncation -> redaction.
   def sanitise_string(value)
     output = value.gsub(ANSI_RE, "")

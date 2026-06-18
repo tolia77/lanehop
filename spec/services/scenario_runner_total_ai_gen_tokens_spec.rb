@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Phase 23 / Plan 23-11 (AI-10) — ScenarioRunner stamps
+# ScenarioRunner stamps
 # `scenario_runs.total_ai_gen_tokens` from `scenarios.created_via_ai_token_count`
 # at run start when (and only when) the scenario originated from an AI draft.
 #
@@ -13,7 +13,7 @@
 
 require "rails_helper"
 
-RSpec.describe ScenarioRunner, "AI-10 total_ai_gen_tokens stamp" do
+RSpec.describe ScenarioRunner, "total_ai_gen_tokens stamp" do
   let(:owner)  { create(:user) }
   let(:device) { create(:device, user: owner, platform_name: "linux") }
 

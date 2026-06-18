@@ -13,7 +13,7 @@ class CreateScenarios < ActiveRecord::Migration[8.0]
 
     add_index :scenarios, %i[user_id name], unique: true, name: "index_scenarios_on_user_and_name"
 
-    # EDIT-05 / SAFETY-06: jsonb must be an array of <=20 entries.
+    # command_steps must be a JSON array of at most 20 entries.
     execute <<~SQL
       ALTER TABLE scenarios
       ADD CONSTRAINT scenarios_command_steps_shape

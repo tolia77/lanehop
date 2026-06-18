@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # LiqpayCallbacksController
-# Handles the server-to-server POST callback from LiqPay (PAY-02).
+# Handles the server-to-server POST callback from LiqPay.
 #
 # Authentication: LiqPay authenticates via SHA1 signature — no JWT required.
 # authenticate_user! is NOT declared here (ApplicationController does not set it globally).
@@ -9,7 +9,7 @@
 # CSRF: ActionController::API excludes CSRF protection by default — no skip_forgery_protection needed.
 #
 # Always returns head :ok — LiqPay retries on non-200 responses, so we never return an error
-# status even for invalid signatures or internal errors (Pitfall 2).
+# status even for invalid signatures or internal errors.
 class LiqpayCallbacksController < ApplicationController
   def create
     data      = params.require(:data)

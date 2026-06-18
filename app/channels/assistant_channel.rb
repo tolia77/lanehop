@@ -3,9 +3,8 @@
 require "securerandom"
 
 class AssistantChannel < ApplicationCable::Channel
-  # Per AGENT-08: operator-selectable model from a fixed allowlist. Plan 3 lands
-  # OpenRouterClient with DEFAULT_MODEL + ALLOWED_MODELS; Plan 5 retires the
-  # Plan-1 defined?-guarded fallback and references the constants directly.
+  # Operator-selectable model from a fixed allowlist; the allowed models and
+  # default come from OpenRouterClient::ALLOWED_MODELS / DEFAULT_MODEL.
   def subscribed
     unless valid_subscription?
       Rails.logger.warn "[AssistantChannel] Rejecting subscription: access denied for " \
@@ -39,15 +38,15 @@ class AssistantChannel < ApplicationCable::Channel
       return
     end
 
-    # Phase 20: honor a frontend-supplied session_token when it is UUID-shaped
-    # so the reducer's STREAM-04 filter (transcriptReducer.ts) sees broadcasts
-    # tagged with the same token it minted at submit time. Fall back to a fresh
-    # SecureRandom.uuid for legacy callers (specs, older clients) that omit it.
+    # Honor a frontend-supplied session_token when it is UUID-shaped so the
+    # reducer's filter (transcriptReducer.ts) sees broadcasts tagged with the
+    # same token it minted at submit time. Fall back to a fresh
+    # SecureRandom.uuid for callers (specs, older clients) that omit it.
     client_token = data["session_token"].to_s
     @session_token = uuid_v4_shape?(client_token) ? client_token : SecureRandom.uuid
 
-    # AGENT-11 / STREAM-04: confirm acceptance BEFORE spawning the runner so the
-    # frontend has the session_token in hand before any AgentRunner broadcast on
+    # Confirm acceptance BEFORE spawning the runner so the frontend has the
+    # session_token in hand before any AgentRunner broadcast on
     # `assistant_<user>_to_<device>` could arrive.
     transmit({ type: "accepted", session_token: @session_token, model: model })
 
@@ -71,8 +70,7 @@ class AssistantChannel < ApplicationCable::Channel
   end
 
   def stop_loop(_data = {})
-    # Plan 5 wires this to @agent_runner.request_stop. Nil-safe in Plan 1 so spec passes
-    # before AgentRunner exists.
+    # Nil-safe: a stop can race a run that has not spawned a runner yet.
     @agent_runner&.request_stop
   end
 
@@ -96,9 +94,8 @@ class AssistantChannel < ApplicationCable::Channel
   end
 
   def unsubscribed
-    # AGENT-11: kill the agent thread within 1 second; AgentRunner's ensure block
-    # emits the terminating done/error broadcast (STREAM-06) and finalizes the
-    # AiSession row.
+    # Kill the agent thread within 1 second; AgentRunner's ensure block emits
+    # the terminating done/error broadcast and finalizes the AiSession row.
     @agent_thread&.kill
     joined = @agent_thread&.join(1.0)
     Rails.logger.warn "[AssistantChannel] unsubscribed timeout (thread did not unwind in 1s)" if @agent_thread && joined.nil?
@@ -119,14 +116,14 @@ class AssistantChannel < ApplicationCable::Channel
     user   = connection.current_user
     return false unless device && user
 
-    # Owner-only gate for v1.4. The skeleton mirrors `CommandChannel#valid_web_subscription?`
-    # so future shared-access widening is a one-line change.
+    # Owner-only gate. Mirrors `CommandChannel#valid_web_subscription?` so
+    # future shared-access widening is a one-line change.
     return false unless device.user_id == user.id
 
-    # D-11 / ENF-05: passive ai_access gate. All tiers are true today, but the
-    # gate exists so a future AI-less tier or trial-flip rejects at subscribe time
-    # without re-touching this site. Channels cannot render HTTP; reject is the
-    # WS-native denial mechanism (transport split, 30-PATTERNS.md §assistant_channel).
+    # Passive ai_access gate. All tiers are true today, but the gate exists so
+    # a future AI-less tier or trial-flip rejects at subscribe time without
+    # re-touching this site. Channels cannot render HTTP; reject is the
+    # WS-native denial mechanism.
     PlanEntitlements.for(user).ai_access
   end
 

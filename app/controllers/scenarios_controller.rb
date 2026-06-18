@@ -8,9 +8,9 @@ class ScenariosController < ApplicationController
   before_action :load_scenario, only: %i[show update destroy duplicate policy_preview]
   before_action :authorize_write!, only: %i[update destroy]
 
-  # LIB-02: ordered by last_run_at DESC NULLS LAST, name ASC.
+  # Ordered by last_run_at DESC NULLS LAST, name ASC.
   # `last_run_at` is computed via correlated subquery against scenario_runs.
-  # LIB-03: optional `q` query param does case-insensitive substring match;
+  # Optional `q` query param does case-insensitive substring match;
   # optional `pinned_device_id` filter.
   def index
     base = Scenario.visible_to(current_user)
@@ -39,8 +39,7 @@ class ScenariosController < ApplicationController
     render_success(ActiveModelSerializers::SerializableResource.new(@scenario, serializer: ScenarioSerializer).as_json)
   end
 
-  # EDIT-07 / POLICY-04 / D-09 / D-10:
-  # Evaluate-before-persist (recommended atomicity per CONTEXT "Claude's Discretion").
+  # Evaluate-before-persist for atomicity.
   # If any verdict is :deny, respond 422 and do NOT persist.
   def create
     scenario = Scenario.new(scenario_params.merge(user_id: current_user.id))
@@ -86,13 +85,13 @@ class ScenariosController < ApplicationController
     end
   end
 
-  # LIB-06: hard-delete. scenario_runs.scenario_id nullified via FK; scenario_name_snapshot preserved.
+  # Hard-delete. scenario_runs.scenario_id nullified via FK; scenario_name_snapshot preserved.
   def destroy
     @scenario.destroy!
     head :no_content
   end
 
-  # LIB-05: duplicate with `(copy)` / `(copy 2)` / `(copy 3)` bumping.
+  # Duplicate with `(copy)` / `(copy 2)` / `(copy 3)` bumping.
   def duplicate
     base_name = @scenario.name
     candidate = "#{base_name} (copy)"
@@ -123,7 +122,7 @@ class ScenariosController < ApplicationController
     end
   end
 
-  # POLICY-01: per-step verdicts under the device's platform_name.
+  # Per-step verdicts under the device's platform_name.
   def policy_preview
     device = Device.find_by(id: params[:device_id])
     if device.nil?
@@ -142,7 +141,7 @@ class ScenariosController < ApplicationController
         resolved_binary: verdict.resolved_binary
       }
     end
-    # POLICY-06: surface whether snapshot version differs from current.
+    # Surface whether snapshot version differs from current.
     drift = (@scenario.command_steps || []).any? do |s|
       next false unless s.is_a?(Hash)
       snap = s["classified_intent_at_save"] || s[:classified_intent_at_save]
@@ -158,7 +157,7 @@ class ScenariosController < ApplicationController
     (render_error("not_found", "Scenario not found", status: :not_found) and return) unless @scenario
   end
 
-  # SHARE-06: recipients (non-owner, non-admin) cannot update/destroy.
+  # Recipients (non-owner, non-admin) cannot update/destroy.
   def authorize_write!
     return if current_user.admin? || @scenario.user_id == current_user.id
     render_error("forbidden", "You are not authorized to modify this scenario", status: :forbidden)
@@ -170,7 +169,7 @@ class ScenariosController < ApplicationController
                                      command_steps: [ :id, :binary, :cwd, :description, { args: [] } ])
   end
 
-  # SHARE-03 chained: setting is_shared=true requires pinned_device_id set.
+  # Setting is_shared=true requires pinned_device_id set.
   # Returns an error string if validation fails, otherwise nil.
   def share_pinned_error(scenario)
     return nil unless scenario.is_shared
@@ -178,7 +177,7 @@ class ScenariosController < ApplicationController
     "requires pinned_device_id to be set"
   end
 
-  # D-09 / D-11: platform-agnostic evaluate per step at save time.
+  # Platform-agnostic evaluate per step at save time.
   def evaluate_verdicts(steps)
     Array(steps).map do |raw|
       s = raw.is_a?(Hash) ? raw.deep_symbolize_keys : {}
@@ -187,7 +186,7 @@ class ScenariosController < ApplicationController
     end
   end
 
-  # D-10: 422 envelope with per-step errors.
+  # 422 envelope with per-step errors.
   def render_policy_deny_422(verdicts)
     deny_errors = verdicts.each_with_index.filter_map do |v, idx|
       next unless v[:decision] == "deny"
@@ -196,7 +195,7 @@ class ScenariosController < ApplicationController
     render_error("validation_failed", "Command steps not permitted", details: { command_steps: deny_errors }, status: :unprocessable_entity)
   end
 
-  # D-10: response shape embeds verdict_at_save in each step.
+  # Response shape embeds verdict_at_save in each step.
   def scenario_payload(scenario, verdicts)
     payload = ActiveModelSerializers::SerializableResource.new(scenario, serializer: ScenarioSerializer).as_json
     steps_key = payload.key?(:command_steps) ? :command_steps : "command_steps"

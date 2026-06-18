@@ -106,7 +106,7 @@ RSpec.describe OpenRouterClient do
       expect(yielded.map { |_, t| t }).to eq(%w[Hello there world])
     end
 
-    it "concatenates a single tool_call's function.arguments fragments by index split across 5 chunks (RF-3)" do
+    it "concatenates a single tool_call's function.arguments fragments by index split across 5 chunks" do
       args_json = '{"binary":"ls","args":["-la","/tmp"],"cwd":"/tmp"}'
       drive_stream(OpenRouterStub.split_tool_call_stream(
         name: "run_command", arguments_json: args_json, chunks: 5, id: "call_x"
@@ -126,7 +126,7 @@ RSpec.describe OpenRouterClient do
       expect(msg["tool_calls"].map { |tc| tc["function"]["name"] }).to eq(%w[run_command list_processes])
     end
 
-    it "raises MidStreamError when finish_reason == 'error' (AGENT-10)" do
+    it "raises MidStreamError when finish_reason == 'error'" do
       drive_stream(OpenRouterStub.mid_stream_error_stream(message: "upstream model timed out"))
       expect { client.stream_chat_completion(messages: messages, tools: tools) }
         .to raise_error(described_class::MidStreamError, /upstream model timed out/)
@@ -164,7 +164,7 @@ RSpec.describe OpenRouterClient do
     end
 
     it "stops yielding further tokens once abort_check is satisfied (cooperative mid-stream stop)" do
-      # AGENT-07: an operator stop must interrupt the in-flight SSE read, not run
+      # An operator stop must interrupt the in-flight SSE read, not run
       # the whole response to completion. abort_check is polled per network chunk.
       drive_stream(OpenRouterStub.token_stream(fragments: %w[alpha beta gamma delta]), chunk_size: 16)
       yielded = []
@@ -194,7 +194,7 @@ RSpec.describe OpenRouterClient do
       expect(described_class::SYSTEM_PROMPT_TEMPLATE).not_to include("Allowed read-only commands")
     end
 
-    it "still contains the AGENT-09 locale directive" do
+    it "still contains the locale directive" do
       expect(described_class::SYSTEM_PROMPT_TEMPLATE).to include("same language as the user's last message")
     end
 
@@ -205,7 +205,7 @@ RSpec.describe OpenRouterClient do
     end
   end
 
-  describe "Phase 19: stream_chat_completion captures `usage` block (3-tuple return)" do
+  describe "stream_chat_completion captures `usage` block (3-tuple return)" do
     let(:messages) { [ { role: "user", content: "hi" } ] }
     let(:tools)    { [] }
 
@@ -248,7 +248,7 @@ RSpec.describe OpenRouterClient do
     end
   end
 
-  describe "#complete_json (AI-02, Phase 23)" do
+  describe "#complete_json" do
     let(:messages) do
       [
         { role: "system", content: "you are a draft generator" },

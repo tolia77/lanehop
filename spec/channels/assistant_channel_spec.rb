@@ -44,7 +44,7 @@ RSpec.describe AssistantChannel, type: :channel do
       end
     end
 
-    context "when ai_access is false for the subscribing user (D-11 / ENF-05)" do
+    context "when ai_access is false for the subscribing user" do
       before do
         stub_connection current_user: owner, client_type: "web", target_device: device
         entitlements = instance_double(PlanEntitlements::Entitlements, ai_access: false)
@@ -58,7 +58,7 @@ RSpec.describe AssistantChannel, type: :channel do
       end
     end
 
-    context "when ai_access is true (default for all current tiers, D-11 passive gate)" do
+    context "when ai_access is true (default for all current tiers)" do
       before do
         stub_connection current_user: owner, client_type: "web", target_device: device
         entitlements = instance_double(PlanEntitlements::Entitlements, ai_access: true)
@@ -77,8 +77,8 @@ RSpec.describe AssistantChannel, type: :channel do
     before do
       stub_connection current_user: owner, client_type: "web", target_device: device
       subscribe
-      # Plan 5: run_prompt now spawns an AgentRunner thread. Mock the runner
-      # construction so the channel spec does not depend on OpenRouter credentials.
+      # run_prompt spawns an AgentRunner thread. Mock the runner construction
+      # so the channel spec does not depend on OpenRouter credentials.
       @fake_runner = instance_double(AgentRunner, run: nil, request_stop: nil, messages: [])
       allow(AgentRunner).to receive(:new).and_return(@fake_runner)
     end
@@ -107,7 +107,7 @@ RSpec.describe AssistantChannel, type: :channel do
     end
   end
 
-  describe "#run_prompt -- runner spawn (Plan 5 wiring)" do
+  describe "#run_prompt -- runner spawn" do
     before do
       stub_connection current_user: owner, client_type: "web", target_device: device
       subscribe
@@ -225,7 +225,7 @@ RSpec.describe AssistantChannel, type: :channel do
     end
   end
 
-  describe "#confirm_tool_call (Phase 19 / SAFETY-07)" do
+  describe "#confirm_tool_call" do
     let(:owner)  { create(:user) }
     let(:device) { create(:device, user: owner) }
 
@@ -402,7 +402,7 @@ RSpec.describe AssistantChannel, type: :channel do
     end
   end
 
-  describe "#unsubscribed AiSession finalize-on-tab-close (Phase 19 / D-11)" do
+  describe "#unsubscribed AiSession finalize-on-tab-close" do
     let(:owner)  { create(:user) }
     let(:device) { create(:device, user: owner) }
 

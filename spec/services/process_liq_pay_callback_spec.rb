@@ -188,7 +188,7 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
   # unsubscribe
 
   describe "unsubscribe callback" do
-    context "when subscription is upgrading (D-13 guard)" do
+    context "when subscription is upgrading (guard)" do
       before do
         subscription.update!(state: :upgrading)
         user.update!(plan: pro_plan)  # user already on new plan mid-upgrade
