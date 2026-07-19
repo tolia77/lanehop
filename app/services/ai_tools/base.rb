@@ -3,47 +3,11 @@
 require "dry-schema"
 require "securerandom"
 
-# AiTools is the umbrella module for the LLM-callable tools (run_command,
-# list_processes, kill_process). Each concrete tool subclasses
-# AiTools::Base; the Base.const_added(:NAME) hook auto-registers the subclass
-# under its NAME so `AiTools.fetch("run_command")` returns the class object.
-#
-# config/application.rb pushes this directory as a Zeitwerk namespaced root
-# (so app/ai_tools/base.rb -> AiTools::Base, not top-level Base) AND eager-
-# loads every concrete tool at boot via `config.after_initialize` so the
-# REGISTRY is populated before AgentRunner's first AiTools.fetch call.
 module AiTools
-  # Process-global registry: tool name (string) -> AiTools::Base subclass.
-  # One Ruby class per tool: declaring `class NewTool < AiTools::Base` is
-  # enough -- no manual registration call needed.
-  REGISTRY = {}
-
-  module_function
-
-  # Register a tool class under its NAME constant. Called automatically from
-  # the Base.const_added(:NAME) hook (see Base below). Subclasses without a
-  # NAME constant (i.e. abstract intermediates or test stubs created via
-  # `Class.new(Base)`) are skipped so they do not pollute the registry.
-  def register(klass)
-    return unless klass.const_defined?(:NAME, false) && klass::NAME
-    REGISTRY[klass::NAME] = klass
-  end
-
-  # AgentRunner calls this to look up the class for an emitted
-  # tool_call. Raises ArgumentError on unknown name; AgentRunner converts
-  # that into a `{error: "unknown_tool"}` tool result and lets the loop
-  # iterate one turn.
-  def fetch(name)
-    REGISTRY.fetch(name) { raise ArgumentError, "Unknown AI tool: #{name}" }
-  end
-
-  # OpenRouterClient (via AgentRunner) consumes this for the `tools:` field
-  # of every request. The dry-schema -> JSON Schema conversion is the single
-  # source of truth for each tool's parameter shape.
-  def all_definitions
-    REGISTRY.values.map(&:to_openrouter_definition)
-  end
-
+  # Abstract superclass for every LLM-callable tool. Subclasses declare NAME /
+  # DESCRIPTION / HUMAN_LABEL / SCHEMA and implement #build_payload and
+  # #parse_response; the const_added(:NAME) hook registers them in
+  # AiTools::REGISTRY (see app/services/ai_tools.rb) with no manual wiring.
   class Base
     # Subclass-overridable constants. Keeping them nil here means a subclass
     # that forgets to declare them raises on first use (rather than silently
