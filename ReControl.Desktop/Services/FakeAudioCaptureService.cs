@@ -1,0 +1,118 @@
+using System;
+using System.Threading;
+using ReControl.Desktop.Services.Interfaces;
+
+namespace ReControl.Desktop.Services;
+
+/// <summary>
+/// Fake <see cref="IAudioCaptureService"/> that emits a continuous 48 kHz mono PCM stream
+/// on a 20 ms cadence — either an audible 440 Hz sine tone (default) or all-zero silence.
+/// Ships in the PRODUCTION tree (not the test project): per D-08 it is a permanent,
+/// explicit opt-in fallback that also doubles as the xUnit fixture for plan 44-04's tests.
+/// It must never become an implicit default on a real machine — a silent fake-tone
+/// fallback would mask ACAP-05's "audio unavailable" reporting.
+/// </summary>
+public sealed class FakeAudioCaptureService : IAudioCaptureService
+{
+    private const int SampleRateHz = 48000;
+    private const int ChannelCount = 1;
+    private const int FrameIntervalMs = 20;
+    private const int SamplesPerFrame = SampleRateHz / 1000 * FrameIntervalMs; // 960
+    private const int BytesPerFrame = SamplesPerFrame * 2; // 1920 (s16le mono)
+    private const double ToneFrequencyHz = 440.0;
+    private const double ToneAmplitude = short.MaxValue / 4.0;
+
+    private readonly bool _silent;
+    private readonly object _sync = new();
+
+    private Timer? _timer;
+    private long _phaseSampleIndex;
+
+    public FakeAudioCaptureService(bool silent = false)
+    {
+        _silent = silent;
+    }
+
+    public int SampleRate => SampleRateHz;
+
+    public int Channels => ChannelCount;
+
+    public event Action<byte[], int>? OnAudioFrame;
+
+    /// <summary>True while the capture timer is running.</summary>
+    public bool IsRunning { get; private set; }
+
+    /// <summary>Total number of frames emitted since construction (across all Start/Stop cycles).</summary>
+    public long FramesEmitted { get; private set; }
+
+    public void Start()
+    {
+        lock (_sync)
+        {
+            if (IsRunning) return;
+
+            IsRunning = true;
+            _timer = new Timer(OnTimerTick, null, dueTime: 0, period: FrameIntervalMs);
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_sync)
+        {
+            if (!IsRunning) return;
+
+            IsRunning = false;
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+    }
+
+    private void OnTimerTick(object? state)
+    {
+        try
+        {
+            lock (_sync)
+            {
+                if (!IsRunning) return;
+            }
+
+            var buffer = new byte[BytesPerFrame];
+
+            if (!_silent)
+            {
+                for (int i = 0; i < SamplesPerFrame; i++)
+                {
+                    double t = _phaseSampleIndex / (double)SampleRateHz;
+                    short sample = (short)(ToneAmplitude * Math.Sin(2 * Math.PI * ToneFrequencyHz * t));
+                    buffer[i * 2] = (byte)(sample & 0xFF);
+                    buffer[i * 2 + 1] = (byte)((sample >> 8) & 0xFF);
+                    _phaseSampleIndex++;
+                }
+                // _phaseSampleIndex is never reset or wrapped to an inexact period — the
+                // tone frequency does not evenly divide the sample rate, so wrapping would
+                // itself introduce a phase discontinuity (an audible click). A 64-bit sample
+                // counter at 48 kHz has effectively unbounded headroom for a running session
+                // (centuries before overflow), so it simply keeps counting.
+            }
+            // silent mode: buffer is already all-zero.
+
+            lock (_sync)
+            {
+                if (!IsRunning) return;
+            }
+
+            FramesEmitted++;
+            OnAudioFrame?.Invoke(buffer, buffer.Length);
+        }
+        catch
+        {
+            // Never let an exception escape the timer thread — it would take the process down.
+        }
+    }
+}
