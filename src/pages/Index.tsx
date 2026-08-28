@@ -11,7 +11,7 @@ function Index() {
   const { t } = useTranslation("index");
 
   return (
-    <div className="bg-surface-muted min-h-screen">
+    <div className="bg-surface-muted min-h-screen safe-pt safe-pb safe-pl safe-pr">
       <SiteHeader />
 
       {/* Hero */}

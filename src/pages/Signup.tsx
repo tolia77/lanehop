@@ -53,7 +53,7 @@ function Signup() {
   }
 
   return (
-    <main className="from-primary/10 to-surface-muted flex min-h-dvh items-center justify-center bg-gradient-to-b px-4">
+    <main className="from-primary/10 to-surface-muted flex min-h-dvh items-center justify-center bg-gradient-to-b px-4 safe-pt safe-pb safe-pl safe-pr">
       <div className="flex flex-col items-center space-y-8 p-8">
         <img src={logoFull} alt="logo" className="h-16" />
         <h1 className="text-primary text-display font-bold">{t("signup.title")}</h1>

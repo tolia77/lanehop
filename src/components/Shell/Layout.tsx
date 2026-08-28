@@ -38,7 +38,9 @@ function LayoutInner() {
   }, [warning, t]);
 
   return (
-    <div className="flex h-full">
+    // App shell viewport box: h-dvh + overflow-hidden so only the content
+    // region below scrolls, and safe-area insets for notched devices.
+    <div className="flex h-dvh overflow-hidden safe-pt safe-pb safe-pl safe-pr">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} isMobile={isMobile} />
 
       {/* Sidebar offset is driven by useMobileDetect, NOT the `md:`

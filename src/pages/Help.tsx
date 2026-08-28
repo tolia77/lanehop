@@ -36,9 +36,7 @@ function Help() {
   ];
 
   return (
-    // App shell is h-dvh overflow-hidden and this route sits outside Layout,
-    // so the page must own its scroll region or tall content is unreachable.
-    <main className="bg-surface-muted h-full overflow-y-auto">
+    <main className="bg-surface-muted min-h-screen safe-pt safe-pb safe-pl safe-pr">
       {/* Header banner */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0 -z-10">

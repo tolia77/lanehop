@@ -669,7 +669,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   // is added here. Branch strictly on isMobile; no md:/lg:/touch-screen: utilities.
   if (isMobile) {
     return (
-      <div className="command-websocket flex h-dvh w-full flex-col bg-[#0a0d18] font-sans antialiased">
+      <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-[#0a0d18] font-sans antialiased">
         {upgradeModal}
         {downloadLogsButton}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -728,7 +728,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
 
   // Desktop render path — byte-for-byte the prior layout (TopBar + main + MainContent).
   return (
-    <div className="command-websocket flex h-dvh w-full flex-col bg-surface-muted font-sans antialiased">
+    <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-surface-muted font-sans antialiased">
       <TopBar
         activeMode={activeMode}
         setActiveMode={setActiveMode}

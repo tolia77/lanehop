@@ -16,7 +16,7 @@ function Pricing() {
   const { t } = useTranslation("pricing");
 
   return (
-    <div className="bg-surface-muted min-h-screen">
+    <div className="bg-surface-muted min-h-screen safe-pt safe-pb safe-pl safe-pr">
       <SiteHeader />
 
       <main>
