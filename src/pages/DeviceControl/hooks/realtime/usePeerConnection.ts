@@ -60,10 +60,14 @@ const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
 const MAX_BACKOFF_MS = 8000;
 const TOTAL_TIMEOUT_MS = 45000;
 // Per-attempt watchdog: if the newly created pc never reaches "connected" within
-// this window (e.g. peer is offline, no remote description -> no ICE events),
-// re-enter attemptReconnect so the 45s budget check fires even without a
-// connectionstatechange event. Stored in the same reconnectTimerRef slot so
-// clearReconnectTimer / stopWebRtc / connected-branch already cover cleanup.
+// this window (e.g. peer is offline, so no remote description is ever set and no
+// ICE/connectionstatechange events ever fire -> pc.connectionState stays "new"
+// forever), re-enter attemptReconnect so the 45s budget check fires even without
+// a connectionstatechange event. Armed inside createPeerConnection itself (see
+// armWatchdog) so EVERY attempt is covered -- the very first attempt from
+// startWebRtc/retryWebRtc, not just automatic retries from attemptReconnect's
+// backoff. Stored in the same reconnectTimerRef slot so clearReconnectTimer /
+// stopWebRtc / connected-branch already cover cleanup with no extra code.
 const WATCHDOG_MS = 9000;
 
 // Cache the in-flight or resolved TURN credentials fetch so that
@@ -127,6 +131,12 @@ export function usePeerConnection({
   const retryCountRef = useRef<number>(0);
   const isReconnectingRef = useRef(false);
   const wasConnectedRef = useRef(false);
+  // Holds the latest attemptReconnect closure so armWatchdog (defined before
+  // attemptReconnect, and called from inside createPeerConnection which
+  // attemptReconnect itself depends on) can invoke it without a circular
+  // useCallback dependency. Kept in sync via the effect near attemptReconnect's
+  // definition.
+  const attemptReconnectRef = useRef<() => void>(() => {});
 
   // Generation counter so an in-flight TURN-credentials fetch from a superseded
   // createPeerConnection call (e.g. user clicked retry mid-fetch) is discarded
@@ -257,6 +267,19 @@ export function usePeerConnection({
     }
   }, [cleanupDataChannels, detachRvfc]);
 
+  // Arms the per-attempt watchdog (see WATCHDOG_MS comment above). Depends only
+  // on refs, so this is stable for the lifetime of the component -- safe to
+  // call from createPeerConnection without adding churn to its dependency
+  // array on every render.
+  const armWatchdog = useCallback(() => {
+    reconnectTimerRef.current = setTimeout(() => {
+      reconnectTimerRef.current = null;
+      if (pcRef.current?.connectionState !== "connected") {
+        attemptReconnectRef.current();
+      }
+    }, WATCHDOG_MS);
+  }, []);
+
   const createPeerConnection = useCallback(async () => {
     cleanupPeerConnection();
 
@@ -270,6 +293,12 @@ export function usePeerConnection({
 
     const pc = new RTCPeerConnection({ iceServers });
     pcRef.current = pc;
+
+    // Arm the watchdog for THIS attempt (initial connect, manual retry, or
+    // automatic reconnect -- createPeerConnection is the single choke point
+    // for all three). Guarantees the 45s budget is re-evaluated on a timer
+    // even if this pc never emits a connectionstatechange event at all.
+    armWatchdog();
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -328,11 +357,14 @@ export function usePeerConnection({
         state === "closed"
       ) {
         // first failure after a good connection: start a reconnect episode.
-        // Once an episode is active, the per-attempt watchdog (armed in
-        // attemptReconnect) drives re-entry and the 45s budget check -- a
-        // pending timer always occupies reconnectTimerRef during an episode,
-        // so failure events on the retry pc are intentionally not re-driven
-        // here (that path is unreachable and was removed).
+        // Once an episode is active, the per-attempt watchdog (armed inside
+        // createPeerConnection for every attempt, including this one) drives
+        // re-entry and the 45s budget check -- a pending timer always occupies
+        // reconnectTimerRef during an episode (backoff timer while waiting to
+        // retry, watchdog timer while a retry pc is live), so failure events
+        // on the retry pc are intentionally not re-driven here (that path is
+        // unreachable: reconnectTimerRef is re-armed synchronously in the same
+        // tick every time it is cleared, so no event can observe a gap).
         if (wasConnectedRef.current && !isReconnectingRef.current) {
           attemptReconnect();
         } else if (!isReconnectingRef.current) {
@@ -441,6 +473,7 @@ export function usePeerConnection({
     attachStream,
     clearReconnectTimer,
     setupDataChannels,
+    armWatchdog,
   ]);
 
   const attemptReconnect = useCallback(() => {
@@ -484,22 +517,19 @@ export function usePeerConnection({
         cleanupPeerConnection();
         return;
       }
+      // createPeerConnection arms its own per-attempt watchdog internally
+      // (see armWatchdog) once the pc is created, so no manual re-arm is
+      // needed here.
       void createPeerConnection();
-      // Per-attempt watchdog: arm a timer (in the same reconnectTimerRef slot)
-      // that re-enters attemptReconnect if the new pc never reaches "connected".
-      // This ensures the 45s elapsed check fires even when the peer is offline
-      // and no connectionstatechange event ever fires (pc stays in "new" forever).
-      // Reusing reconnectTimerRef means clearReconnectTimer(), stopWebRtc(),
-      // retryWebRtc(), the connected branch, and the unmount cleanup all cancel
-      // this watchdog with no extra code.
-      reconnectTimerRef.current = setTimeout(() => {
-        reconnectTimerRef.current = null;
-        if (pcRef.current?.connectionState !== "connected") {
-          attemptReconnect();
-        }
-      }, WATCHDOG_MS);
     }, backoff);
   }, [cleanupPeerConnection, clearReconnectTimer, createPeerConnection]);
+
+  // Keep attemptReconnectRef in sync so armWatchdog (defined before
+  // attemptReconnect to avoid a circular useCallback dependency) always
+  // invokes the latest closure.
+  useEffect(() => {
+    attemptReconnectRef.current = attemptReconnect;
+  }, [attemptReconnect]);
 
   const startWebRtc = useCallback(() => {
     clearReconnectTimer();
