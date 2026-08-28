@@ -8,6 +8,7 @@ class CommandChannel < ApplicationCable::Channel
     "terminal." => :access_terminal,
     "screen." => :see_screen,
     "webrtc." => :see_screen,
+    "audio." => :see_screen,
     "power." => :manage_power
   }.freeze
 

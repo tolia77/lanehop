@@ -57,6 +57,24 @@ RSpec.describe CommandChannel, type: :channel do
         perform :receive, { 'command' => 'keyboard.press', 'payload' => { 'key' => 'A' }, 'id' => '2' }
       end
 
+      it 'allows audio.start based on see_screen permission' do
+        pg = create(:permissions_group, user: owner, see_screen: true)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        subscribe
+        expect(ActionCable.server).to receive(:broadcast).with(
+          "device_#{device.id}", hash_including(command: 'audio.start')
+        )
+        perform :receive, { 'command' => 'audio.start', 'payload' => {}, 'id' => '3' }
+      end
+
+      it 'blocks audio.start without see_screen permission' do
+        pg = create(:permissions_group, user: owner)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        subscribe
+        expect(ActionCable.server).not_to receive(:broadcast)
+        perform :receive, { 'command' => 'audio.start', 'payload' => {}, 'id' => '4' }
+      end
+
       it 'subscribes to owner stream to receive screen data' do
         pg = create(:permissions_group, user: owner, see_screen: true)
         create(:device_share, user: shared_user, device: device, permissions_group: pg)
