@@ -29,10 +29,12 @@ public sealed class WebRtcService : IDisposable
     private readonly LogService _log;
     private readonly Func<string, Task> _sendSignal;
     private readonly IScreenCaptureService? _screenCapture;
+    private readonly IAudioCaptureService? _audioCapture;
     private readonly Func<Task<List<RTCIceServer>>>? _fetchIceServers;
 
     private RTCPeerConnection? _pc;
     private FFmpegVideoSource? _videoSource;
+    private AudioSource? _audioSource;
     private volatile bool _disposed;
     private readonly List<RTCIceCandidateInit> _pendingCandidates = new();
     // Serializes HandleOfferAsync end-to-end. Inbound commands are dispatched
@@ -55,6 +57,23 @@ public sealed class WebRtcService : IDisposable
     private readonly SemaphoreSlim _captureLock = new SemaphoreSlim(1, 1);
     private byte[]? _captureBuffer;
     private int _bufferSize;
+
+    // Audio capture state. _offerLock (handshake) and _captureLock (video capture
+    // loop) are already per-concern locks; _audioCaptureLock is the third,
+    // independent lock (D-05/AREL-01 groundwork) — audio code must NEVER acquire
+    // _captureLock, and video code must never acquire _audioCaptureLock.
+    private volatile bool _audioEnabled;
+    private bool _audioPumpAttached;
+    private readonly SemaphoreSlim _audioCaptureLock = new SemaphoreSlim(1, 1);
+
+    /// <summary>
+    /// Whether audio capture is currently enabled (remembered across reconnects
+    /// per D-07, cleared by <see cref="Stop"/> and <see cref="Dispose"/>). Exposed
+    /// internal-only so <c>ReControl.Desktop.Tests</c> can observe the clear-on-stop
+    /// behavior via the existing <c>InternalsVisibleTo("ReControl.Desktop.Tests")</c>
+    /// assembly attribute.
+    /// </summary>
+    internal bool AudioEnabled => _audioEnabled;
 
     private volatile int _targetFps = 24;
     private volatile int _targetResolution = 1080;
@@ -138,7 +157,8 @@ public sealed class WebRtcService : IDisposable
         Func<IReadOnlyDictionary<string, Func<JsonElement, Task<object?>>>>? filesCommandHandlersFactory = null,
         TransferRegistry? transferRegistry = null,
         ClipboardSyncService? clipboardSync = null,
-        Func<Task<List<RTCIceServer>>>? fetchIceServers = null)
+        Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
+        IAudioCaptureService? audioCapture = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sendSignal = sendSignal ?? throw new ArgumentNullException(nameof(sendSignal));
@@ -151,12 +171,18 @@ public sealed class WebRtcService : IDisposable
             ?? (() => new Dictionary<string, Func<JsonElement, Task<object?>>>());
         _transferRegistry = transferRegistry;
         _clipboardSync = clipboardSync;
+        _audioCapture = audioCapture;
 
         if (_screenCapture != null)
         {
             _bufferSize = _screenCapture.Width * _screenCapture.Height * 4;
             _captureBuffer = new byte[_bufferSize];
             _log.Info($"WebRtcService: screen capture available ({_screenCapture.Width}x{_screenCapture.Height})");
+        }
+
+        if (_audioCapture != null)
+        {
+            _log.Info($"WebRtcService: audio capture available (SampleRate={_audioCapture.SampleRate}, Channels={_audioCapture.Channels})");
         }
     }
 
@@ -192,6 +218,27 @@ public sealed class WebRtcService : IDisposable
         fps = Math.Clamp(fps, 1, 30);
         _targetFps = fps;
         _log.Info($"WebRtcService: target FPS changed to {fps}");
+    }
+
+    /// <summary>
+    /// Enables or disables the audio capture pump. The Opus track itself is always
+    /// present on the peer connection (declared unconditionally in
+    /// HandleOfferLockedAsync per L-01/ASTR-02) — this only starts/stops the flow of
+    /// PCM frames from <see cref="_audioCapture"/> into it. Survives reconnect (D-07);
+    /// cleared explicitly by <see cref="Stop"/> and <see cref="Dispose"/>.
+    /// </summary>
+    public void SetAudioEnabled(bool enabled)
+    {
+        _log.Info($"WebRtcService: audio enabled -> {enabled}");
+        _audioEnabled = enabled;
+        if (enabled)
+        {
+            StartAudioCaptureLoop();
+        }
+        else
+        {
+            StopAudioCaptureLoop();
+        }
     }
 
     public void SetTargetResolution(int resolution)
@@ -370,6 +417,24 @@ public sealed class WebRtcService : IDisposable
             _videoSource.SetVideoSourceFormat(negotiated);
         };
 
+        // Declare the Opus audio track unconditionally on every offer (L-01, ASTR-02,
+        // Pitfall 13): the m=audio section must exist in every answer whether or not
+        // audio is currently enabled. Only the capture *loop* is gated, via
+        // SetAudioEnabled/StartAudioCaptureLoop — never this block.
+        _audioSource = new AudioSource();
+        var audioTrack = new MediaStreamTrack(
+            _audioSource.GetAudioSourceFormats(), MediaStreamStatusEnum.SendOnly);
+        _pc.addTrack(audioTrack);
+
+        _audioSource.OnAudioSourceEncodedSample += _pc.SendAudio;
+        _pc.OnAudioFormatsNegotiated += (negotiatedAudioFormats) =>
+        {
+            var negotiatedAudio = negotiatedAudioFormats.First();
+            _log.Info($"WebRtcService: negotiated audio codec: {negotiatedAudio.Codec} " +
+                      $"(formatID={negotiatedAudio.FormatID}, params={negotiatedAudio.Parameters})");
+            _audioSource.SetAudioSourceFormat(negotiatedAudio);
+        };
+
         _pc.onicecandidate += (candidate) =>
         {
             _log.Info("WebRtcService: local ICE candidate generated");
@@ -392,12 +457,18 @@ public sealed class WebRtcService : IDisposable
             if (state == RTCPeerConnectionState.connected)
             {
                 StartCaptureLoop();
+                // D-07: audio resumes by itself after a reconnect if it was
+                // remembered enabled — no second audio.start needed.
+                if (_audioEnabled) StartAudioCaptureLoop();
             }
             else if (state == RTCPeerConnectionState.disconnected ||
                      state == RTCPeerConnectionState.failed ||
                      state == RTCPeerConnectionState.closed)
             {
                 StopCaptureLoop();
+                // The pump stops but _audioEnabled is deliberately preserved
+                // here (D-07) — only Stop()/Dispose() clear it.
+                StopAudioCaptureLoop();
             }
         };
 
@@ -476,6 +547,11 @@ public sealed class WebRtcService : IDisposable
     {
         _log.Info("WebRtcService: stop requested");
         StopCaptureLoop(wait: true);
+        // D-07 landmine: webrtc.stop means the operator left the session, so the
+        // remembered enable flag must NOT survive it — otherwise audio silently
+        // resumes on the next offer and AUI-06 (Phase 47) breaks.
+        _audioEnabled = false;
+        StopAudioCaptureLoop();
         CleanupPeerConnection();
     }
 
@@ -866,9 +942,83 @@ public sealed class WebRtcService : IDisposable
         }
     }
 
+    // Thin locked wrapper — serializes callers via _audioCaptureLock ONLY.
+    // Must NEVER acquire _captureLock (D-05/AREL-01 groundwork) and must never
+    // call the video Start/StopCaptureLoop from this path.
+    private void StartAudioCaptureLoop()
+    {
+        _audioCaptureLock.Wait();
+        try { StartAudioCaptureLoopCore(); }
+        finally { _audioCaptureLock.Release(); }
+    }
+
+    // Lockless core; must only be called while _audioCaptureLock is held.
+    private void StartAudioCaptureLoopCore()
+    {
+        if (_disposed) return;
+        if (_audioPumpAttached) return; // idempotent
+
+        if (_audioCapture == null)
+        {
+            // Phase 44/45/46 transition state: no platform capture implementation
+            // registered yet. Must not throw -- the track still exists on the
+            // peer connection, it simply sends no packets (L-05).
+            _log.Info("WebRtcService: no audio capture implementation registered, skipping audio pump");
+            return;
+        }
+
+        _audioCapture.OnAudioFrame += OnAudioCaptureFrame;
+        _audioCapture.Start();
+        _audioPumpAttached = true;
+    }
+
+    // Thin locked wrapper — serializes callers via _audioCaptureLock ONLY.
+    private void StopAudioCaptureLoop()
+    {
+        _audioCaptureLock.Wait();
+        try { StopAudioCaptureLoopCore(); }
+        finally { _audioCaptureLock.Release(); }
+    }
+
+    // Lockless core; must only be called while _audioCaptureLock is held.
+    // Does NOT touch _audioEnabled -- clearing the remembered flag is the
+    // caller's decision (see SetAudioEnabled/Stop/Dispose), which is exactly
+    // what makes D-07's survive-reconnect behavior work.
+    private void StopAudioCaptureLoopCore()
+    {
+        if (!_audioPumpAttached) return;
+
+        _audioCapture!.OnAudioFrame -= OnAudioCaptureFrame;
+        _audioCapture.Stop();
+        _audioPumpAttached = false;
+    }
+
+    // Runs on the capture implementation's own thread. An escaped exception here
+    // would kill the process, so the entire body is wrapped in try/catch (T-44-05).
+    // No per-frame logging.
+    private void OnAudioCaptureFrame(byte[] buffer, int length)
+    {
+        try
+        {
+            int sampleCount = length / 2;
+            var samples = new short[sampleCount];
+            // The contract says the source buffer may be reused by the caller
+            // after this handler returns, so never hand it onward -- copy out.
+            Buffer.BlockCopy(buffer, 0, samples, 0, sampleCount * 2);
+
+            uint durationMs = (uint)(samples.Length * 1000 / _audioCapture!.SampleRate);
+            _audioSource?.ExternalAudioSourceRawSample(AudioSamplingRatesEnum.Rate48kHz, durationMs, samples);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("WebRtcService: audio capture frame handling failed", ex);
+        }
+    }
+
     private void CleanupPeerConnection()
     {
         StopCaptureLoop(wait: true);
+        StopAudioCaptureLoop();
         lock (_pendingCandidates)
         {
             _pendingCandidates.Clear();
@@ -908,6 +1058,18 @@ public sealed class WebRtcService : IDisposable
             _videoSource.Dispose();
             _videoSource = null;
         }
+        // L-08: audio source is disposed in the same teardown sequence as video, so a
+        // dropped peer connection cannot leave a capture handle open. Do NOT reset the
+        // remembered audio-enable flag here (see SetAudioEnabled) -- HandleOfferLockedAsync
+        // calls CleanupPeerConnection on its first line, so clearing it here would wipe
+        // the D-07 remembered state on every reconnect. Also do NOT dispose _audioCapture:
+        // like _screenCapture and _clipboardSync it is a DI-injected singleton with
+        // process lifetime; only Stop() it (done above via StopAudioCaptureLoop).
+        if (_audioSource != null)
+        {
+            _audioSource.Dispose();
+            _audioSource = null;
+        }
         if (_pc != null)
         {
             _pc.close();
@@ -927,6 +1089,10 @@ public sealed class WebRtcService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _log.Info("WebRtcService: disposing");
+        // D-07: dispose is a hard exit path just like Stop() -- the remembered
+        // enable flag must not survive it.
+        _audioEnabled = false;
+        StopAudioCaptureLoop();
         CleanupPeerConnection();
     }
 }
