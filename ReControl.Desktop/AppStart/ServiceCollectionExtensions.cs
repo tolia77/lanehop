@@ -47,6 +47,27 @@ public static class ServiceCollectionExtensions
         // Register platform-specific services
         PlatformServices.Register(services);
 
+        // D-08 hard rule: the fake audio source is a development/diagnostic opt-in ONLY,
+        // gated behind an explicit config/env flag. It must never become an implicit
+        // default on a real machine. Registered here (after PlatformServices.Register,
+        // not inside it) so that PlatformServices stays the home of real per-platform
+        // implementations (Phases 45/46 add WindowsAudioCaptureService /
+        // LinuxAudioCaptureService there); running after it also means an explicit flag
+        // can override a real implementation if a developer deliberately asks for the
+        // fake. With the flag absent, no IAudioCaptureService is registered at all --
+        // resolving it from the container returns null and SetAudioEnabled(true)
+        // logs the honest "no audio capture implementation registered" state, which is
+        // exactly what Phase 45's ACAP-05 "audio unavailable" reporting builds on.
+        if (config.EnableFakeAudio)
+        {
+            services.AddSingleton<IAudioCaptureService>(sp =>
+            {
+                var log = sp.GetRequiredService<LogService>();
+                log.Info($"AppStart: FAKE audio capture source is ACTIVE (silent={config.FakeAudioSilent}) -- development/diagnostic opt-in only, never a real-machine default (D-08)");
+                return new FakeAudioCaptureService(silent: config.FakeAudioSilent);
+            });
+        }
+
         // Register API client
         AuthService? authService = null;
         services.AddSingleton<ApiClient>(sp =>
@@ -132,8 +153,9 @@ public static class ServiceCollectionExtensions
             var allowlist = sp.GetRequiredService<AllowlistService>();
             var clipboardSync = sp.GetRequiredService<ClipboardSyncService>();
             var turnCreds = sp.GetRequiredService<TurnCredentialsService>();
+            var audioCapture = sp.GetService<IAudioCaptureService>();
 
-            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, keyboard, mouse, inputTracker, allowlist, screenCapture, clipboardSync, turnCreds.FetchAsync);
+            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, keyboard, mouse, inputTracker, allowlist, screenCapture, clipboardSync, turnCreds.FetchAsync, audioCapture);
         });
 
         // Register ViewModels

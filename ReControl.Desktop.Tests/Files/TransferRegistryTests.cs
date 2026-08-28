@@ -21,14 +21,14 @@ namespace ReControl.Desktop.Tests.Files;
 public class TransferRegistryTests : IDisposable
 {
     private readonly string _tempDir;
-    private readonly Services.LogService _log;
+    private readonly ReControl.Desktop.Services.LogService _log;
     private readonly List<UploadReceiver> _receivers = new();
 
     public TransferRegistryTests()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "recontrol-registry-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(_tempDir);
-        _log = new Services.LogService();
+        _log = new ReControl.Desktop.Services.LogService();
     }
 
     public void Dispose()

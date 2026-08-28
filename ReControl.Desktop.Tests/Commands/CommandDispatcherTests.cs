@@ -20,6 +20,7 @@ using ReControl.Desktop.Commands;
 using ReControl.Desktop.Models;
 using ReControl.Desktop.Services;
 using ReControl.Desktop.Services.Files;
+using ReControl.Desktop.Services.Interfaces;
 using ReControl.Desktop.Tests.Commands.Fakes;
 
 namespace ReControl.Desktop.Tests.Commands;
@@ -56,7 +57,7 @@ public class CommandDispatcherTests
         FakePowerService power,
         FakeTerminalService terminal,
         List<string> sent
-    ) BuildDispatcher()
+    ) BuildDispatcher(IAudioCaptureService? audioCapture = null)
     {
         var log = new LogService();
         var parser = new CommandJsonParser();
@@ -83,7 +84,8 @@ public class CommandDispatcherTests
             allowlist: allowlist,
             screenCapture: null,   // FFmpeg avoidance — see file header
             clipboardSync: null,
-            fetchIceServers: null
+            fetchIceServers: null,
+            audioCapture: audioCapture
         );
 
         return (dispatcher, keyboard, mouse, power, terminal, sent);
@@ -432,5 +434,40 @@ public class CommandDispatcherTests
         sent.Should().ContainSingle();
         using var data = ExtractResponseData(sent[0]);
         data.RootElement.GetProperty("status").GetString().Should().Be("success");
+    }
+
+    // -------------------------------------------------------------------------
+    // Task 3: audio.start / audio.stop routing (D-10). FFmpeg-free: AudioSource and
+    // the audio track are only constructed inside HandleOfferLockedAsync, which
+    // audio.start/audio.stop never reach — no violation of the file-header rule above.
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Routes_audio_start_to_SetAudioEnabled_true_starting_the_injected_fake()
+    {
+        var fake = new ReControl.Desktop.Services.FakeAudioCaptureService();
+        var (dispatcher, _, _, _, _, _) = BuildDispatcher(audioCapture: fake);
+        using var _ = dispatcher;
+
+        var parser = new CommandJsonParser();
+        var req = parser.ParseRequest("""{"command":"audio.start","payload":{}}""");
+
+        await dispatcher.HandleRequestAsync(req);
+
+        fake.IsRunning.Should().BeTrue("audio.start must reach SetAudioEnabled(true) and start the injected fake capture source");
+    }
+
+    [Fact]
+    public async Task Routes_audio_stop_to_SetAudioEnabled_false_stopping_the_injected_fake()
+    {
+        var fake = new ReControl.Desktop.Services.FakeAudioCaptureService();
+        var (dispatcher, _, _, _, _, _) = BuildDispatcher(audioCapture: fake);
+        using var _ = dispatcher;
+
+        var parser = new CommandJsonParser();
+        await dispatcher.HandleRequestAsync(parser.ParseRequest("""{"command":"audio.start","payload":{}}"""));
+        await dispatcher.HandleRequestAsync(parser.ParseRequest("""{"command":"audio.stop","payload":{}}"""));
+
+        fake.IsRunning.Should().BeFalse("audio.stop must reach SetAudioEnabled(false) and stop the injected fake capture source");
     }
 }

@@ -53,7 +53,7 @@ public class CommandDispatcher : IDisposable
 
     private bool _disposed;
 
-    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null)
+    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null, IAudioCaptureService? audioCapture = null)
     {
         _jsonParser = jsonParser ?? throw new ArgumentNullException(nameof(jsonParser));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -99,7 +99,7 @@ public class CommandDispatcher : IDisposable
             var channelMessage = ActionCableProtocol.CreateChannelMessage(
                 JsonSerializer.Deserialize<JsonElement>(msg));
             await sender(channelMessage);
-        }, screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers);
+        }, screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
 
         _commandFactories = new Dictionary<string, Func<BaseRequest, IAppCommand>>
         {
@@ -255,6 +255,10 @@ public class CommandDispatcher : IDisposable
                 return new WebRtcSetResolutionCommand(_webRtcService, resolution);
             }},
             { "webrtc.request_keyframe", _ => new WebRtcRequestKeyframeCommand(_webRtcService) },
+
+            // Audio -- real implementations (thin wrappers over WebRtcService.SetAudioEnabled)
+            { "audio.start", _ => new AudioStartCommand(_webRtcService) },
+            { "audio.stop", _ => new AudioStopCommand(_webRtcService) },
         };
     }
 
@@ -368,6 +372,10 @@ public class CommandDispatcher : IDisposable
 
             // Power: no params needed — command type is the identifier
             if (commandType.StartsWith("power.", StringComparison.Ordinal))
+                return string.Empty;
+
+            // Audio: no params needed (payload is {}) — command type is the identifier
+            if (commandType.StartsWith("audio.", StringComparison.Ordinal))
                 return string.Empty;
 
             // WebRTC: log safe operation identifiers

@@ -24,6 +24,22 @@ public sealed class AppConfig
     public string? LogLevel { get; init; }
 
     /// <summary>
+    /// Development/diagnostic opt-in: registers <c>FakeAudioCaptureService</c> as the
+    /// <c>IAudioCaptureService</c> implementation. D-08 hard rule: this must NEVER become
+    /// an implicit default on a real machine — it exists purely so `audio.start` can be
+    /// demonstrated/tested before Phase 45/46 ship real platform capture. Defaults to false;
+    /// no shipped appsettings.json key ever sets it true.
+    /// </summary>
+    public bool EnableFakeAudio { get; init; }
+
+    /// <summary>
+    /// When <see cref="EnableFakeAudio"/> is true, selects the fake source's silence mode
+    /// (all-zero PCM) instead of the default audible 440 Hz sine tone (D-06). Reachable by
+    /// config/env without a rebuild. Defaults to false (tone).
+    /// </summary>
+    public bool FakeAudioSilent { get; init; }
+
+    /// <summary>
     /// Builds configuration from the application base directory (not the CWD, which
     /// differs when the app is launched from a shortcut or an installed location).
     /// Both JSON files are optional so an environment-variable-only launch — e.g.
@@ -38,12 +54,17 @@ public sealed class AppConfig
             .AddEnvironmentVariables()
             .Build();
 
+        bool.TryParse(Resolve(config, "ENABLE_FAKE_AUDIO", "ReControl:EnableFakeAudio"), out var enableFakeAudio);
+        bool.TryParse(Resolve(config, "FAKE_AUDIO_SILENT", "ReControl:FakeAudioSilent"), out var fakeAudioSilent);
+
         return new AppConfig
         {
             ApiBaseUrl = Resolve(config, "API_BASE_URL", "ReControl:ApiBaseUrl") ?? "",
             WsUrl = Resolve(config, "WS_URL", "ReControl:WsUrl") ?? "",
             FrontendUrl = Resolve(config, "FRONTEND_URL", "ReControl:FrontendUrl"),
             LogLevel = Resolve(config, "LOG_LEVEL", "ReControl:LogLevel"),
+            EnableFakeAudio = enableFakeAudio,
+            FakeAudioSilent = fakeAudioSilent,
         };
     }
 
