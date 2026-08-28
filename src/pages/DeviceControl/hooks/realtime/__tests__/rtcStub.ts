@@ -185,9 +185,11 @@ export function installRtcGlobals(): void {
     getCapabilities: vi.fn((_kind: string) => null),
   });
 
-  // MediaStream — minimal stub; usePeerConnection falls back to new MediaStream([track])
-  function FakeMediaStream(_tracks?: MediaStreamTrack[]) {
-    return { id: "fake-stream", getTracks: () => [] };
+  // MediaStream — minimal stub; usePeerConnection falls back to new MediaStream([track]).
+  // Retains the tracks it was constructed with so tests can distinguish which
+  // fallback stream (video vs. audio) a given track landed in.
+  function FakeMediaStream(tracks: MediaStreamTrack[] = []) {
+    return { id: "fake-stream", getTracks: () => tracks };
   }
   vi.stubGlobal("MediaStream", FakeMediaStream);
 }

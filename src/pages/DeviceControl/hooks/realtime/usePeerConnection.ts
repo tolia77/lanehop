@@ -25,6 +25,8 @@ export interface UsePeerConnectionReturn {
   pcRef: React.RefObject<RTCPeerConnection | null>;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   setVideoNode: (node: HTMLVideoElement | null) => void;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  setAudioNode: (node: HTMLAudioElement | null) => void;
   startWebRtc: () => void;
   stopWebRtc: () => void;
   retryWebRtc: () => void;
@@ -122,8 +124,10 @@ export function usePeerConnection({
   cleanupDataChannels,
 }: UsePeerConnectionOptions): UsePeerConnectionReturn {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
 
   // Reconnect tracking refs
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -169,6 +173,14 @@ export function usePeerConnection({
   const attachStream = useCallback(() => {
     if (videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
+    }
+  }, []);
+
+  // Audio equivalent of attachStream. No requestVideoFrameCallback analogue
+  // exists for audio — this is intentionally simpler than attachStream.
+  const attachAudioStream = useCallback(() => {
+    if (audioRef.current && audioStreamRef.current) {
+      audioRef.current.srcObject = audioStreamRef.current;
     }
   }, []);
 
@@ -226,6 +238,16 @@ export function usePeerConnection({
     [attachRvfc, detachRvfc],
   );
 
+  // Callback ref for the <audio> element — mirrors setVideoNode minus the
+  // rvfc attach/detach calls (audio has no requestVideoFrameCallback
+  // equivalent).
+  const setAudioNode = useCallback((node: HTMLAudioElement | null) => {
+    audioRef.current = node;
+    if (node && audioStreamRef.current) {
+      node.srcObject = audioStreamRef.current;
+    }
+  }, []);
+
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
@@ -264,6 +286,10 @@ export function usePeerConnection({
     streamRef.current = null;
     if (videoRef.current) {
       videoRef.current.srcObject = null;
+    }
+    audioStreamRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.srcObject = null;
     }
   }, [cleanupDataChannels, detachRvfc]);
 
@@ -328,11 +354,20 @@ export function usePeerConnection({
         // Receiver latency hints unsupported on this browser — ignore.
       }
 
-      // SIPSorcery may not include MSID in SDP, so event.streams can be empty.
-      // Fall back to creating a MediaStream from the track directly.
-      const stream = event.streams[0] ?? new MediaStream([event.track]);
-      streamRef.current = stream;
-      attachStream();
+      // SIPSorcery may not include MSID in SDP, so event.streams is expected
+      // to be empty for BOTH the video and audio tracks. Each kind gets its
+      // own independent fallback MediaStream — video and audio streams are
+      // never merged, so a second track arriving can never overwrite the
+      // first (see Pitfall 18 / T-44-12).
+      if (event.track.kind === "video") {
+        const stream = event.streams[0] ?? new MediaStream([event.track]);
+        streamRef.current = stream;
+        attachStream();
+      } else if (event.track.kind === "audio") {
+        const stream = event.streams[0] ?? new MediaStream([event.track]);
+        audioStreamRef.current = stream;
+        attachAudioStream();
+      }
     };
 
     pc.onconnectionstatechange = () => {
@@ -395,6 +430,14 @@ export function usePeerConnection({
         ...otherCodecs,
       ]);
     }
+
+    // Add a recvonly audio transceiver so the audio m= section rides the
+    // same single initial offer as video and the data channels — the
+    // frontend is the sole offerer and the desktop has no path to initiate
+    // a renegotiation, so this must be added before setupDataChannels/
+    // createOffer below (D-03, ASTR-02). No codec-preference filtering: the
+    // desktop only ever advertises Opus.
+    pc.addTransceiver("audio", { direction: "recvonly" });
 
     pc.ondatachannel = (event) => {
       if (event.channel.label === "stats") {
@@ -471,6 +514,7 @@ export function usePeerConnection({
     sendMessage,
     cleanupPeerConnection,
     attachStream,
+    attachAudioStream,
     clearReconnectTimer,
     setupDataChannels,
     armWatchdog,
@@ -601,6 +645,8 @@ export function usePeerConnection({
     pcRef,
     videoRef,
     setVideoNode,
+    audioRef,
+    setAudioNode,
     startWebRtc,
     stopWebRtc,
     retryWebRtc,

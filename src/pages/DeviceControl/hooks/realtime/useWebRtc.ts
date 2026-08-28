@@ -21,6 +21,8 @@ export interface UseWebRtcReturn {
   // --- Peer connection lifecycle (usePeerConnection) ---
   videoRef: React.RefObject<HTMLVideoElement | null>;
   setVideoNode: (node: HTMLVideoElement | null) => void;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  setAudioNode: (node: HTMLAudioElement | null) => void;
   pcRef: React.RefObject<RTCPeerConnection | null>;
   startWebRtc: () => void;
   stopWebRtc: () => void;
@@ -91,6 +93,8 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     // --- Peer connection lifecycle (usePeerConnection) ---
     videoRef: peer.videoRef,
     setVideoNode: peer.setVideoNode,
+    audioRef: peer.audioRef,
+    setAudioNode: peer.setAudioNode,
     pcRef: peer.pcRef,
     startWebRtc: peer.startWebRtc,
     stopWebRtc: peer.stopWebRtc,

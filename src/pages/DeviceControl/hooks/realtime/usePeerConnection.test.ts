@@ -97,6 +97,27 @@ async function flushMicrotasks() {
   });
 }
 
+/**
+ * Minimal plain-object media element stub sufficient for setVideoNode /
+ * setAudioNode: srcObject assignment plus no-op addEventListener/
+ * removeEventListener (usePeerConnection's "track first frame" effect calls
+ * these on videoRef.current on every connectionState change, independent of
+ * stream presence).
+ */
+function makeFakeVideoEl(): HTMLVideoElement {
+  return {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  } as unknown as HTMLVideoElement;
+}
+
+function makeFakeAudioEl(): HTMLAudioElement {
+  return {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  } as unknown as HTMLAudioElement;
+}
+
 // -----------------------------------------------------------------------
 // Suite
 // -----------------------------------------------------------------------
@@ -434,5 +455,161 @@ describe("usePeerConnection", () => {
 
     // The cleanup useEffect calls cleanupPeerConnection → pc.close()
     expect(stub.close).toHaveBeenCalled();
+  });
+
+  // ---------------------------------------------------------------------
+  // Track routing — video/audio ontrack regression coverage (D-01, D-10).
+  // SIPSorcery omits MSID, so event.streams is always empty in these tests —
+  // the real-world condition. Each track kind must land on its own ref,
+  // regardless of firing order, and must never overwrite the other.
+  // ---------------------------------------------------------------------
+  describe("track routing", () => {
+    it("routes video and audio to separate refs — video first, then audio order", async () => {
+      const { hook } = setup();
+
+      const videoEl = makeFakeVideoEl();
+      const audioEl = makeFakeAudioEl();
+      act(() => {
+        hook.result.current.setVideoNode(videoEl);
+        hook.result.current.setAudioNode(audioEl);
+      });
+
+      act(() => {
+        hook.result.current.startWebRtc();
+      });
+      await flushMicrotasks();
+
+      const stub = lastStub()!;
+
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "video" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "audio" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+
+      expect(videoEl.srcObject).not.toBeNull();
+      expect(audioEl.srcObject).not.toBeNull();
+      expect(videoEl.srcObject).not.toBe(audioEl.srcObject);
+      expect(
+        (videoEl.srcObject as MediaStream).getTracks()[0].kind,
+      ).toBe("video");
+      expect(
+        (audioEl.srcObject as MediaStream).getTracks()[0].kind,
+      ).toBe("audio");
+    });
+
+    it("routes video and audio to separate refs — audio first, then video order", async () => {
+      const { hook } = setup();
+
+      const videoEl = makeFakeVideoEl();
+      const audioEl = makeFakeAudioEl();
+      act(() => {
+        hook.result.current.setVideoNode(videoEl);
+        hook.result.current.setAudioNode(audioEl);
+      });
+
+      act(() => {
+        hook.result.current.startWebRtc();
+      });
+      await flushMicrotasks();
+
+      const stub = lastStub()!;
+
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "audio" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "video" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+
+      expect(videoEl.srcObject).not.toBeNull();
+      expect(audioEl.srcObject).not.toBeNull();
+      expect(videoEl.srcObject).not.toBe(audioEl.srcObject);
+      expect(
+        (videoEl.srcObject as MediaStream).getTracks()[0].kind,
+      ).toBe("video");
+      expect(
+        (audioEl.srcObject as MediaStream).getTracks()[0].kind,
+      ).toBe("audio");
+    });
+
+    it("declares a recvonly audio transceiver in the single initial offer", async () => {
+      const { hook } = setup();
+
+      act(() => {
+        hook.result.current.startWebRtc();
+      });
+      await flushMicrotasks();
+
+      const stub = lastStub()!;
+
+      expect(stub.addTransceiver.mock.calls.map((c) => c[0])).toEqual([
+        "video",
+        "audio",
+      ]);
+      const audioCall = stub.addTransceiver.mock.calls.find(
+        (c) => c[0] === "audio",
+      )!;
+      expect(audioCall[1]).toEqual({ direction: "recvonly" });
+
+      expect(
+        stub.addTransceiver.mock.invocationCallOrder.at(-1),
+      ).toBeLessThan(stub.createOffer.mock.invocationCallOrder[0]);
+      expect(stub.createOffer).toHaveBeenCalledTimes(1);
+    });
+
+    it("clears both stream refs on stop", async () => {
+      const { hook } = setup();
+
+      const videoEl = makeFakeVideoEl();
+      const audioEl = makeFakeAudioEl();
+      act(() => {
+        hook.result.current.setVideoNode(videoEl);
+        hook.result.current.setAudioNode(audioEl);
+      });
+
+      act(() => {
+        hook.result.current.startWebRtc();
+      });
+      await flushMicrotasks();
+
+      const stub = lastStub()!;
+
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "video" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "audio" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+
+      expect(videoEl.srcObject).not.toBeNull();
+      expect(audioEl.srcObject).not.toBeNull();
+
+      act(() => {
+        hook.result.current.stopWebRtc();
+      });
+
+      expect(videoEl.srcObject).toBeNull();
+      expect(audioEl.srcObject).toBeNull();
+    });
   });
 });
