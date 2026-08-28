@@ -48,6 +48,15 @@ interface CommandWebSocketProps {
   wsUrl: string;
 }
 
+// Phase 44's entire operator-facing audio surface: a DEV-only devtools trigger
+// (D-09). No button, no i18n key, no design-token surface — Phase 47 (AUI-01)
+// replaces this with real UI and deletes this augmentation and its guard block.
+declare global {
+  interface Window {
+    __recontrolAudio?: { start: () => void; stop: () => void };
+  }
+}
+
 function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   const isMobile = useMobileDetect();
   const { isLandscape } = useOrientation();
@@ -190,6 +199,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   const {
     videoRef,
     setVideoNode,
+    audioRef,
+    setAudioNode,
     pcRef,
     startWebRtc,
     stopWebRtc,
@@ -209,6 +220,22 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
   } = useWebRtc({ sendMessage: webRtcSend });
+
+  // Phase 44 DEV-only devtools trigger (D-09): window.__recontrolAudio.start()/
+  // .stop() send real audio.start / audio.stop commands through the same
+  // webRtcSend wrapper every other command uses, so it exercises the real
+  // CommandChannel envelope and backend permission check (ASTR-03) rather than
+  // a shortcut. Guarded so Vite tree-shakes it out of production builds.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__recontrolAudio = {
+      start: () => webRtcSend("audio.start", {}),
+      stop: () => webRtcSend("audio.stop", {}),
+    };
+    return () => {
+      delete window.__recontrolAudio;
+    };
+  }, [webRtcSend]);
 
   // Update the signaling ref so the onSignaling callback (above) always calls
   // the latest handleSignalingMessage from useWebRtc without needing to change
@@ -685,6 +712,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
             permissions={permissions || undefined}
             videoRef={videoRef}
             setVideoNode={setVideoNode}
+            audioRef={audioRef}
+            setAudioNode={setAudioNode}
             connectionState={connectionState}
             hasReceivedFrame={hasReceivedFrame}
             retryWebRtc={retryWebRtc}
@@ -799,6 +828,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
           permissions={permissions || undefined}
           videoRef={videoRef}
           setVideoNode={setVideoNode}
+          audioRef={audioRef}
+          setAudioNode={setAudioNode}
           connectionState={connectionState}
           hasReceivedFrame={hasReceivedFrame}
           retryWebRtc={retryWebRtc}

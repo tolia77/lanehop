@@ -33,6 +33,8 @@ const MainContent: React.FC<
   permissions,
   videoRef,
   setVideoNode,
+  audioRef,
+  setAudioNode,
   connectionState,
   hasReceivedFrame,
   retryWebRtc,
@@ -343,6 +345,15 @@ const MainContent: React.FC<
           muted
           className={`pointer-events-none z-[1] bg-black ${pixelPerfect ? "static h-auto w-auto object-none" : "absolute inset-0 h-full w-full object-contain"}`}
         />
+        {/* Stable sibling of <video> at :339-345 — same "never unmounted, never
+            duplicated into the mobile branch" invariant documented at :499-504
+            below applies to this element too. Unstyled/uncontrolled/unmuted per
+            D-02: no className (nothing for the design-token check to flag), no
+            controls (keeps it out of the UA-stylesheet layout box), no muted
+            (an audio element mirroring the video's `muted` would defeat the
+            entire point of mounting it). Phase 47 (AUI-03/AUI-04) drives its
+            .volume / .muted from operator-facing controls. */}
+        <audio ref={setAudioNode ?? audioRef} autoPlay />
         <StreamStatsOverlay stats={streamStats ?? null} visible={!!showStats} />
         {showOverlay && (
           <div

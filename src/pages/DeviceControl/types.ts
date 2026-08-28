@@ -71,6 +71,8 @@ export interface MainContentProps {
   permissions?: PermissionsSubset;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
   setVideoNode?: (node: HTMLVideoElement | null) => void;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
+  setAudioNode?: (node: HTMLAudioElement | null) => void;
   connectionState: WebRtcConnectionState;
   hasReceivedFrame: boolean;
   retryWebRtc: () => void;
