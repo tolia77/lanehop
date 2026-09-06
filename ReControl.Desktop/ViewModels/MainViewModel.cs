@@ -242,15 +242,32 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Detach every handler this view model attached to the singleton WebSocketClient.
+    /// MUST be called before dropping a MainViewModel, on EVERY teardown path.
+    ///
+    /// WebSocketClient is a DI singleton while MainViewModel is transient, so a handler
+    /// left attached keeps the dead view model alive AND makes it handle every inbound
+    /// message a second time. Two attached view models turn one webrtc.offer into two
+    /// answers; the browser applies the first and rejects the second with
+    /// "Called in wrong state: stable", and the session never connects.
+    ///
+    /// Idempotent: -= on an unsubscribed delegate is a no-op, so double calls are safe.
+    /// </summary>
+    public void DetachWebSocketHandlers()
+    {
+        _webSocket.ConnectionStatusChanged -= OnConnectionStatusChanged;
+        _webSocket.StatusMessage -= OnStatusMessage;
+        _webSocket.MessageReceived -= OnMessageReceived;
+    }
+
     [RelayCommand]
     private async Task LogoutAsync()
     {
         _log.Info("Logout requested");
 
         // Disconnect WebSocket first
-        _webSocket.ConnectionStatusChanged -= OnConnectionStatusChanged;
-        _webSocket.StatusMessage -= OnStatusMessage;
-        _webSocket.MessageReceived -= OnMessageReceived;
+        DetachWebSocketHandlers();
         await _webSocket.DisconnectAsync();
 
         await _authService.LogoutAsync();

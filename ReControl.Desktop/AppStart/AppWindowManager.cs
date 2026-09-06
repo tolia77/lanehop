@@ -190,6 +190,13 @@ public class AppWindowManager : IDisposable
             webSocket.StatusMessage -= OnWebSocketStatusMessage;
             webSocket.SubscriptionConfirmed -= OnSubscriptionConfirmed;
 
+            // Detach the outgoing view model's own socket handlers too. The auth-failure
+            // path reaches HandleLogout without going through MainViewModel.LogoutAsync,
+            // so without this the transient view model stays subscribed to the singleton
+            // socket and the next ShowMainWindow adds a SECOND handler — every command
+            // then runs twice, and one webrtc.offer produces two answers.
+            _mainViewModel?.DetachWebSocketHandlers();
+
             _mainWindow.RequestQuit();
             _mainWindow.Close();
             _mainWindow = null;
