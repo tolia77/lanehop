@@ -103,6 +103,41 @@ describe("useWebRtcSignaling", () => {
   });
 
   // ---------------------------------------------------------------------
+  // 1b. ignores a DUPLICATE answer instead of poisoning the connection
+  //
+  // Regression: a desktop client with two attached MessageReceived handlers
+  // dispatched one webrtc.offer twice and sent two answers. The browser applied
+  // the first (signalingState -> "stable") and threw InvalidStateError on the
+  // second, killing the session into an endless reconnect loop.
+  // ---------------------------------------------------------------------
+  it("ignores a duplicate webrtc.answer once signalingState is stable", async () => {
+    const stub = makeRtcStub();
+    const { hook } = setup(stub);
+
+    // First answer: pc is awaiting one, so it applies.
+    await act(async () => {
+      hook.result.current.handleSignalingMessage("webrtc.answer", {
+        sdp: "v=0\r\nfirst",
+      });
+      await Promise.resolve();
+    });
+    expect(stub.setRemoteDescription).toHaveBeenCalledTimes(1);
+
+    // The applied answer moves a real pc to "stable".
+    stub.signalingState = "stable";
+
+    // Second (duplicate) answer must be dropped, not applied.
+    await act(async () => {
+      hook.result.current.handleSignalingMessage("webrtc.answer", {
+        sdp: "v=0\r\nsecond",
+      });
+      await Promise.resolve();
+    });
+
+    expect(stub.setRemoteDescription).toHaveBeenCalledTimes(1);
+  });
+
+  // ---------------------------------------------------------------------
   // 2. buffers a candidate that arrives before remote desc
   // ---------------------------------------------------------------------
   it("buffers a candidate that arrives before remote desc", async () => {

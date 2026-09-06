@@ -46,6 +46,10 @@ export interface RtcStub {
   // Settable props
   connectionState: RTCPeerConnectionState;
   remoteDescription: RTCSessionDescription | null;
+  // Defaults to "have-local-offer": the state a real pc is in after
+  // createOffer + setLocalDescription, i.e. when an answer is expected.
+  // Set to "stable" to exercise the duplicate-answer rejection path.
+  signalingState: RTCSignalingState;
 
   // Test-only emit surface
   emitIceCandidate: (candidate: RTCIceCandidate) => void;
@@ -86,6 +90,7 @@ export function makeRtcStub(): RtcStub {
     // --- props ---
     connectionState: "new",
     remoteDescription: null,
+    signalingState: "have-local-offer",
 
     // --- emit surface ---
     emitIceCandidate(candidate: RTCIceCandidate) {

@@ -43,6 +43,19 @@ export function useWebRtcSignaling({
       });
 
       if (command === "webrtc.answer") {
+        // Only an offerer awaiting an answer can accept one. A duplicate answer
+        // (e.g. a desktop client that dispatched the same offer twice) arrives
+        // when signalingState is already "stable"; applying it throws
+        // InvalidStateError, which previously killed the whole connection and
+        // left the session retrying forever. Ignore it instead — the first
+        // answer already established the session.
+        if (pc.signalingState !== "have-local-offer") {
+          frontendLogger.log("info", "webrtc", "answer_ignored_wrong_state", {
+            signalingState: pc.signalingState,
+          });
+          return;
+        }
+
         const sdp = payload.sdp as string;
         pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp }))
           .then(() => {
