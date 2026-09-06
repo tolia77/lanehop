@@ -49,4 +49,5 @@ publish-linux/
 dist/
 
 ## GSD executor scratch (per-plan debug capture logs, not canonical evidence)
-.gsd-scratch/publish-vm/
+.gsd-scratch/
+publish-vm/
