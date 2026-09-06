@@ -48,9 +48,9 @@ public readonly struct TimingEntry
 }
 
 /// <summary>
-/// Severity levels, ordered least → most severe. Used to gate which entries are
-/// recorded (to both the Logs tab and the file). TIMING is ranked at the Debug tier
-/// since it is verbose diagnostic telemetry, not an operational severity.
+/// Severity levels, ordered least → most severe. Used to gate which entries appear in
+/// the in-app Logs tab; the file records every level regardless. TIMING is ranked at the
+/// Debug tier since it is verbose diagnostic telemetry, not an operational severity.
 /// </summary>
 public enum LogLevel
 {
@@ -63,7 +63,8 @@ public enum LogLevel
 /// <summary>
 /// Combined file and in-memory logging service.
 /// Consecutive log entries with the same shape are collapsed into one entry with a count.
-/// Entries below <see cref="MinLevel"/> are dropped (no tab entry, no file write).
+/// The file records EVERY level unconditionally. <see cref="MinLevel"/> gates only the
+/// in-app Logs tab, so a production LogLevel=warn still leaves a complete on-disk trace.
 /// </summary>
 public sealed class LogService
 {
@@ -71,11 +72,14 @@ public sealed class LogService
     private const long MaxLogFileSize = 5 * 1024 * 1024; // 5MB
 
     /// <summary>
-    /// Minimum severity that is recorded. Initialized from the LOG_LEVEL env var
-    /// (debug|info|warn|error; default Debug = record everything). Settable at runtime
-    /// (e.g. from SettingsWindow). Production builds can set LOG_LEVEL=warn to drop the
-    /// high-frequency per-event Info logging that fires during streaming (ICE candidates,
-    /// command dispatch) — that path is a synchronous file append per call.
+    /// Minimum severity shown in the in-app Logs tab. Initialized from the LOG_LEVEL env
+    /// var (debug|info|warn|error; default Debug = show everything). Settable at runtime
+    /// (e.g. from SettingsWindow). Production builds set LOG_LEVEL=warn to keep the tab
+    /// free of the high-frequency per-event Info logging that fires during streaming
+    /// (ICE candidates, command dispatch).
+    ///
+    /// This does NOT affect the log file, which always records every level — post-mortem
+    /// diagnosis needs the full trace, not just the entries that were already alarming.
     /// </summary>
     public LogLevel MinLevel { get; set; }
 
@@ -103,12 +107,20 @@ public sealed class LogService
     /// </summary>
     public event Action<string, bool>? LogAdded;
 
-    /// <param name="minLevel">debug | info | warn | error; null/unknown records everything.</param>
-    public LogService(string? minLevel = null)
+    /// <param name="minLevel">debug | info | warn | error; null/unknown shows everything in the Logs tab.</param>
+    /// <param name="logDirectory">
+    /// Overrides the per-platform log directory. Test seam — production passes null and
+    /// gets LOCALAPPDATA (Windows) or XDG_DATA_HOME/~/.local/share (otherwise).
+    /// </param>
+    public LogService(string? minLevel = null, string? logDirectory = null)
     {
         string logDir;
 
-        if (OperatingSystem.IsWindows())
+        if (logDirectory != null)
+        {
+            logDir = logDirectory;
+        }
+        else if (OperatingSystem.IsWindows())
         {
             logDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -321,14 +333,45 @@ public sealed class LogService
 
     private void Write(string level, string message)
     {
-        // Level gate: drop entries below the configured minimum (no tab entry, no file write).
-        // Cheap early-out keeps suppressed hot-path logging (e.g. per-event Info during
-        // streaming) off the synchronous file-append path entirely.
-        if (RankOf(level) < MinLevel)
-            return;
+        // The FILE always records every level, including Debug/Info, regardless of
+        // MinLevel. Post-mortem diagnosis needs the full trace — a production log that
+        // starts at Warn hides exactly the sequence (offers, answers, command dispatch)
+        // that explains how the app reached the failure it did report.
+        //
+        // MinLevel gates ONLY the in-app Logs tab (the in-memory buffer below), which is
+        // what production keeps lean at LogLevel=warn.
+        var visibleInApp = RankOf(level) >= MinLevel;
 
         var key = GetCollapseKey(message);
 
+        if (visibleInApp)
+        {
+            AppendToMemoryLog(level, message, key);
+        }
+
+        // Write to file (always, uncollapsed, every level)
+        var fileLine = $"[{DateTime.UtcNow:O}] [{level}] {message}";
+        try
+        {
+            lock (_fileLock)
+            {
+                RotateIfNeeded();
+                File.AppendAllText(_logPath, fileLine + Environment.NewLine, Encoding.UTF8);
+            }
+        }
+        catch
+        {
+            // Swallow file logging errors
+        }
+    }
+
+    /// <summary>
+    /// Append to the in-memory buffer that backs the in-app Logs tab, collapsing
+    /// consecutive same-shape entries. Only reached for entries at or above
+    /// <see cref="MinLevel"/> — the file write in <see cref="Write"/> is unconditional.
+    /// </summary>
+    private void AppendToMemoryLog(string level, string message, string key)
+    {
         lock (_memoryLock)
         {
             if (key == _lastCollapseKey && _memoryLog.Count > 0)
@@ -351,21 +394,6 @@ public sealed class LogService
                 _memoryLog.Add(line);
                 try { LogAdded?.Invoke(line, false); } catch { }
             }
-        }
-
-        // Write to file (always, uncollapsed)
-        var fileLine = $"[{DateTime.UtcNow:O}] [{level}] {message}";
-        try
-        {
-            lock (_fileLock)
-            {
-                RotateIfNeeded();
-                File.AppendAllText(_logPath, fileLine + Environment.NewLine, Encoding.UTF8);
-            }
-        }
-        catch
-        {
-            // Swallow file logging errors
         }
     }
 
