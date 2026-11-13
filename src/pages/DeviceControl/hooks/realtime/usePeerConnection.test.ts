@@ -611,5 +611,45 @@ describe("usePeerConnection", () => {
       expect(videoEl.srcObject).toBeNull();
       expect(audioEl.srcObject).toBeNull();
     });
+
+    it("re-attaches the audio stream after connected, like video's defensive retries", async () => {
+      // WR-03: if the <audio> node lost its srcObject (e.g. remount around a
+      // connected transition), the connected retries must restore it.
+      const { hook } = setup();
+
+      const videoEl = makeFakeVideoEl();
+      const audioEl = makeFakeAudioEl();
+      act(() => {
+        hook.result.current.setVideoNode(videoEl);
+        hook.result.current.setAudioNode(audioEl);
+      });
+
+      act(() => {
+        hook.result.current.startWebRtc();
+      });
+      await flushMicrotasks();
+
+      const stub = lastStub()!;
+
+      act(() => {
+        stub.emitTrack({
+          track: { kind: "audio" } as MediaStreamTrack,
+          streams: [],
+        });
+      });
+      const audioStream = audioEl.srcObject;
+      expect(audioStream).not.toBeNull();
+
+      audioEl.srcObject = null;
+
+      act(() => {
+        stub.emitConnectionState("connected");
+      });
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(audioEl.srcObject).toBe(audioStream);
+    });
   });
 });

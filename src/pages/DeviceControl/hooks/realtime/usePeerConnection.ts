@@ -384,8 +384,9 @@ export function usePeerConnection({
         // insta-fails with zero retries.
         reconnectStartRef.current = 0;
         clearReconnectTimer();
-        // Video element may have just mounted -- try attaching the stream
+        // Video/audio elements may have just mounted -- try attaching the streams
         setTimeout(attachStream, 50);
+        setTimeout(attachAudioStream, 50);
       } else if (
         state === "failed" ||
         state === "disconnected" ||
@@ -625,13 +626,16 @@ export function usePeerConnection({
     };
   }, [connectionState]);
 
-  // Re-attach stream whenever connectionState becomes connected (video element may have just mounted)
+  // Re-attach streams whenever connectionState becomes connected (video/audio elements may have just mounted)
   useEffect(() => {
     if (connectionState === "connected") {
-      const timer = setTimeout(attachStream, 100);
+      const timer = setTimeout(() => {
+        attachStream();
+        attachAudioStream();
+      }, 100);
       return () => clearTimeout(timer);
     }
-  }, [connectionState, attachStream]);
+  }, [connectionState, attachStream, attachAudioStream]);
 
   // Cleanup on unmount
   useEffect(() => {
