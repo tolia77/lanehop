@@ -38,6 +38,10 @@ public static class PlatformServices
                     return new Windows.WindowsScreenCaptureService(log);
                 }
             });
+            // Phase 45: real WASAPI loopback capture. ServiceCollectionExtensions registers the
+            // fake afterwards only when ENABLE_FAKE_AUDIO is set, which then overrides this (D-08).
+            services.AddSingleton<IAudioCaptureService>(sp =>
+                new Windows.WindowsAudioCaptureService(sp.GetRequiredService<LogService>()));
         }
         else if (OperatingSystem.IsLinux())
         {
