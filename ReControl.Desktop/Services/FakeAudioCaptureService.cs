@@ -73,41 +73,47 @@ public sealed class FakeAudioCaptureService : IAudioCaptureService
         Stop();
     }
 
-    private void OnTimerTick(object? state)
+    internal long PhaseSampleIndex { get { lock (_sync) return _phaseSampleIndex; } }
+
+    private void OnTimerTick(object? state) => EmitFrame();
+
+    // Timer tick body; internal so tests can drive overlapping ticks directly.
+    internal void EmitFrame()
     {
         try
         {
+            byte[] buffer;
+
+            // WR-02: timer callbacks can overlap, so generation, the phase counter and the
+            // frame counter advance as one unit under _sync. The event is raised outside the
+            // lock so a subscriber can never deadlock against Start()/Stop().
             lock (_sync)
             {
                 if (!IsRunning) return;
-            }
 
-            var buffer = new byte[BytesPerFrame];
+                buffer = new byte[BytesPerFrame];
 
-            if (!_silent)
-            {
-                for (int i = 0; i < SamplesPerFrame; i++)
+                if (!_silent)
                 {
-                    double t = _phaseSampleIndex / (double)SampleRateHz;
-                    short sample = (short)(ToneAmplitude * Math.Sin(2 * Math.PI * ToneFrequencyHz * t));
-                    buffer[i * 2] = (byte)(sample & 0xFF);
-                    buffer[i * 2 + 1] = (byte)((sample >> 8) & 0xFF);
-                    _phaseSampleIndex++;
+                    for (int i = 0; i < SamplesPerFrame; i++)
+                    {
+                        double t = _phaseSampleIndex / (double)SampleRateHz;
+                        short sample = (short)(ToneAmplitude * Math.Sin(2 * Math.PI * ToneFrequencyHz * t));
+                        buffer[i * 2] = (byte)(sample & 0xFF);
+                        buffer[i * 2 + 1] = (byte)((sample >> 8) & 0xFF);
+                        _phaseSampleIndex++;
+                    }
+                    // _phaseSampleIndex is never reset or wrapped to an inexact period — the
+                    // tone frequency does not evenly divide the sample rate, so wrapping would
+                    // itself introduce a phase discontinuity (an audible click). A 64-bit sample
+                    // counter at 48 kHz has effectively unbounded headroom for a running session
+                    // (centuries before overflow), so it simply keeps counting.
                 }
-                // _phaseSampleIndex is never reset or wrapped to an inexact period — the
-                // tone frequency does not evenly divide the sample rate, so wrapping would
-                // itself introduce a phase discontinuity (an audible click). A 64-bit sample
-                // counter at 48 kHz has effectively unbounded headroom for a running session
-                // (centuries before overflow), so it simply keeps counting.
-            }
-            // silent mode: buffer is already all-zero.
+                // silent mode: buffer is already all-zero.
 
-            lock (_sync)
-            {
-                if (!IsRunning) return;
+                FramesEmitted++;
             }
 
-            FramesEmitted++;
             OnAudioFrame?.Invoke(buffer, buffer.Length);
         }
         catch

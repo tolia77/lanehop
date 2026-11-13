@@ -117,4 +117,25 @@ public class FakeAudioCaptureServiceTests
 
         act.Should().NotThrow("Start()/Stop() must be idempotent per the IAudioCaptureService contract");
     }
+
+    [Fact]
+    public void Overlapping_ticks_keep_phase_and_frame_count_consistent()
+    {
+        // WR-02: System.Threading.Timer callbacks can overlap under GC pauses / pool
+        // starvation. Each frame must consume exactly 960 phase samples and be counted once.
+        using var fake = new FakeAudioCaptureService();
+        fake.Start();
+
+        Parallel.For(0, 8, _ =>
+        {
+            for (int i = 0; i < 500; i++) fake.EmitFrame();
+        });
+
+        fake.Stop();
+        Thread.Sleep(50);
+
+        fake.FramesEmitted.Should().BeGreaterThanOrEqualTo(4000);
+        fake.PhaseSampleIndex.Should().Be(fake.FramesEmitted * 960,
+            "every emitted frame advances the tone phase by exactly one frame of samples");
+    }
 }
