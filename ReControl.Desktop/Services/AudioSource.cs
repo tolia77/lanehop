@@ -53,14 +53,31 @@ internal sealed class AudioSource : IAudioSource, IDisposable
         var format = _formatManager.SelectedFormat;
         if (format.IsEmpty()) return;
 
-        var encoded = _encoder.EncodeAudio(sample, format);
+        // The capture contract is mono, but WebRTC Opus is always declared stereo
+        // (opus/48000/2) and the encoder reads its input as interleaved L/R. Passing mono
+        // through packed 20 ms into 10 ms at double pitch while the RTP timestamp still
+        // advanced 20 ms, so the browser concealed the missing half — heard as crackling.
+        var pcm = format.ChannelCount > 1 ? Upmix(sample, format.ChannelCount) : sample;
+        var encoded = _encoder.EncodeAudio(pcm, format);
         if (encoded != null && encoded.Length > 0)
         {
+            // RTP units are per channel: the mono sample count is the frame length.
             uint durationRtpUnits = durationMilliseconds > 0
                 ? AudioClockRate * durationMilliseconds / 1000
                 : (uint)sample.Length;
             OnAudioSourceEncodedSample.Invoke(durationRtpUnits, encoded);
         }
+    }
+
+    /// <summary>Duplicates each mono sample into <paramref name="channels"/> interleaved channels.</summary>
+    private static short[] Upmix(short[] mono, int channels)
+    {
+        var interleaved = new short[mono.Length * channels];
+        for (int i = 0, o = 0; i < mono.Length; i++)
+        {
+            for (int c = 0; c < channels; c++) interleaved[o++] = mono[i];
+        }
+        return interleaved;
     }
 
     public void Dispose()
