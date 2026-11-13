@@ -11,7 +11,7 @@ import { useGate } from "src/hooks/useGate";
 import UpgradeModal from "src/components/ui/UpgradeModal";
 import { getUserId } from "src/utils/auth";
 import { useToast } from "src/components/ui";
-import type { Mode } from "src/pages/DeviceControl/types";
+import type { AudioStatus, Mode } from "src/pages/DeviceControl/types";
 import { devicesService } from "src/services/backend/devicesService";
 import { usePermissions } from "./hooks/state/usePermissions";
 import { useTerminalSession } from "./hooks/state/useTerminalSession";
@@ -53,7 +53,7 @@ interface CommandWebSocketProps {
 // replaces this with real UI and deletes this augmentation and its guard block.
 declare global {
   interface Window {
-    __recontrolAudio?: { start: () => void; stop: () => void };
+    __recontrolAudio?: { start: () => void; stop: () => void; status: () => AudioStatus };
   }
 }
 
@@ -219,7 +219,15 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     clipboardLoopGate,
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
+    audioStatus,
   } = useWebRtc({ sendMessage: webRtcSend });
+
+  // Read through a ref so window.__recontrolAudio.status() is always current
+  // without re-installing the DEV hook on every status change.
+  const audioStatusRef = useRef(audioStatus);
+  useEffect(() => {
+    audioStatusRef.current = audioStatus;
+  }, [audioStatus]);
 
   // Phase 44 DEV-only devtools trigger (D-09): window.__recontrolAudio.start()/
   // .stop() send real audio.start / audio.stop commands through the same
@@ -231,6 +239,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     window.__recontrolAudio = {
       start: () => webRtcSend("audio.start", {}),
       stop: () => webRtcSend("audio.stop", {}),
+      // Phase 45: desktop capture status (webrtc.audio_status), e.g. { state: "unavailable", reason: "no_device" }.
+      status: () => audioStatusRef.current,
     };
     return () => {
       delete window.__recontrolAudio;
