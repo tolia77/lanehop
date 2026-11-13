@@ -46,6 +46,18 @@ describe("useDeviceSocket (consumer)", () => {
     expect(onSignaling).toHaveBeenCalledWith("webrtc.answer", { sdp: "x" });
   });
 
+  it("routes webrtc.audio_status to onSignaling", () => {
+    const c = makeMockConsumer();
+    const { onSignaling } = setup(c);
+    act(() =>
+      c.emitReceived("CommandChannel", {
+        command: "webrtc.audio_status",
+        payload: { state: "capturing" },
+      }),
+    );
+    expect(onSignaling).toHaveBeenCalledWith("webrtc.audio_status", { state: "capturing" });
+  });
+
   it("routes terminal.output to onTerminalOutput", () => {
     const c = makeMockConsumer();
     const { onTerminalOutput } = setup(c);

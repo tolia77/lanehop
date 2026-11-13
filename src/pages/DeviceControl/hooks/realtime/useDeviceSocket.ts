@@ -84,7 +84,11 @@ export function useDeviceSocket(
       const payload = msg.payload ?? {};
       const originalCmd = msg.id ? pendingCommandsRef.current.get(msg.id) : undefined;
 
-      if (cmd === "webrtc.answer" || cmd === "webrtc.ice_candidate") {
+      if (
+        cmd === "webrtc.answer" ||
+        cmd === "webrtc.ice_candidate" ||
+        cmd === "webrtc.audio_status"
+      ) {
         onSignalingRef.current(cmd, payload);
         return;
       }
