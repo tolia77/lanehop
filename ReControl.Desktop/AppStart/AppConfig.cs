@@ -40,6 +40,13 @@ public sealed class AppConfig
     public bool FakeAudioSilent { get; init; }
 
     /// <summary>
+    /// When <see cref="EnableFakeAudio"/> is true, makes the fake source simulate a machine with
+    /// no audio device: <c>Start()</c> reports <c>Unavailable(NoDevice)</c> and emits nothing.
+    /// For exercising the "audio unavailable" path off-Windows (Phase 45). Defaults to false.
+    /// </summary>
+    public bool FakeAudioUnavailable { get; init; }
+
+    /// <summary>
     /// Builds configuration from the application base directory (not the CWD, which
     /// differs when the app is launched from a shortcut or an installed location).
     /// Both JSON files are optional so an environment-variable-only launch — e.g.
@@ -56,6 +63,7 @@ public sealed class AppConfig
 
         bool.TryParse(Resolve(config, "ENABLE_FAKE_AUDIO", "ReControl:EnableFakeAudio"), out var enableFakeAudio);
         bool.TryParse(Resolve(config, "FAKE_AUDIO_SILENT", "ReControl:FakeAudioSilent"), out var fakeAudioSilent);
+        bool.TryParse(Resolve(config, "FAKE_AUDIO_UNAVAILABLE", "ReControl:FakeAudioUnavailable"), out var fakeAudioUnavailable);
 
         return new AppConfig
         {
@@ -65,6 +73,7 @@ public sealed class AppConfig
             LogLevel = Resolve(config, "LOG_LEVEL", "ReControl:LogLevel"),
             EnableFakeAudio = enableFakeAudio,
             FakeAudioSilent = fakeAudioSilent,
+            FakeAudioUnavailable = fakeAudioUnavailable,
         };
     }
 

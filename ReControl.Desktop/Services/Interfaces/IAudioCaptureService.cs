@@ -1,4 +1,5 @@
 using System;
+using ReControl.Desktop.Services.Audio;
 
 namespace ReControl.Desktop.Services.Interfaces;
 
@@ -34,7 +35,22 @@ public interface IAudioCaptureService : IDisposable
     /// </summary>
     event Action<byte[], int>? OnAudioFrame;
 
-    /// <summary>Starts capture. Idempotent — calling while already running is a no-op.</summary>
+    /// <summary>
+    /// Current capture status: <see cref="AudioCaptureStatus.Off"/> before <see cref="Start"/>
+    /// and after <see cref="Stop"/>; otherwise capturing or unavailable with a reason.
+    /// </summary>
+    AudioCaptureStatus Status { get; }
+
+    /// <summary>
+    /// Raised on every status transition. Never raised while the implementation holds its
+    /// own internal lock, so handlers may call back into the service.
+    /// </summary>
+    event Action<AudioCaptureStatus>? StatusChanged;
+
+    /// <summary>
+    /// Starts capture. Idempotent — calling while already running is a no-op. Never throws and
+    /// returns within a bounded time (~3 s); failure is reported through <see cref="Status"/>.
+    /// </summary>
     void Start();
 
     /// <summary>Stops capture. Idempotent — no further <see cref="OnAudioFrame"/> events fire after this returns.</summary>

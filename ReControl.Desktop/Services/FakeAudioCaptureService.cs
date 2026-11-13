@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using ReControl.Desktop.Services.Audio;
 using ReControl.Desktop.Services.Interfaces;
 
 namespace ReControl.Desktop.Services;
@@ -23,14 +24,23 @@ public sealed class FakeAudioCaptureService : IAudioCaptureService
     private const double ToneAmplitude = short.MaxValue / 4.0;
 
     private readonly bool _silent;
+    private readonly bool _unavailable;
     private readonly object _sync = new();
+    private AudioCaptureStatus _status = AudioCaptureStatus.Off;
 
     private Timer? _timer;
     private long _phaseSampleIndex;
 
-    public FakeAudioCaptureService(bool silent = false)
+    /// <param name="silent">Emit all-zero PCM instead of the 440 Hz tone.</param>
+    /// <param name="unavailable">
+    /// Simulate a machine with no audio device: <see cref="Start"/> moves straight to
+    /// <c>Unavailable(NoDevice)</c> and emits no frames. Lets the "audio unavailable" path be
+    /// exercised end-to-end on machines without the real platform capture (Phase 45 R45-09).
+    /// </param>
+    public FakeAudioCaptureService(bool silent = false, bool unavailable = false)
     {
         _silent = silent;
+        _unavailable = unavailable;
     }
 
     public int SampleRate => SampleRateHz;
@@ -38,6 +48,13 @@ public sealed class FakeAudioCaptureService : IAudioCaptureService
     public int Channels => ChannelCount;
 
     public event Action<byte[], int>? OnAudioFrame;
+
+    public event Action<AudioCaptureStatus>? StatusChanged;
+
+    public AudioCaptureStatus Status
+    {
+        get { lock (_sync) return _status; }
+    }
 
     /// <summary>True while the capture timer is running.</summary>
     public bool IsRunning { get; private set; }
@@ -47,25 +64,48 @@ public sealed class FakeAudioCaptureService : IAudioCaptureService
 
     public void Start()
     {
+        AudioCaptureStatus next;
         lock (_sync)
         {
-            if (IsRunning) return;
+            if (_status.State != AudioCaptureState.Off) return;
 
-            IsRunning = true;
-            _timer = new Timer(OnTimerTick, null, dueTime: 0, period: FrameIntervalMs);
+            if (_unavailable)
+            {
+                next = AudioCaptureStatus.Unavailable(AudioUnavailableReason.NoDevice);
+            }
+            else
+            {
+                IsRunning = true;
+                _timer = new Timer(OnTimerTick, null, dueTime: 0, period: FrameIntervalMs);
+                next = AudioCaptureStatus.Capturing;
+            }
+
+            _status = next;
         }
+
+        RaiseStatusChanged(next);
     }
 
     public void Stop()
     {
         lock (_sync)
         {
-            if (!IsRunning) return;
+            if (_status.State == AudioCaptureState.Off) return;
 
             IsRunning = false;
             _timer?.Dispose();
             _timer = null;
+            _status = AudioCaptureStatus.Off;
         }
+
+        RaiseStatusChanged(AudioCaptureStatus.Off);
+    }
+
+    // Raised outside _sync (IAudioCaptureService contract) so handlers may call back in.
+    private void RaiseStatusChanged(AudioCaptureStatus status)
+    {
+        try { StatusChanged?.Invoke(status); }
+        catch { /* a faulty subscriber must not break Start/Stop */ }
     }
 
     public void Dispose()

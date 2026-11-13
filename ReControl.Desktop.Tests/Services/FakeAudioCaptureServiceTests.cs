@@ -138,4 +138,43 @@ public class FakeAudioCaptureServiceTests
         fake.PhaseSampleIndex.Should().Be(fake.FramesEmitted * 960,
             "every emitted frame advances the tone phase by exactly one frame of samples");
     }
+
+    [Fact]
+    public void Status_is_Off_before_Start_Capturing_after_Start_and_Off_after_Stop()
+    {
+        using var fake = new FakeAudioCaptureService();
+        var seen = new List<ReControl.Desktop.Services.Audio.AudioCaptureStatus>();
+        fake.StatusChanged += seen.Add;
+
+        fake.Status.Should().Be(ReControl.Desktop.Services.Audio.AudioCaptureStatus.Off);
+        fake.Start();
+        fake.Status.Should().Be(ReControl.Desktop.Services.Audio.AudioCaptureStatus.Capturing);
+        fake.Start(); // idempotent: no second transition
+        fake.Stop();
+        fake.Status.Should().Be(ReControl.Desktop.Services.Audio.AudioCaptureStatus.Off);
+
+        seen.Should().Equal(
+            ReControl.Desktop.Services.Audio.AudioCaptureStatus.Capturing,
+            ReControl.Desktop.Services.Audio.AudioCaptureStatus.Off);
+    }
+
+    [Fact]
+    public void Unavailable_mode_reports_no_device_and_emits_no_frames()
+    {
+        using var fake = new FakeAudioCaptureService(unavailable: true);
+        var frames = 0;
+        fake.OnAudioFrame += (_, _) => Interlocked.Increment(ref frames);
+
+        fake.Start();
+        Thread.Sleep(100);
+
+        fake.Status.State.Should().Be(ReControl.Desktop.Services.Audio.AudioCaptureState.Unavailable);
+        fake.Status.Reason.Should().Be(ReControl.Desktop.Services.Audio.AudioUnavailableReason.NoDevice);
+        fake.Status.WireReason.Should().Be("no_device");
+        frames.Should().Be(0);
+        fake.IsRunning.Should().BeFalse();
+
+        fake.Stop();
+        fake.Status.Should().Be(ReControl.Desktop.Services.Audio.AudioCaptureStatus.Off);
+    }
 }

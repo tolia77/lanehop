@@ -63,8 +63,8 @@ public static class ServiceCollectionExtensions
             services.AddSingleton<IAudioCaptureService>(sp =>
             {
                 var log = sp.GetRequiredService<LogService>();
-                log.Info($"AppStart: FAKE audio capture source is ACTIVE (silent={config.FakeAudioSilent}) -- development/diagnostic opt-in only, never a real-machine default (D-08)");
-                return new FakeAudioCaptureService(silent: config.FakeAudioSilent);
+                log.Info($"AppStart: FAKE audio capture source is ACTIVE (silent={config.FakeAudioSilent}, unavailable={config.FakeAudioUnavailable}) -- development/diagnostic opt-in only, never a real-machine default (D-08)");
+                return new FakeAudioCaptureService(silent: config.FakeAudioSilent, unavailable: config.FakeAudioUnavailable);
             });
         }
 
