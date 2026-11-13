@@ -293,4 +293,79 @@ describe("useWebRtcSignaling", () => {
     // addIceCandidate was called and rejected; no unhandled rejection surfaced
     expect(stub.addIceCandidate).toHaveBeenCalledTimes(1);
   });
+
+  describe("webrtc.audio_status", () => {
+    function setupWithStatus(withPc: boolean) {
+      const onAudioStatus = vi.fn();
+      const stub = makeRtcStub();
+      const hook = renderHook(() => {
+        const pcRef = useRef<RTCPeerConnection | null>(
+          withPc ? (stub as unknown as RTCPeerConnection) : null,
+        );
+        return useWebRtcSignaling({ pcRef, onAudioStatus });
+      });
+      return { hook, stub, onAudioStatus };
+    }
+
+    it.each([
+      [{ state: "capturing" }, { state: "capturing" }],
+      [
+        { state: "unavailable", reason: "no_device" },
+        { state: "unavailable", reason: "no_device" },
+      ],
+      [{ state: "off" }, { state: "off" }],
+    ])("forwards %j to onAudioStatus", (payload, expected) => {
+      const { hook, onAudioStatus } = setupWithStatus(true);
+
+      act(() => {
+        hook.result.current.handleSignalingMessage("webrtc.audio_status", payload);
+      });
+
+      expect(onAudioStatus).toHaveBeenCalledWith(expected);
+    });
+
+    it("normalises an unknown state to unavailable/error", () => {
+      const { hook, onAudioStatus } = setupWithStatus(true);
+
+      act(() => {
+        hook.result.current.handleSignalingMessage("webrtc.audio_status", {
+          state: "exploded",
+        });
+      });
+
+      expect(onAudioStatus).toHaveBeenCalledWith({
+        state: "unavailable",
+        reason: "error",
+      });
+    });
+
+    it("is handled even when there is no peer connection", () => {
+      const { hook, onAudioStatus } = setupWithStatus(false);
+
+      act(() => {
+        hook.result.current.handleSignalingMessage("webrtc.audio_status", {
+          state: "unavailable",
+          reason: "not_supported",
+        });
+      });
+
+      expect(onAudioStatus).toHaveBeenCalledWith({
+        state: "unavailable",
+        reason: "not_supported",
+      });
+    });
+
+    it("does not touch the peer connection", () => {
+      const { hook, stub } = setupWithStatus(true);
+
+      act(() => {
+        hook.result.current.handleSignalingMessage("webrtc.audio_status", {
+          state: "capturing",
+        });
+      });
+
+      expect(stub.setRemoteDescription).not.toHaveBeenCalled();
+      expect(stub.addIceCandidate).not.toHaveBeenCalled();
+    });
+  });
 });

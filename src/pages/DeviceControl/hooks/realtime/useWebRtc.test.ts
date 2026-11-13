@@ -73,4 +73,37 @@ describe("useWebRtc (composer smoke test)", () => {
     expect(surface.filesCtlOpen).toBeDefined();
     expect(surface.clipboardCtlOpen).toBeDefined();
   });
+
+  it("starts with audio off and reflects webrtc.audio_status", () => {
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+
+    expect(result.current.audioStatus).toEqual({ state: "off" });
+
+    act(() => {
+      result.current.handleSignalingMessage("webrtc.audio_status", {
+        state: "unavailable",
+        reason: "no_device",
+      });
+    });
+
+    expect(result.current.audioStatus).toEqual({
+      state: "unavailable",
+      reason: "no_device",
+    });
+  });
+
+  it("resets audioStatus to off when the stream is stopped", () => {
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+
+    act(() => {
+      result.current.handleSignalingMessage("webrtc.audio_status", { state: "capturing" });
+    });
+    expect(result.current.audioStatus).toEqual({ state: "capturing" });
+
+    act(() => {
+      result.current.stopWebRtc();
+    });
+
+    expect(result.current.audioStatus).toEqual({ state: "off" });
+  });
 });

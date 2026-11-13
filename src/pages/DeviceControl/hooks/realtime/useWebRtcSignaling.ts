@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import type React from "react";
 import { frontendLogger } from "src/utils/logger";
+import type { AudioStatus } from "src/pages/DeviceControl/types";
 
 /**
  * Handles incoming WebRTC signaling messages (webrtc.answer, webrtc.ice_candidate).
@@ -10,6 +11,23 @@ import { frontendLogger } from "src/utils/logger";
 
 interface UseWebRtcSignalingOptions {
   pcRef: React.RefObject<RTCPeerConnection | null>;
+  /** Receives desktop audio capture status (`webrtc.audio_status`). */
+  onAudioStatus?: (status: AudioStatus) => void;
+}
+
+const AUDIO_STATES: ReadonlyArray<AudioStatus["state"]> = ["off", "capturing", "unavailable"];
+
+/** Validates a `webrtc.audio_status` payload; unknown states become unavailable/error. */
+function parseAudioStatus(payload: Record<string, unknown>): AudioStatus {
+  const state = payload.state;
+  if (typeof state !== "string" || !AUDIO_STATES.includes(state as AudioStatus["state"])) {
+    return { state: "unavailable", reason: "error" };
+  }
+  if (state === "unavailable") {
+    const reason = typeof payload.reason === "string" ? payload.reason : "error";
+    return { state, reason };
+  }
+  return { state: state as AudioStatus["state"] };
 }
 
 export interface UseWebRtcSignalingReturn {
@@ -21,7 +39,12 @@ export interface UseWebRtcSignalingReturn {
 
 export function useWebRtcSignaling({
   pcRef,
+  onAudioStatus,
 }: UseWebRtcSignalingOptions): UseWebRtcSignalingReturn {
+  // Latest callback via ref so handleSignalingMessage can keep its stable identity.
+  const onAudioStatusRef = useRef(onAudioStatus);
+  onAudioStatusRef.current = onAudioStatus;
+
   // Remote ICE candidates can arrive BEFORE the remote description is set (the
   // desktop trickles a local candidate ~60ms before it sends the answer, and
   // the slow ~1.49s offer handling widens the window). Calling addIceCandidate
@@ -33,6 +56,15 @@ export function useWebRtcSignaling({
 
   const handleSignalingMessage = useCallback(
     (command: string, payload: Record<string, unknown>) => {
+      // Audio status is session state, not peer-connection state: handle it even
+      // when no RTCPeerConnection exists (e.g. it arrives during a reconnect).
+      if (command === "webrtc.audio_status") {
+        const status = parseAudioStatus(payload);
+        frontendLogger.log('info', 'webrtc', 'audio_status', { state: status.state, reason: status.reason });
+        onAudioStatusRef.current?.(status);
+        return;
+      }
+
       const pc = pcRef.current;
       if (!pc) return;
 

@@ -1,4 +1,6 @@
+import { useCallback, useState } from "react";
 import type React from "react";
+import type { AudioStatus } from "src/pages/DeviceControl/types";
 import { FilesChannelClient } from "src/pages/DeviceControl/services/files/FilesChannelClient";
 import { FilesDataChannel } from "src/pages/DeviceControl/services/files/FilesDataChannel";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
@@ -34,6 +36,11 @@ export interface UseWebRtcReturn {
    * useStreamStats reads this inside its 2s polling interval.
    */
   desktopStatsRef: UsePeerConnectionReturn["desktopStatsRef"];
+  /**
+   * Desktop audio capture status from `webrtc.audio_status`. "off" until the
+   * desktop reports otherwise, and reset to "off" when the stream is stopped.
+   */
+  audioStatus: AudioStatus;
   // --- Signaling (useWebRtcSignaling) ---
   handleSignalingMessage: (
     command: string,
@@ -73,6 +80,8 @@ export interface UseWebRtcReturn {
  * - useWebRtcSignaling: handleSignalingMessage
  * - useDataChannels: files + clipboard data-channel setup
  */
+const AUDIO_OFF: AudioStatus = { state: "off" };
+
 export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
   // Data channels owned by useDataChannels; provides setup/cleanup callbacks
   // for usePeerConnection to call during createPeerConnection / cleanupPeerConnection.
@@ -86,8 +95,17 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     cleanupDataChannels: dataChannels.cleanupDataChannels,
   });
 
+  const [audioStatus, setAudioStatus] = useState<AudioStatus>(AUDIO_OFF);
+
   // Signaling handler; shares the same pcRef as usePeerConnection.
-  const signaling = useWebRtcSignaling({ pcRef: peer.pcRef });
+  const signaling = useWebRtcSignaling({ pcRef: peer.pcRef, onAudioStatus: setAudioStatus });
+
+  // Leaving the stream ends the audio session too (the desktop also clears it on webrtc.stop).
+  const { stopWebRtc: stopPeer } = peer;
+  const stopWebRtc = useCallback(() => {
+    stopPeer();
+    setAudioStatus(AUDIO_OFF);
+  }, [stopPeer]);
 
   return {
     // --- Peer connection lifecycle (usePeerConnection) ---
@@ -97,11 +115,12 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     setAudioNode: peer.setAudioNode,
     pcRef: peer.pcRef,
     startWebRtc: peer.startWebRtc,
-    stopWebRtc: peer.stopWebRtc,
+    stopWebRtc,
     retryWebRtc: peer.retryWebRtc,
     connectionState: peer.connectionState,
     hasReceivedFrame: peer.hasReceivedFrame,
     desktopStatsRef: peer.desktopStatsRef,
+    audioStatus,
     // --- Signaling (useWebRtcSignaling) ---
     handleSignalingMessage: signaling.handleSignalingMessage,
     // --- Data channels — files + clipboard (useDataChannels) ---

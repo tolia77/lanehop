@@ -96,3 +96,13 @@ export interface MainContentProps {
    * On desktop the idle stage is non-interactive — start lives in TopBar. */
   onStartStream?: () => void;
 }
+
+/**
+ * Remote audio capture status reported by the desktop as `webrtc.audio_status`
+ * (specs/001-audio-streaming/contracts/audio-commands.md). `reason` is only set
+ * when `state` is "unavailable" (e.g. "no_device", "not_supported").
+ */
+export type AudioStatus = {
+  state: "off" | "capturing" | "unavailable";
+  reason?: string;
+};
