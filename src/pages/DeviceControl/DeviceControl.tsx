@@ -11,7 +11,7 @@ import { useGate } from "src/hooks/useGate";
 import UpgradeModal from "src/components/ui/UpgradeModal";
 import { getUserId } from "src/utils/auth";
 import { useToast } from "src/components/ui";
-import type { AudioStatus, Mode } from "src/pages/DeviceControl/types";
+import type { Mode } from "src/pages/DeviceControl/types";
 import { devicesService } from "src/services/backend/devicesService";
 import { usePermissions } from "./hooks/state/usePermissions";
 import { useTerminalSession } from "./hooks/state/useTerminalSession";
@@ -21,6 +21,7 @@ import { useDeviceSocket } from "./hooks/realtime/useDeviceSocket";
 import { useWebRtc } from "./hooks/realtime/useWebRtc";
 import { prefetchIceServers } from "./hooks/realtime/usePeerConnection";
 import { useStreamStats } from "./hooks/realtime/useStreamStats";
+import { useAudioPlayback, type AudioCommand } from "./hooks/useAudioPlayback";
 import { useFilesChannel } from "./hooks/realtime/useFilesChannel";
 import { useAssistantChannel } from "./hooks/realtime/useAssistantChannel";
 import type { AssistantBroadcast } from "./hooks/realtime/useAssistantChannel";
@@ -46,15 +47,6 @@ import type { DownloadTransfer } from "./services/transfer/DownloadTransfer";
 
 interface CommandWebSocketProps {
   wsUrl: string;
-}
-
-// Phase 44's entire operator-facing audio surface: a DEV-only devtools trigger
-// (D-09). No button, no i18n key, no design-token surface — Phase 47 (AUI-01)
-// replaces this with real UI and deletes this augmentation and its guard block.
-declare global {
-  interface Window {
-    __recontrolAudio?: { start: () => void; stop: () => void; status: () => AudioStatus };
-  }
 }
 
 function DeviceControl({ wsUrl }: CommandWebSocketProps) {
@@ -220,32 +212,34 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
     audioStatus,
+    resetAudioStatus,
   } = useWebRtc({ sendMessage: webRtcSend });
 
-  // Read through a ref so window.__recontrolAudio.status() is always current
-  // without re-installing the DEV hook on every status change.
-  const audioStatusRef = useRef(audioStatus);
-  useEffect(() => {
-    audioStatusRef.current = audioStatus;
-  }, [audioStatus]);
+  // Operator audio (Phase 47): toggle, volume/mute, indicator, reconnect
+  // resume, and the session-exit audio.stop. Declared after useDeviceSocket on
+  // purpose — its exit stop uses a layout-effect cleanup so it still goes out
+  // before the socket's passive cleanup unsubscribes (R47-08).
+  const sendAudioCommand = useCallback(
+    (command: AudioCommand) => webRtcSend(command, {}),
+    [webRtcSend],
+  );
+  const audioPlayback = useAudioPlayback({
+    send: sendAudioCommand,
+    audioRef,
+    setAudioNode,
+    pcRef,
+    connectionState,
+    audioStatus,
+    resetAudioStatus,
+  });
+  const { beforeFreshStart: beforeFreshAudioStart } = audioPlayback;
 
-  // Phase 44 DEV-only devtools trigger (D-09): window.__recontrolAudio.start()/
-  // .stop() send real audio.start / audio.stop commands through the same
-  // webRtcSend wrapper every other command uses, so it exercises the real
-  // CommandChannel envelope and backend permission check (ASTR-03) rather than
-  // a shortcut. Guarded so Vite tree-shakes it out of production builds.
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    window.__recontrolAudio = {
-      start: () => webRtcSend("audio.start", {}),
-      stop: () => webRtcSend("audio.stop", {}),
-      // Phase 45: desktop capture status (webrtc.audio_status), e.g. { state: "unavailable", reason: "no_device" }.
-      status: () => audioStatusRef.current,
-    };
-    return () => {
-      delete window.__recontrolAudio;
-    };
-  }, [webRtcSend]);
+  // Fresh stream start (not retry/reconnect): clear any desktop audio flag a
+  // crashed tab left armed, so audio is always off at session start (FR-013).
+  const startStream = useCallback(() => {
+    beforeFreshAudioStart();
+    startWebRtc();
+  }, [beforeFreshAudioStart, startWebRtc]);
 
   // Update the signaling ref so the onSignaling callback (above) always calls
   // the latest handleSignalingMessage from useWebRtc without needing to change
@@ -707,6 +701,13 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   if (isMobile) {
     return (
       <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-[#0a0d18] font-sans antialiased">
+        {/* The single <audio> sink for the remote audio track. It lives here, not
+            in MainContent next to <video>, because MainContent unmounts its
+            stream subtree in Manual mode and in failed/reconnecting states —
+            which would silence audio while the desktop keeps capturing
+            (Phase 47 R47-05). Unstyled, no controls, never muted: volume/mute
+            are applied by useAudioPlayback.bindAudioNode. */}
+        <audio ref={audioPlayback.bindAudioNode} autoPlay />
         {upgradeModal}
         {downloadLogsButton}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -722,8 +723,6 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
             permissions={permissions || undefined}
             videoRef={videoRef}
             setVideoNode={setVideoNode}
-            audioRef={audioRef}
-            setAudioNode={setAudioNode}
             connectionState={connectionState}
             hasReceivedFrame={hasReceivedFrame}
             retryWebRtc={retryWebRtc}
@@ -737,7 +736,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
             splitRatio={fmState.splitRatio}
             setSplitRatio={fmSetSplitRatio}
             isMobile={true}
-            onStartStream={startWebRtc}
+            onStartStream={startStream}
           />
         </main>
         {/* FAB cluster — overlays the stream, bottom-right, z-40 (36-UI-SPEC §B) */}
@@ -768,6 +767,13 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   // Desktop render path — byte-for-byte the prior layout (TopBar + main + MainContent).
   return (
     <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-surface-muted font-sans antialiased">
+      {/* The single <audio> sink for the remote audio track. It lives here, not
+          in MainContent next to <video>, because MainContent unmounts its
+          stream subtree in Manual mode and in failed/reconnecting states —
+          which would silence audio while the desktop keeps capturing
+          (Phase 47 R47-05). Unstyled, no controls, never muted: volume/mute
+          are applied by useAudioPlayback.bindAudioNode. */}
+      <audio ref={audioPlayback.bindAudioNode} autoPlay />
       <TopBar
         activeMode={activeMode}
         setActiveMode={setActiveMode}
@@ -775,7 +781,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
         permissions={permissions || undefined}
         disabled={overallDisabled}
         deviceName={deviceName}
-        onStartStream={startWebRtc}
+        onStartStream={startStream}
         onStopStream={stopWebRtc}
         connectionState={connectionState}
         showStats={showStats}
@@ -820,6 +826,15 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
           lastSyncAt: clipboardLastSyncAt,
           browserCaps: clipboardCaps,
         }}
+        audioControl={{
+          enabled: audioPlayback.enabled,
+          onToggle: audioPlayback.toggle,
+          volume: audioPlayback.volume,
+          onVolumeChange: audioPlayback.setVolume,
+          muted: audioPlayback.muted,
+          onToggleMute: audioPlayback.toggleMute,
+          indicator: audioPlayback.indicator,
+        }}
       />
       {upgradeModal}
       {downloadLogsButton}
@@ -838,8 +853,6 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
           permissions={permissions || undefined}
           videoRef={videoRef}
           setVideoNode={setVideoNode}
-          audioRef={audioRef}
-          setAudioNode={setAudioNode}
           connectionState={connectionState}
           hasReceivedFrame={hasReceivedFrame}
           retryWebRtc={retryWebRtc}
