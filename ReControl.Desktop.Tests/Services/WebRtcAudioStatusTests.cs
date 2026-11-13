@@ -189,4 +189,35 @@ public class WebRtcAudioStatusTests
 
         r.AudioStatuses().Should().BeEmpty();
     }
+
+    [Fact]
+    public void Enabling_again_while_already_capturing_resends_the_current_status()
+    {
+        // Phase 47: the browser clears its status on every enable click and waits for a
+        // fresh one; a desktop that was already capturing (flag survived from an earlier
+        // session) must still answer, or the operator sees "remote machine did not respond".
+        var r = new Recorder();
+        var service = Build(r, new ControllableCapture());
+
+        service.SetAudioEnabled(true);
+        service.SetAudioEnabled(true);
+
+        r.AudioStatuses().Should().Equal(("capturing", (string?)null), ("capturing", (string?)null));
+    }
+
+    [Fact]
+    public void Enabling_again_while_unavailable_resends_the_reason()
+    {
+        var r = new Recorder();
+        var capture = new ControllableCapture
+        {
+            StartResult = AudioCaptureStatus.Unavailable(AudioUnavailableReason.NoDevice),
+        };
+        var service = Build(r, capture);
+
+        service.SetAudioEnabled(true);
+        service.SetAudioEnabled(true);
+
+        r.AudioStatuses().Should().Equal(("unavailable", "no_device"), ("unavailable", "no_device"));
+    }
 }

@@ -239,22 +239,29 @@ public sealed class WebRtcService : IDisposable
         // enabled check inside StartAudioCaptureLoopCore. A connected transition racing an
         // audio.stop can then never re-attach the pump after the stop completed.
         bool wasEnabled;
+        bool startedNow = false;
         _audioCaptureLock.Wait();
         try
         {
             wasEnabled = _audioEnabled;
             _audioEnabled = enabled;
-            if (enabled) StartAudioCaptureLoopCore();
+            if (enabled) startedNow = StartAudioCaptureLoopCore();
             else StopAudioCaptureLoopCore();
         }
         finally { _audioCaptureLock.Release(); }
 
-        // Phase 45 R45-06: when a capture service exists, starting it raises StatusChanged
-        // (forwarded by OnAudioCaptureStatusChanged), so only the cases it cannot report are
-        // sent here. Sends happen outside _audioCaptureLock.
+        // Phase 45 R45-06: a fresh start reports itself via StatusChanged (forwarded by
+        // OnAudioCaptureStatusChanged), so only the cases it cannot report are sent here.
+        // Phase 47: the browser clears its status on every enable click and waits for a fresh
+        // one, so a repeated audio.start while the pump is already running must re-send the
+        // current status. Sends happen outside _audioCaptureLock.
         if (enabled && _audioCapture == null)
         {
             SendAudioStatus(AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported));
+        }
+        else if (enabled && !startedNow && _audioCapture!.Status.State != AudioCaptureState.Off)
+        {
+            SendAudioStatus(_audioCapture.Status);
         }
         else if (!enabled && wasEnabled)
         {
