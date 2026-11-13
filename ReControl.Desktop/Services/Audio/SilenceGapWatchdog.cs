@@ -6,7 +6,7 @@ namespace ReControl.Desktop.Services.Audio;
 /// Decides when silence frames are due because the capture source has stopped delivering
 /// data — WASAPI loopback stops calling back entirely while nothing plays (Phase 45 R45-03,
 /// ACAP-03). While data flows the device clock drives output and nothing is due; once no data
-/// has arrived for <c>gapThresholdMs</c>, one frame is due per <c>frameIntervalMs</c>. After a
+/// has arrived for <c>gapThresholdMs</c> (default <see cref="DefaultGapThresholdMs"/>), one frame is due per <c>frameIntervalMs</c>. After a
 /// long stall the catch-up is capped at <see cref="MaxCatchUpFrames"/> instead of bursting.
 /// Pure: the caller supplies the clock. Not thread-safe (callers serialize).
 /// </summary>
@@ -14,12 +14,21 @@ public sealed class SilenceGapWatchdog
 {
     public const int MaxCatchUpFrames = 5;
 
+    /// <summary>
+    /// Must exceed the capture delivery cadence. NAudio's <c>WasapiLoopbackCapture</c> polls
+    /// (no event sync) with a 100 ms buffer, delivering one chunk roughly every 50 ms — later
+    /// under load or in a VM. A shorter threshold inserted silence between real chunks, adding
+    /// ~40% fake audio (slow, choppy sound and ever-growing latency). Nothing can legitimately
+    /// arrive later than the 100 ms buffer, so a longer gap means the source really went quiet.
+    /// </summary>
+    public const int DefaultGapThresholdMs = 150;
+
     private readonly int _gapThresholdMs;
     private readonly int _frameIntervalMs;
     private long _lastDataMs;
     private long _nextDueMs;
 
-    public SilenceGapWatchdog(int gapThresholdMs = 40, int frameIntervalMs = 20)
+    public SilenceGapWatchdog(int gapThresholdMs = DefaultGapThresholdMs, int frameIntervalMs = 20)
     {
         if (gapThresholdMs <= 0) throw new ArgumentOutOfRangeException(nameof(gapThresholdMs));
         if (frameIntervalMs <= 0) throw new ArgumentOutOfRangeException(nameof(frameIntervalMs));
