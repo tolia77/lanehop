@@ -3,7 +3,7 @@ import { FilesChannelClient } from "src/pages/DeviceControl/services/files/Files
 import { FilesDataChannel } from "src/pages/DeviceControl/services/files/FilesDataChannel";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
 import { useDataChannels } from "./useDataChannels";
-import { usePeerConnection } from "./usePeerConnection";
+import { usePeerConnection, type UsePeerConnectionReturn } from "./usePeerConnection";
 import { useWebRtcSignaling } from "./useWebRtcSignaling";
 
 export type WebRtcConnectionState =
@@ -33,7 +33,7 @@ export interface UseWebRtcReturn {
    * Ref (not state) so stats-channel ticks don't trigger root re-renders.
    * useStreamStats reads this inside its 2s polling interval.
    */
-  desktopStatsRef: React.RefObject<{ framesSkipped: number; encoder?: string } | null>;
+  desktopStatsRef: UsePeerConnectionReturn["desktopStatsRef"];
   // --- Signaling (useWebRtcSignaling) ---
   handleSignalingMessage: (
     command: string,
