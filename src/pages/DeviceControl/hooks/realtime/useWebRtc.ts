@@ -41,6 +41,12 @@ export interface UseWebRtcReturn {
    * desktop reports otherwise, and reset to "off" when the stream is stopped.
    */
   audioStatus: AudioStatus;
+  /**
+   * Sets audioStatus back to "off". Called when the operator enables audio so a
+   * stale status from an earlier attempt (e.g. "unavailable") can't be shown as
+   * the result of the new one (Phase 47 R47-10).
+   */
+  resetAudioStatus: () => void;
   // --- Signaling (useWebRtcSignaling) ---
   handleSignalingMessage: (
     command: string,
@@ -107,6 +113,8 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     setAudioStatus(AUDIO_OFF);
   }, [stopPeer]);
 
+  const resetAudioStatus = useCallback(() => setAudioStatus(AUDIO_OFF), []);
+
   return {
     // --- Peer connection lifecycle (usePeerConnection) ---
     videoRef: peer.videoRef,
@@ -121,6 +129,7 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     hasReceivedFrame: peer.hasReceivedFrame,
     desktopStatsRef: peer.desktopStatsRef,
     audioStatus,
+    resetAudioStatus,
     // --- Signaling (useWebRtcSignaling) ---
     handleSignalingMessage: signaling.handleSignalingMessage,
     // --- Data channels — files + clipboard (useDataChannels) ---

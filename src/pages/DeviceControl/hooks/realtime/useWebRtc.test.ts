@@ -106,4 +106,22 @@ describe("useWebRtc (composer smoke test)", () => {
 
     expect(result.current.audioStatus).toEqual({ state: "off" });
   });
+
+  it("resetAudioStatus clears a stale desktop status back to off", () => {
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+
+    act(() => {
+      result.current.handleSignalingMessage("webrtc.audio_status", {
+        state: "unavailable",
+        reason: "no_device",
+      });
+    });
+    expect(result.current.audioStatus.state).toBe("unavailable");
+
+    act(() => {
+      result.current.resetAudioStatus();
+    });
+
+    expect(result.current.audioStatus).toEqual({ state: "off" });
+  });
 });

@@ -106,3 +106,12 @@ export type AudioStatus = {
   state: "off" | "capturing" | "unavailable";
   reason?: string;
 };
+
+/** Operator-facing audio indicator (Phase 47, FR-017). Mute is shown separately, not as a state. */
+export type AudioIndicatorState = "off" | "starting" | "live" | "silent" | "failed";
+
+export interface AudioIndicator {
+  state: AudioIndicatorState;
+  /** i18n key suffix under `audio.reason.*`; set only when state is "failed". */
+  reasonKey?: string;
+}
