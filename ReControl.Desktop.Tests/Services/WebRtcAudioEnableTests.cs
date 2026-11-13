@@ -95,4 +95,29 @@ public class WebRtcAudioEnableTests
         service.AudioEnabled.Should().BeTrue();
         fake.IsRunning.Should().BeTrue();
     }
+
+    [Fact]
+    public void Connected_transition_does_not_start_the_pump_when_audio_is_disabled()
+    {
+        // WR-01: the connected handler must not decide on a stale _audioEnabled read made
+        // outside _audioCaptureLock -- the enabled check belongs inside the locked start path.
+        var (service, fake) = BuildSubject();
+
+        service.SetAudioEnabled(true);
+        service.SetAudioEnabled(false);
+        service.ResumeAudioAfterConnect();
+
+        fake.IsRunning.Should().BeFalse("a connected transition must honor a completed audio.stop");
+    }
+
+    [Fact]
+    public void Connected_transition_resumes_the_pump_when_audio_is_remembered_enabled()
+    {
+        var (service, fake) = BuildSubject();
+
+        service.SetAudioEnabled(true);
+        service.ResumeAudioAfterConnect();
+
+        fake.IsRunning.Should().BeTrue("D-07: remembered-enabled audio resumes after reconnect");
+    }
 }

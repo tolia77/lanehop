@@ -230,15 +230,17 @@ public sealed class WebRtcService : IDisposable
     public void SetAudioEnabled(bool enabled)
     {
         _log.Info($"WebRtcService: audio enabled -> {enabled}");
-        _audioEnabled = enabled;
-        if (enabled)
+        // WR-01: the flag is written under _audioCaptureLock so it is ordered with the
+        // enabled check inside StartAudioCaptureLoopCore. A connected transition racing an
+        // audio.stop can then never re-attach the pump after the stop completed.
+        _audioCaptureLock.Wait();
+        try
         {
-            StartAudioCaptureLoop();
+            _audioEnabled = enabled;
+            if (enabled) StartAudioCaptureLoopCore();
+            else StopAudioCaptureLoopCore();
         }
-        else
-        {
-            StopAudioCaptureLoop();
-        }
+        finally { _audioCaptureLock.Release(); }
     }
 
     public void SetTargetResolution(int resolution)
@@ -457,9 +459,7 @@ public sealed class WebRtcService : IDisposable
             if (state == RTCPeerConnectionState.connected)
             {
                 StartCaptureLoop();
-                // D-07: audio resumes by itself after a reconnect if it was
-                // remembered enabled — no second audio.start needed.
-                if (_audioEnabled) StartAudioCaptureLoop();
+                ResumeAudioAfterConnect();
             }
             else if (state == RTCPeerConnectionState.disconnected ||
                      state == RTCPeerConnectionState.failed ||
@@ -942,6 +942,10 @@ public sealed class WebRtcService : IDisposable
         }
     }
 
+    // D-07: audio resumes by itself after a reconnect if it was remembered enabled.
+    // Unconditional on purpose -- the enabled check lives inside the locked core (WR-01).
+    internal void ResumeAudioAfterConnect() => StartAudioCaptureLoop();
+
     // Thin locked wrapper — serializes callers via _audioCaptureLock ONLY.
     // Must NEVER acquire _captureLock (D-05/AREL-01 groundwork) and must never
     // call the video Start/StopCaptureLoop from this path.
@@ -956,6 +960,7 @@ public sealed class WebRtcService : IDisposable
     private void StartAudioCaptureLoopCore()
     {
         if (_disposed) return;
+        if (!_audioEnabled) return; // WR-01: decided under _audioCaptureLock, never by a stale outside read
         if (_audioPumpAttached) return; // idempotent
 
         if (_audioCapture == null)
