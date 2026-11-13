@@ -10,6 +10,8 @@ import PowerPopover from "src/pages/DeviceControl/components/Power/PowerPopover"
 import HeaderTransferPill from "src/pages/DeviceControl/components/Transfer/HeaderTransferPill";
 import ClipboardPill from "src/pages/DeviceControl/components/Clipboard/ClipboardPill";
 import type { ClipboardPillProps } from "src/pages/DeviceControl/components/Clipboard/ClipboardPill";
+import AudioControl from "src/pages/DeviceControl/components/Audio/AudioControl";
+import type { AudioControlProps } from "src/pages/DeviceControl/components/Audio/AudioControl";
 import type { QueueState } from "src/pages/DeviceControl/services/transfer/types";
 
 /**
@@ -33,6 +35,8 @@ export interface TopBarProps extends SidebarProps {
   transferSnapshot?: QueueState;
   onOpenPanel?: () => void;
   clipboardPill?: ClipboardPillProps;
+  /** Operator audio control (Phase 47); rendered only while WebRTC is up. */
+  audioControl?: Omit<AudioControlProps, "disabled">;
 }
 
 // Shortcut hints are notation, not translatable copy. Kept as consts (not JSX
@@ -105,6 +109,7 @@ function TopBar({
   transferSnapshot,
   onOpenPanel,
   clipboardPill,
+  audioControl,
 }: TopBarProps) {
   const { t } = useTranslation("deviceControl");
   const { t: tAssistant } = useTranslation("assistant");
@@ -226,6 +231,10 @@ function TopBar({
 
       {/* RIGHT — System */}
       <div className="ml-auto flex items-center gap-2">
+        {permissions?.see_screen && webRtcUp && audioControl && (
+          <AudioControl {...audioControl} disabled={disabled} />
+        )}
+
         {permissions?.see_screen &&
           webRtcUp &&
           currentResolution != null &&
