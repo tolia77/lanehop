@@ -109,6 +109,31 @@ describe("useAudioPlayback — control flow", () => {
     expect(result.current.indicator).toEqual({ state: "off" });
   });
 
+  it("(e) toggle off silences locally at once (pause), before the desktop stop lands", async () => {
+    const { result, send, el } = setup();
+    act(() => {
+      result.current.toggle();
+    });
+    await act(async () => {});
+    el.play.mockClear();
+
+    act(() => {
+      result.current.toggle();
+    });
+
+    expect(el.pause).toHaveBeenCalledTimes(1);
+    expect(el.pause.mock.invocationCallOrder[0]).toBeLessThan(
+      send.mock.invocationCallOrder[send.mock.invocationCallOrder.length - 1],
+    );
+    expect(el.srcObject).not.toBeNull(); // stream kept, so re-enabling resumes live
+
+    act(() => {
+      result.current.toggle();
+    });
+    await act(async () => {});
+    expect(el.play).toHaveBeenCalledTimes(1);
+  });
+
   it("(f) volume and mute touch only .volume/.muted", async () => {
     const { result, el } = setup();
     act(() => {

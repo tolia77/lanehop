@@ -188,6 +188,15 @@ export function useAudioPlayback(opts: UseAudioPlaybackOptions): UseAudioPlaybac
   // policy, R47-02); audio.start is sent after play() has been called.
   const toggle = useCallback(() => {
     if (enabledRef.current) {
+      // Silence locally at once: audio.stop needs a round trip through the backend to
+      // the desktop, and packets already in flight plus the jitter buffer would keep
+      // playing for a second or two. srcObject stays attached, so the next enable's
+      // play() resumes the live stream with no backlog.
+      try {
+        audioRef.current?.pause();
+      } catch {
+        // ignore — element may already be detached
+      }
       sendRef.current("audio.stop");
       disable();
       frontendLogger.timing("audio", "disable", {});
