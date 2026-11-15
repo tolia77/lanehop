@@ -150,7 +150,7 @@ export const deviceControl = {
       device_lost: "The remote audio device was disconnected",
       unsupported_format: "The remote audio device uses an unsupported format",
       start_timeout: "The remote audio device did not start in time",
-      not_supported: "Audio isn't supported on this desktop's operating system yet",
+      not_supported: "Audio capture isn't available on this machine",
       error: "Audio capture failed on the remote machine",
       blocked: "The browser blocked playback — click Audio again",
       no_response: "The remote machine did not respond",
