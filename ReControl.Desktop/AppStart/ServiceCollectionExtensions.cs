@@ -51,11 +51,11 @@ public static class ServiceCollectionExtensions
         // gated behind an explicit config/env flag. It must never become an implicit
         // default on a real machine. Registered here (after PlatformServices.Register,
         // not inside it) so that PlatformServices stays the home of real per-platform
-        // implementations (WindowsAudioCaptureService since Phase 45; Linux arrives in
-        // Phase 46); running after it means an explicit flag overrides a real
-        // implementation if a developer deliberately asks for the fake. Without the flag
-        // and without a platform implementation, nothing is registered and
-        // SetAudioEnabled(true) reports "unavailable / not_supported" to the browser.
+        // implementations (WindowsAudioCaptureService since Phase 45, LinuxAudioCaptureService
+        // since Phase 46); running after it means an explicit flag overrides a real
+        // implementation if a developer deliberately asks for the fake. Both platforms now
+        // register a real service, which reports "unavailable / <reason>" itself when the
+        // machine cannot capture (no device, no audio server, no tools).
         if (config.EnableFakeAudio)
         {
             services.AddSingleton<IAudioCaptureService>(sp =>

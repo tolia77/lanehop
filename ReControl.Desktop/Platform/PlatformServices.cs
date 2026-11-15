@@ -53,6 +53,11 @@ public static class PlatformServices
             services.AddSingleton<IKeyboardService, Linux.LinuxKeyboardService>();
             services.AddSingleton<IMouseService, Linux.LinuxMouseService>();
             services.AddSingleton<IScreenCaptureService, Linux.X11ScreenCaptureService>();
+            // Phase 46: parec/pw-record subprocess capture of the default sink's monitor.
+            // ServiceCollectionExtensions registers the fake afterwards only when ENABLE_FAKE_AUDIO
+            // is set, which then overrides this (D-08).
+            services.AddSingleton<IAudioCaptureService>(sp =>
+                new Linux.LinuxAudioCaptureService(sp.GetRequiredService<LogService>()));
         }
         else
         {
