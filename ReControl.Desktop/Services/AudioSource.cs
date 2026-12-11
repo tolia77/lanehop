@@ -27,6 +27,9 @@ internal sealed class AudioSource : IAudioSource, IDisposable
     public event RawAudioSampleDelegate? OnAudioSourceRawSample;
     public event SourceErrorDelegate? OnAudioSourceError;
 
+    /// <summary>Size of the last encoded packet in bytes (telemetry only).</summary>
+    public int LastEncodedBytes { get; private set; }
+
     public AudioSource()
     {
         _encoder = new AudioEncoder(new[] { AudioCommonlyUsedFormats.OpusWebRTC });
@@ -61,7 +64,10 @@ internal sealed class AudioSource : IAudioSource, IDisposable
         var encoded = _encoder.EncodeAudio(pcm, format);
         if (encoded != null && encoded.Length > 0)
         {
-            // RTP units are per channel: the mono sample count is the frame length.
+            LastEncodedBytes = encoded.Length;
+            // RTP units are per channel: the mono sample count is the frame length. Callers
+            // pass durationMilliseconds = 0 (the normal path, Phase 48 R48-05) so the duration
+            // is the exact sample count; the millisecond form truncates for odd frame sizes.
             uint durationRtpUnits = durationMilliseconds > 0
                 ? AudioClockRate * durationMilliseconds / 1000
                 : (uint)sample.Length;

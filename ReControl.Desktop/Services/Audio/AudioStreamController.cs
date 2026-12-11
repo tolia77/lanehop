@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +15,8 @@ namespace ReControl.Desktop.Services.Audio;
 /// <see cref="AudioSource"/>, and the <c>webrtc.audio_status</c> relay to the browser.
 /// Extracted from <see cref="WebRtcService"/> (Phase 48, D-11). Holds no reference to any video
 /// type and never takes the video <c>_captureLock</c> (AREL-01).
+/// Phase 48 adds: guarded capture calls, the 48 kHz mono contract check, a stall self-heal
+/// (R48-03), rate-limited hot-path logging (R48-08) and per-second telemetry (R48-09).
 /// </summary>
 internal sealed class AudioStreamController : IDisposable
 {
@@ -20,6 +24,10 @@ internal sealed class AudioStreamController : IDisposable
     private readonly LogService _log;
     private readonly Func<string, Task> _sendSignal;
     private readonly Func<long> _nowMs;
+    private readonly AudioHealTimings _timings;
+    private readonly Action<Action> _schedule;
+    private readonly RateLimitedLog _hotLog;
+    private static readonly double TicksToUs = 1_000_000.0 / Stopwatch.Frequency;
 
     // Independent of WebRtcService's _offerLock and _captureLock (D-05/AREL-01): audio code
     // must never acquire a video lock, and video code must never acquire this one.
@@ -29,16 +37,37 @@ internal sealed class AudioStreamController : IDisposable
     private volatile AudioSource? _source;
     private volatile bool _disposed;
 
+    // Self-heal (R48-03). _lastFrameAtMs is written on the capture thread, read on the tick.
+    private long _lastFrameAtMs;
+    private int _healPending;
+    private readonly Queue<long> _restarts = new(); // guarded by _lock
+    private Timer? _monitor;                          // exists only while the pump is attached
+
+    // Telemetry (R48-09): frame-path counters, drained once per second on the tick.
+    private long _framesThisSecond;
+    private long _encodeTicksThisSecond;
+    private long _bytesThisSecond;
+    private long _samplesSinceAttach;
+    private long _attachedAtMs;
+    private long _lastPumpEmitMs;
+    private long _lastClockEmitMs;
+    private long _pumpSeq;
+
     public AudioStreamController(
         IAudioCaptureService? capture,
         LogService log,
         Func<string, Task> sendSignal,
-        Func<long>? nowMs = null)
+        Func<long>? nowMs = null,
+        AudioHealTimings? timings = null,
+        Action<Action>? schedule = null)
     {
         _capture = capture;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sendSignal = sendSignal ?? throw new ArgumentNullException(nameof(sendSignal));
         _nowMs = nowMs ?? (() => Environment.TickCount64);
+        _timings = timings ?? AudioHealTimings.Default;
+        _schedule = schedule ?? (a => Task.Run(a));
+        _hotLog = new RateLimitedLog(log, _nowMs);
         if (_capture != null)
         {
             _capture.StatusChanged += OnCaptureStatusChanged;
@@ -69,16 +98,21 @@ internal sealed class AudioStreamController : IDisposable
         // inside StartPumpCore. A connected transition racing an audio.stop can then never
         // re-attach the pump after the stop completed.
         bool wasEnabled;
-        bool startedNow = false;
+        var start = PumpStart.NotStarted;
         _lock.Wait();
         try
         {
             wasEnabled = _enabled;
             _enabled = enabled;
-            if (enabled) startedNow = StartPumpCore();
+            if (enabled)
+            {
+                _restarts.Clear(); // an explicit audio.start gets a fresh self-heal budget
+                start = StartPumpCore();
+            }
             else StopPumpCore();
         }
         finally { _lock.Release(); }
+        bool startedNow = start == PumpStart.Started;
 
         // Phase 45 R45-06: a fresh start reports itself via StatusChanged (forwarded by
         // OnCaptureStatusChanged), so only the cases it cannot report are sent here.
@@ -88,6 +122,10 @@ internal sealed class AudioStreamController : IDisposable
         if (enabled && _capture == null)
         {
             SendStatus(AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported));
+        }
+        else if (enabled && start is PumpStart.Rejected or PumpStart.Failed)
+        {
+            SendStatus(FailureStatus(start));
         }
         else if (enabled && !startedNow && _capture!.Status.State != AudioCaptureState.Off)
         {
@@ -105,15 +143,21 @@ internal sealed class AudioStreamController : IDisposable
     /// </summary>
     public void OnPeerConnected()
     {
-        bool startedNow;
+        PumpStart start;
         _lock.Wait();
-        try { startedNow = StartPumpCore(); }
+        try { start = StartPumpCore(); }
         finally { _lock.Release(); }
+
+        if (start is PumpStart.Rejected or PumpStart.Failed)
+        {
+            SendStatus(FailureStatus(start));
+            return;
+        }
 
         // A fresh start reports itself via StatusChanged. Otherwise (pump already attached,
         // or no capture service) re-send the current status so the browser is up to date
         // after the reconnect (R45-06).
-        if (!startedNow && _enabled)
+        if (start != PumpStart.Started && _enabled)
         {
             SendStatus(_capture?.Status
                 ?? AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported));
@@ -174,26 +218,52 @@ internal sealed class AudioStreamController : IDisposable
         catch (Exception ex) { _log.Error("AudioStreamController: failed to send audio status", ex); }
     }
 
+    private enum PumpStart { NotStarted, Started, Rejected, Failed }
+
+    private static AudioCaptureStatus FailureStatus(PumpStart start) => AudioCaptureStatus.Unavailable(
+        start == PumpStart.Rejected ? AudioUnavailableReason.UnsupportedFormat : AudioUnavailableReason.Error);
+
     // Lockless core; must only be called while _lock is held.
-    // Returns true only when this call attached the pump (and therefore called Start()).
-    private bool StartPumpCore()
+    // Started only when this call attached the pump (and therefore called Start()).
+    private PumpStart StartPumpCore()
     {
-        if (_disposed) return false;
-        if (!_enabled) return false; // WR-01: decided under _lock, never by a stale outside read
-        if (_pumpAttached) return false; // idempotent
+        if (_disposed) return PumpStart.NotStarted;
+        if (!_enabled) return PumpStart.NotStarted; // WR-01: decided under _lock, never by a stale outside read
+        if (_pumpAttached) return PumpStart.NotStarted; // idempotent
 
         if (_capture == null)
         {
             // No platform capture implementation registered. Must not throw -- the track
             // still exists on the peer connection, it simply sends no packets (L-05).
             _log.Info("AudioStreamController: no audio capture implementation registered, skipping audio pump");
-            return false;
+            return PumpStart.NotStarted;
+        }
+
+        // R48-05: RTP durations are the mono 48 kHz sample count, so a capture that breaks the
+        // contract would be mistimed -- refuse it instead.
+        if (_capture.SampleRate != 48000 || _capture.Channels != 1)
+        {
+            _hotLog.Error("audio.contract",
+                $"AudioStreamController: capture violates the 48 kHz mono contract ({_capture.SampleRate} Hz, {_capture.Channels} ch)",
+                new InvalidOperationException("unsupported capture format"));
+            return PumpStart.Rejected;
         }
 
         _capture.OnAudioFrame += OnCaptureFrame;
-        _capture.Start();
+        try
+        {
+            _capture.Start();
+        }
+        catch (Exception ex)
+        {
+            // Start() must never throw (IAudioCaptureService contract); contain a capture that does.
+            _capture.OnAudioFrame -= OnCaptureFrame;
+            _hotLog.Error("audio.start", "AudioStreamController: audio capture start threw", ex);
+            return PumpStart.Failed;
+        }
         _pumpAttached = true;
-        return true;
+        OnPumpAttachedCore();
+        return PumpStart.Started;
     }
 
     // Lockless core; must only be called while _lock is held. Does NOT touch _enabled --
@@ -204,28 +274,176 @@ internal sealed class AudioStreamController : IDisposable
         if (!_pumpAttached) return;
 
         _capture!.OnAudioFrame -= OnCaptureFrame;
-        _capture.Stop();
         _pumpAttached = false;
+        _monitor?.Dispose();
+        _monitor = null;
+        try { _capture.Stop(); }
+        catch (Exception ex) { _hotLog.Error("audio.stop", "AudioStreamController: audio capture stop threw", ex); }
+    }
+
+    private void OnPumpAttachedCore()
+    {
+        long now = _nowMs();
+        Interlocked.Exchange(ref _lastFrameAtMs, now);
+        _attachedAtMs = now;
+        _lastPumpEmitMs = now;
+        _lastClockEmitMs = now;
+        Interlocked.Exchange(ref _samplesSinceAttach, 0);
+        Interlocked.Exchange(ref _framesThisSecond, 0);
+        Interlocked.Exchange(ref _encodeTicksThisSecond, 0);
+        Interlocked.Exchange(ref _bytesThisSecond, 0);
+        if (_timings.TickMs > 0)
+        {
+            _monitor = new Timer(_ => Tick(), null, _timings.TickMs, _timings.TickMs);
+        }
     }
 
     // Runs on the capture implementation's own thread. An escaped exception here would kill
-    // the process, so the entire body is wrapped in try/catch (T-44-05). No per-frame logging.
+    // the process, so the entire body is wrapped in try/catch (T-44-05). No per-frame logging:
+    // failures go through the rate limiter, metrics through Interlocked counters.
     private void OnCaptureFrame(byte[] buffer, int length)
     {
         try
         {
+            Interlocked.Exchange(ref _lastFrameAtMs, _nowMs());
             int sampleCount = length / 2;
             var samples = new short[sampleCount];
             // The contract says the source buffer may be reused by the caller after this
             // handler returns, so never hand it onward -- copy out.
             Buffer.BlockCopy(buffer, 0, samples, 0, sampleCount * 2);
 
-            uint durationMs = (uint)(samples.Length * 1000 / _capture!.SampleRate);
-            _source?.ExternalAudioSourceRawSample(AudioSamplingRatesEnum.Rate48kHz, durationMs, samples);
+            var source = _source;
+            if (source != null)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                // Duration 0: AudioSource derives RTP units from the sample count (R48-05).
+                source.ExternalAudioSourceRawSample(AudioSamplingRatesEnum.Rate48kHz, 0, samples);
+                Interlocked.Add(ref _encodeTicksThisSecond, Stopwatch.GetTimestamp() - t0);
+                Interlocked.Add(ref _bytesThisSecond, source.LastEncodedBytes);
+            }
+            Interlocked.Increment(ref _framesThisSecond);
+            Interlocked.Add(ref _samplesSinceAttach, sampleCount);
         }
         catch (Exception ex)
         {
-            _log.Error("AudioStreamController: audio capture frame handling failed", ex);
+            _hotLog.Error("audio.frame", "AudioStreamController: audio capture frame handling failed", ex);
+        }
+    }
+
+    // ---- Monitor tick: self-heal + telemetry ------------------------------------------------
+
+    /// <summary>Test seam: runs one monitor tick synchronously (production uses the timer).</summary>
+    internal void TickForTest() => Tick();
+
+    private void Tick()
+    {
+        try
+        {
+            if (!_pumpAttached || _capture == null) return;
+            long now = _nowMs();
+            EmitTelemetry(now);
+
+            // The capture's own recovery (Linux re-probe, Windows device change) owns any
+            // window in which it does not report Capturing.
+            if (_capture.Status.State != AudioCaptureState.Capturing) return;
+            if (now - Interlocked.Read(ref _lastFrameAtMs) < _timings.StallMs) return;
+            if (Interlocked.Exchange(ref _healPending, 1) == 1) return;
+            // Never restart inline (timer or capture thread): queue it to a worker.
+            _schedule(Heal);
+        }
+        catch (Exception ex)
+        {
+            _hotLog.Error("audio.tick", "AudioStreamController: monitor tick failed", ex);
+        }
+    }
+
+    private void Heal()
+    {
+        bool exhausted = false;
+        try
+        {
+            _lock.Wait();
+            try
+            {
+                long now = _nowMs();
+                if (!_pumpAttached || !_enabled || _capture == null) return;
+                if (_capture.Status.State != AudioCaptureState.Capturing) return;
+                long gap = now - Interlocked.Read(ref _lastFrameAtMs);
+                if (gap < _timings.StallMs) return; // frames came back while queued
+
+                while (_restarts.Count > 0 && now - _restarts.Peek() >= _timings.BudgetWindowMs) _restarts.Dequeue();
+                if (_restarts.Count >= _timings.MaxRestarts)
+                {
+                    exhausted = true;
+                    StopPumpCore();
+                    EnqueueSelfHeal(_restarts.Count + 1, gap, "exhausted");
+                    _log.Warning($"AudioStreamController: self-heal budget exhausted ({_timings.MaxRestarts} restarts in {_timings.BudgetWindowMs / 1000} s), audio stays enabled until the next start");
+                }
+                else
+                {
+                    _restarts.Enqueue(now);
+                    _log.Info($"AudioStreamController: no audio frames for {gap} ms, restarting capture (attempt {_restarts.Count})");
+                    try { _capture.Stop(); }
+                    catch (Exception ex) { _hotLog.Error("audio.stop", "AudioStreamController: audio capture stop threw", ex); }
+                    try { _capture.Start(); }
+                    catch (Exception ex) { _hotLog.Error("audio.start", "AudioStreamController: audio capture start threw", ex); }
+                    Interlocked.Exchange(ref _lastFrameAtMs, _nowMs());
+                    EnqueueSelfHeal(_restarts.Count, gap, "restarted");
+                }
+            }
+            finally { _lock.Release(); }
+        }
+        catch (Exception ex)
+        {
+            _hotLog.Error("audio.heal", "AudioStreamController: self-heal failed", ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _healPending, 0);
+        }
+
+        if (exhausted) SendStatus(AudioCaptureStatus.Unavailable(AudioUnavailableReason.Error));
+    }
+
+    private void EnqueueSelfHeal(int attempt, long gapMs, string outcome) =>
+        _log.EnqueueTiming(new TimingEntry
+        {
+            Area = "audio",
+            Event = "self_heal",
+            ParamsText = $"attempt={attempt} gap_ms={gapMs} outcome={outcome}",
+        });
+
+    private void EmitTelemetry(long now)
+    {
+        if (now - _lastPumpEmitMs >= 1000)
+        {
+            _lastPumpEmitMs = now;
+            long frames = Interlocked.Exchange(ref _framesThisSecond, 0);
+            long encodeTicks = Interlocked.Exchange(ref _encodeTicksThisSecond, 0);
+            long bytes = Interlocked.Exchange(ref _bytesThisSecond, 0);
+            _log.EnqueueTiming(new TimingEntry
+            {
+                Seq = ++_pumpSeq,
+                Area = "audio",
+                Event = "pump",
+                DurationUs = frames > 0 ? (int)(encodeTicks * TicksToUs / frames) : 0,
+                SentBytes = (int)Math.Min(bytes, int.MaxValue),
+                ParamsText = $"frames={frames}",
+            });
+        }
+
+        if (now - _lastClockEmitMs >= 60_000)
+        {
+            _lastClockEmitMs = now;
+            long samples = Interlocked.Read(ref _samplesSinceAttach);
+            long wallMs = now - _attachedAtMs;
+            long ppm = wallMs > 0 ? (long)Math.Round((samples / 48.0 - wallMs) / wallMs * 1_000_000) : 0;
+            _log.EnqueueTiming(new TimingEntry
+            {
+                Area = "audio",
+                Event = "clock",
+                ParamsText = $"samples={samples} wall_ms={wallMs} ppm={ppm}",
+            });
         }
     }
 

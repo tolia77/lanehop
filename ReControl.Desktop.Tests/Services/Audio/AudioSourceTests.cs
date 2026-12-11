@@ -93,4 +93,37 @@ public class AudioSourceTests
         Crossings(left).Should().BeInRange(170, 182);
         Crossings(right).Should().BeInRange(170, 182);
     }
+
+    [Fact]
+    public void Silence_still_produces_a_packet_every_frame_dtx_off()
+    {
+        // R48-06: continuous packets keep the browser's packetsReceived stall rule valid.
+        using var source = new AudioSource();
+        source.SetAudioSourceFormat(AudioCommonlyUsedFormats.OpusWebRTC);
+        var sizes = new List<int>();
+        source.OnAudioSourceEncodedSample += (_, sample) => sizes.Add(sample.Length);
+
+        for (int f = 0; f < 100; f++)
+            source.ExternalAudioSourceRawSample(AudioSamplingRatesEnum.Rate48kHz, 0, new short[SamplesPerFrame]);
+
+        sizes.Should().HaveCount(100);
+        sizes.Should().OnlyContain(n => n > 0);
+    }
+
+    [Theory]
+    [InlineData(480)]
+    [InlineData(960)]
+    public void Rtp_duration_is_the_sample_count(int samples)
+    {
+        // R48-05: duration 0 is the normal path; RTP units == mono sample count at 48 kHz.
+        using var source = new AudioSource();
+        source.SetAudioSourceFormat(AudioCommonlyUsedFormats.OpusWebRTC);
+        uint? duration = null;
+        source.OnAudioSourceEncodedSample += (d, _) => duration = d;
+
+        source.ExternalAudioSourceRawSample(AudioSamplingRatesEnum.Rate48kHz, 0, new short[samples]);
+
+        duration.Should().Be((uint)samples);
+        source.LastEncodedBytes.Should().BeGreaterThan(0);
+    }
 }
