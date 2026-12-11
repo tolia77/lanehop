@@ -5,6 +5,7 @@ vi.mock("src/utils/logger", () => ({
   frontendLogger: { log: vi.fn(), timing: vi.fn() },
 }));
 
+import { frontendLogger } from "src/utils/logger";
 import { useAudioPlayback } from "./useAudioPlayback";
 import { makeFakeAudio, makeOptions, type HarnessProps } from "./__tests__/audioTestUtils";
 
@@ -173,5 +174,78 @@ describe("useAudioPlayback — health polling", () => {
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
+  });
+
+  // --- Phase 48 (R48-04): audio health stays out of the reconnect path ---
+
+  it("a stalled stream is reported but never stops audio or the session", async () => {
+    const { stat, result, send } = setup();
+    await enable(result);
+    send.mockClear();
+    stat.packetsReceived = 50;
+    await tick(1000);
+
+    await tick(10 * 60_000); // counter frozen for 10 minutes
+
+    expect(result.current.indicator).toEqual({ state: "failed", reasonKey: "stalled" });
+    expect(result.current.enabled).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a silent but healthy stream stays silent for 10 minutes, never failed", async () => {
+    const { stat, result } = setup();
+    await enable(result);
+    for (let i = 0; i < 600; i++) {
+      stat.packetsReceived = (stat.packetsReceived as number) + 50;
+      stat.audioLevel = 0;
+      await tick(1000);
+      expect(result.current.indicator.state).not.toBe("failed");
+    }
+    expect(result.current.indicator).toEqual({ state: "silent" });
+  });
+
+  // --- Phase 48 (R48-09): jitter telemetry once a minute ---
+
+  function jitterCalls() {
+    return vi
+      .mocked(frontendLogger.timing)
+      .mock.calls.filter(([area, event]) => area === "audio" && event === "jitter");
+  }
+
+  it("logs audio jitter once per 60 s with deltas, and never while off", async () => {
+    vi.mocked(frontendLogger.timing).mockClear();
+    const { stat, result } = setup();
+    await tick(120_000);
+    expect(jitterCalls()).toHaveLength(0);
+
+    await enable(result);
+    let n = 0;
+    const advance = async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) {
+        n++;
+        stat.packetsReceived = n * 50;
+        stat.audioLevel = 0.2;
+        stat.jitterBufferDelay = n * 4.8; // 0.08 s per emitted 960-sample frame → 80 ms
+        stat.jitterBufferEmittedCount = n * 60;
+        stat.concealedSamples = n * 480; // 1 % of 48000 received per second
+        stat.totalSamplesReceived = n * 48000;
+        await tick(1000);
+      }
+    };
+
+    await advance(59);
+    expect(jitterCalls()).toHaveLength(0);
+    await advance(2);
+    expect(jitterCalls()).toHaveLength(1);
+    expect(jitterCalls()[0][2]).toEqual({ avgDelayMs: 80, concealedPct: 1 });
+
+    await advance(60);
+    expect(jitterCalls()).toHaveLength(2);
+
+    act(() => {
+      result.current.toggle();
+    });
+    await tick(120_000);
+    expect(jitterCalls()).toHaveLength(2);
   });
 });

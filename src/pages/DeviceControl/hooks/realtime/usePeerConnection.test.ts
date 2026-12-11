@@ -463,6 +463,48 @@ describe("usePeerConnection", () => {
   // the real-world condition. Each track kind must land on its own ref,
   // regardless of firing order, and must never overwrite the other.
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // Phase 48 (R48-04 / FR-021): audio health never drives the 45 s budget
+  // ---------------------------------------------------------------------
+  it("a silent or ended audio track never triggers a reconnect", async () => {
+    const { hook, opts } = setup();
+    act(() => {
+      hook.result.current.setVideoNode(makeFakeVideoEl());
+      hook.result.current.setAudioNode(makeFakeAudioEl());
+      hook.result.current.startWebRtc();
+    });
+    await flushMicrotasks();
+
+    const stub = lastStub()!;
+    const endedListeners: Array<() => void> = [];
+    const audioTrack = {
+      kind: "audio",
+      onended: null as (() => void) | null,
+      addEventListener: vi.fn((type: string, fn: () => void) => {
+        if (type === "ended") endedListeners.push(fn);
+      }),
+      removeEventListener: vi.fn(),
+    };
+    act(() => {
+      stub.emitTrack({ track: { kind: "video" } as MediaStreamTrack, streams: [] });
+      stub.emitTrack({ track: audioTrack as unknown as MediaStreamTrack, streams: [] });
+      stub.emitConnectionState("connected");
+    });
+
+    // The audio track delivers nothing, then ends.
+    act(() => {
+      endedListeners.forEach((fn) => fn());
+      audioTrack.onended?.();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(hook.result.current.connectionState).toBe("connected");
+    const offers = opts.sendMessage.mock.calls.filter(([command]) => command === "webrtc.offer");
+    expect(offers).toHaveLength(1);
+  });
+
   describe("track routing", () => {
     it("routes video and audio to separate refs — video first, then audio order", async () => {
       const { hook } = setup();

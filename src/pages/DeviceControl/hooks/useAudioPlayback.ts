@@ -44,6 +44,34 @@ interface Prefs {
   muted: boolean;
 }
 
+/** Phase 48 (R48-09): how often the audio jitter summary is logged. */
+const JITTER_LOG_MS = 60_000;
+
+interface JitterSample {
+  delay: number;
+  emitted: number;
+  concealed: number;
+  received: number;
+}
+
+function readJitter(s: Record<string, unknown>): JitterSample | null {
+  const { jitterBufferDelay, jitterBufferEmittedCount, concealedSamples, totalSamplesReceived } = s;
+  if (
+    typeof jitterBufferDelay !== "number" ||
+    typeof jitterBufferEmittedCount !== "number" ||
+    typeof concealedSamples !== "number" ||
+    typeof totalSamplesReceived !== "number"
+  ) {
+    return null;
+  }
+  return {
+    delay: jitterBufferDelay,
+    emitted: jitterBufferEmittedCount,
+    concealed: concealedSamples,
+    received: totalSamplesReceived,
+  };
+}
+
 interface Health {
   lastPacketChangeAt: number;
   lastSoundAt: number | null;
@@ -283,6 +311,33 @@ export function useAudioPlayback(opts: UseAudioPlaybackOptions): UseAudioPlaybac
   useEffect(() => {
     if (!enabled || connectionState !== "connected") return;
     let cancelled = false;
+    // Phase 48 (R48-09): jitter telemetry window, local to this effect so it resets on
+    // every disable/reconnect. One timing line per JITTER_LOG_MS, never per poll.
+    let jitterBase: JitterSample | null = null;
+    let jitterBaseAt = 0;
+
+    const applyJitter = (s: Record<string, unknown>, t: number) => {
+      const sample = readJitter(s);
+      if (!sample) return;
+      if (!jitterBase) {
+        jitterBase = sample;
+        jitterBaseAt = t;
+        return;
+      }
+      if (t - jitterBaseAt < JITTER_LOG_MS) return;
+      const dDelay = sample.delay - jitterBase.delay;
+      const dEmitted = sample.emitted - jitterBase.emitted;
+      const dConcealed = sample.concealed - jitterBase.concealed;
+      const dReceived = sample.received - jitterBase.received;
+      jitterBase = sample;
+      jitterBaseAt = t;
+      // A delta <= 0 means a new peer connection reset the counters: skip this window.
+      if (dEmitted <= 0 || dDelay < 0 || dReceived <= 0 || dConcealed < 0) return;
+      frontendLogger.timing("audio", "jitter", {
+        avgDelayMs: Math.round((dDelay / dEmitted) * 1000),
+        concealedPct: Math.round((dConcealed / dReceived) * 1000) / 10,
+      });
+    };
 
     const applyStats = (report: RTCStatsReport) => {
       const t = now();
@@ -290,6 +345,7 @@ export function useAudioPlayback(opts: UseAudioPlaybackOptions): UseAudioPlaybac
       report.forEach((raw) => {
         const s = raw as Record<string, unknown>;
         if (s.type !== "inbound-rtp" || s.kind !== "audio") return;
+        applyJitter(s, t);
 
         const packets = s.packetsReceived;
         if (typeof packets === "number") {
