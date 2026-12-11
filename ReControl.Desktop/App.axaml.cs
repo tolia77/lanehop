@@ -1,12 +1,16 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using ReControl.Desktop.AppStart;
+using ReControl.Desktop.Commands;
 using ReControl.Desktop.Services;
+using ReControl.Desktop.Services.Interfaces;
 
 namespace ReControl.Desktop;
 
@@ -14,6 +18,10 @@ public partial class App : Application
 {
     public static IServiceProvider Services { get; private set; } = null!;
     private AppWindowManager? _windowManager;
+    private int _audioShutdownDone;
+
+    // Upper bound for audio teardown at quit, so a hung native call cannot block exit.
+    private const int AudioShutdownBudgetMs = 2000;
 
     public override void Initialize()
     {
@@ -96,6 +104,12 @@ public partial class App : Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Nothing else disposes the service graph at quit: without this, a Linux audio
+            // recorder child (parec / pw-record / pactl subscribe) outlives the app (R48-07).
+            // ShutdownRequested covers OS/session-initiated shutdown; Exit covers the tray Quit
+            // path (desktop.Shutdown()).
+            desktop.ShutdownRequested += (_, _) => ShutdownAudio();
+            desktop.Exit += (_, _) => ShutdownAudio();
             _windowManager = new AppWindowManager(this, Services, desktop);
             
             var startMinimized = desktop.Args?.Contains("--minimized") ?? false;
@@ -104,5 +118,27 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
-}
 
+    /// <summary>
+    /// Stops audio capture before the process exits: disposes the command dispatcher (which
+    /// disposes WebRtcService and its audio controller), then the capture singleton. Each step
+    /// is guarded and the whole sequence is capped at <see cref="AudioShutdownBudgetMs"/>.
+    /// Runs once.
+    /// </summary>
+    private void ShutdownAudio()
+    {
+        if (Interlocked.Exchange(ref _audioShutdownDone, 1) == 1) return;
+        var log = Services.GetService<LogService>();
+        var teardown = Task.Run(() =>
+        {
+            try { Services.GetService<CommandDispatcher>()?.Dispose(); }
+            catch (Exception ex) { log?.Error("App: command dispatcher dispose at shutdown failed", ex); }
+            try { Services.GetService<IAudioCaptureService>()?.Dispose(); }
+            catch (Exception ex) { log?.Error("App: audio capture dispose at shutdown failed", ex); }
+        });
+        if (!teardown.Wait(AudioShutdownBudgetMs))
+        {
+            log?.Warning($"App: audio shutdown exceeded {AudioShutdownBudgetMs} ms, exiting anyway");
+        }
+    }
+}
