@@ -75,6 +75,24 @@ RSpec.describe CommandChannel, type: :channel do
         perform :receive, { 'command' => 'audio.start', 'payload' => {}, 'id' => '4' }
       end
 
+      it 'allows audio.stop based on see_screen permission' do
+        pg = create(:permissions_group, user: owner, see_screen: true)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        subscribe
+        expect(ActionCable.server).to receive(:broadcast).with(
+          "device_#{device.id}", hash_including(command: 'audio.stop')
+        )
+        perform :receive, { 'command' => 'audio.stop', 'payload' => {}, 'id' => '5' }
+      end
+
+      it 'blocks audio.stop without see_screen permission' do
+        pg = create(:permissions_group, user: owner)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        subscribe
+        expect(ActionCable.server).not_to receive(:broadcast)
+        perform :receive, { 'command' => 'audio.stop', 'payload' => {}, 'id' => '6' }
+      end
+
       it 'subscribes to owner stream to receive screen data' do
         pg = create(:permissions_group, user: owner, see_screen: true)
         create(:device_share, user: shared_user, device: device, permissions_group: pg)
@@ -165,6 +183,18 @@ RSpec.describe CommandChannel, type: :channel do
       data = {
         'command' => 'webrtc.answer',
         'payload' => { 'sdp' => 'v=0...' }
+      }
+      expect(ActionCable.server).to receive(:broadcast).with(
+        "user_#{owner.id}_to_#{device.id}", data
+      )
+      perform :receive, data
+    end
+
+    it 'relays webrtc.audio_status to user stream verbatim' do
+      subscribe
+      data = {
+        'command' => 'webrtc.audio_status',
+        'payload' => { 'state' => 'unavailable', 'reason' => 'error' }
       }
       expect(ActionCable.server).to receive(:broadcast).with(
         "user_#{owner.id}_to_#{device.id}", data
