@@ -61,6 +61,14 @@ public sealed class WebRtcService : IDisposable
     // Audio lives in its own controller (Phase 48, D-11) with its own lock: audio code
     // never acquires _captureLock, and video code never touches the audio lock.
     private readonly AudioStreamController _audio;
+    // Audio and video share the connection-state handler and teardown; each step is guarded so
+    // a failure on one side can never skip the other's cleanup (Phase 48, R48-02). Rate-limited
+    // so a step that fails on every reconnect does not flood the log.
+    private readonly RateLimitedLog _stepLog;
+    private EncodedSampleDelegate? _audioSendHandler;
+
+    /// <summary>Test seam: set once the video half of CleanupPeerConnection has run.</summary>
+    internal bool VideoTeardownRanForTest { get; private set; }
 
     /// <summary>
     /// Whether audio capture is currently enabled (remembered across reconnects
@@ -166,6 +174,7 @@ public sealed class WebRtcService : IDisposable
         _transferRegistry = transferRegistry;
         _clipboardSync = clipboardSync;
         _audio = new AudioStreamController(audioCapture, _log, _sendSignal);
+        _stepLog = new RateLimitedLog(_log);
 
         if (_screenCapture != null)
         {
@@ -400,7 +409,8 @@ public sealed class WebRtcService : IDisposable
             _audioSource.GetAudioSourceFormats(), MediaStreamStatusEnum.SendOnly);
         _pc.addTrack(audioTrack);
 
-        _audioSource.OnAudioSourceEncodedSample += _pc.SendAudio;
+        _audioSendHandler = _pc.SendAudio;
+        _audioSource.OnAudioSourceEncodedSample += _audioSendHandler;
         _audio.AttachSource(_audioSource);
         _pc.OnAudioFormatsNegotiated += (negotiatedAudioFormats) =>
         {
@@ -431,17 +441,17 @@ public sealed class WebRtcService : IDisposable
             _log.Info($"WebRtcService: connection state -> {state}");
             if (state == RTCPeerConnectionState.connected)
             {
-                StartCaptureLoop();
-                _audio.OnPeerConnected();
+                TryStep("video.start", StartCaptureLoop);
+                TryStep("audio.connected", _audio.OnPeerConnected);
             }
             else if (state == RTCPeerConnectionState.disconnected ||
                      state == RTCPeerConnectionState.failed ||
                      state == RTCPeerConnectionState.closed)
             {
-                StopCaptureLoop();
+                TryStep("video.stop", () => StopCaptureLoop());
                 // The pump stops but the audio enable flag is deliberately
                 // preserved here (D-07) — only Stop()/Dispose() clear it.
-                _audio.OnPeerDisconnected();
+                TryStep("audio.disconnected", _audio.OnPeerDisconnected);
             }
         };
 
@@ -523,7 +533,7 @@ public sealed class WebRtcService : IDisposable
         // D-07 landmine: webrtc.stop means the operator left the session, so the
         // remembered enable flag must NOT survive it — otherwise audio silently
         // resumes on the next offer and AUI-06 (Phase 47) breaks.
-        _audio.Reset();
+        TryStep("audio.reset", _audio.Reset);
         CleanupPeerConnection();
     }
 
@@ -920,9 +930,9 @@ public sealed class WebRtcService : IDisposable
 
     private void CleanupPeerConnection()
     {
-        StopCaptureLoop(wait: true);
-        _audio.OnPeerDisconnected();
-        _audio.DetachSource();
+        TryStep("video.stop", () => StopCaptureLoop(wait: true));
+        TryStep("audio.disconnected", _audio.OnPeerDisconnected);
+        TryStep("audio.detach", _audio.DetachSource);
         lock (_pendingCandidates)
         {
             _pendingCandidates.Clear();
@@ -959,9 +969,11 @@ public sealed class WebRtcService : IDisposable
         // The watcher subscription on _clipboardSync stays live across reconnects (watcher always-on).
         if (_videoSource != null)
         {
-            _videoSource.Dispose();
+            var videoSource = _videoSource;
             _videoSource = null;
+            TryStep("video.dispose", videoSource.Dispose);
         }
+        VideoTeardownRanForTest = true;
         // L-08: audio source is disposed in the same teardown sequence as video, so a
         // dropped peer connection cannot leave a capture handle open. Do NOT reset the
         // remembered audio-enable flag here (see SetAudioEnabled) -- HandleOfferLockedAsync
@@ -971,14 +983,22 @@ public sealed class WebRtcService : IDisposable
         // process lifetime; only Stop() it (done above via _audio.OnPeerDisconnected).
         if (_audioSource != null)
         {
-            _audioSource.Dispose();
+            var audioSource = _audioSource;
             _audioSource = null;
+            // Unhook before dispose so no encoded sample is sent into a closing peer.
+            if (_audioSendHandler != null)
+            {
+                var handler = _audioSendHandler;
+                TryStep("audio.unhook", () => audioSource.OnAudioSourceEncodedSample -= handler);
+                _audioSendHandler = null;
+            }
+            TryStep("audio.dispose", audioSource.Dispose);
         }
         if (_pc != null)
         {
-            _pc.close();
-            _pc.Dispose();
+            var pc = _pc;
             _pc = null;
+            TryStep("pc.close", () => { pc.close(); pc.Dispose(); });
         }
     }
 
@@ -995,7 +1015,13 @@ public sealed class WebRtcService : IDisposable
         _log.Info("WebRtcService: disposing");
         // D-07: dispose is a hard exit path just like Stop() -- the remembered
         // enable flag must not survive it.
-        _audio.Dispose();
+        TryStep("audio.dispose_controller", _audio.Dispose);
         CleanupPeerConnection();
+    }
+
+    private void TryStep(string key, Action step)
+    {
+        try { step(); }
+        catch (Exception ex) { _stepLog.Error(key, $"WebRtcService: teardown step '{key}' failed", ex); }
     }
 }
