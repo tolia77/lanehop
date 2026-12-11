@@ -113,6 +113,9 @@ public sealed class FakeAudioCaptureService : IAudioCaptureService
         Stop();
     }
 
+    /// <summary>Test seam: current number of <see cref="OnAudioFrame"/> subscribers.</summary>
+    internal int FrameSubscriberCount => OnAudioFrame?.GetInvocationList().Length ?? 0;
+
     internal long PhaseSampleIndex { get { lock (_sync) return _phaseSampleIndex; } }
 
     private void OnTimerTick(object? state) => EmitFrame();

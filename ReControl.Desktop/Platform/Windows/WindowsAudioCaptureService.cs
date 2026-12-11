@@ -41,6 +41,9 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
     private const int HResultElementNotFound = unchecked((int)0x80070490);
 
     private readonly LogService _log;
+    // Hot-path failures (per-chunk / per-tick) are rate-limited so a persistent fault cannot
+    // become per-frame logging (Phase 48, R48-08).
+    private readonly RateLimitedLog _hotLog;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly object _emitLock = new();
     private readonly object _raiseLock = new();
@@ -63,6 +66,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
     public WindowsAudioCaptureService(LogService log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _hotLog = new RateLimitedLog(log);
     }
 
     public int SampleRate => PcmFrameAssembler.OutputSampleRate;
@@ -356,7 +360,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
         catch (Exception ex)
         {
             // Never let an exception escape onto the WASAPI capture thread.
-            _log.Error("WindowsAudioCaptureService: processing captured audio failed", ex);
+            _hotLog.Error("wasapi.data", "WindowsAudioCaptureService: processing captured audio failed", ex);
         }
     }
 
@@ -373,7 +377,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
         }
         catch (Exception ex)
         {
-            _log.Error("WindowsAudioCaptureService: silence watchdog failed", ex);
+            _hotLog.Error("wasapi.watchdog", "WindowsAudioCaptureService: silence watchdog failed", ex);
         }
     }
 
@@ -407,7 +411,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
             }
 
             try { StatusChanged?.Invoke(status); }
-            catch (Exception ex) { _log.Error("WindowsAudioCaptureService: StatusChanged handler failed", ex); }
+            catch (Exception ex) { _hotLog.Error("wasapi.status", "WindowsAudioCaptureService: StatusChanged handler failed", ex); }
         }
     }
 

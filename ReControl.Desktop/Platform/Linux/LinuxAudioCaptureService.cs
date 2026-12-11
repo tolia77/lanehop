@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -36,8 +39,12 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
 {
     private const int ReadChunkBytes = 3840; // 40 ms at 48 kHz mono s16le
     private const int ExitDrainMs = 500;
+    private const int ThreadJoinMs = 500;
 
     private readonly LogService _log;
+    // Hot-path failures are rate-limited so a persistent fault cannot become per-frame
+    // logging (Phase 48, R48-08).
+    private readonly RateLimitedLog _hotLog;
     private readonly IProcessLauncher _launcher;
     private readonly LinuxAudioToolLocator _locator;
     private readonly LinuxAudioTimings _t;
@@ -54,7 +61,6 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
     private bool _disposed;
     private bool _hasCaptured;
     private long _lastRestartMs = long.MinValue / 2;
-    private int _handlerErrorLogged;
     private Session? _session;
     private Timer? _watchdogTimer;
     private Timer? _debounceTimer;
@@ -63,6 +69,12 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
     private AudioCaptureStatus _status = AudioCaptureStatus.Off;
     private long _statusSeq;
 
+    // Reader/watcher threads still running (Phase 48 R48-07: none may outlive Stop()).
+    private readonly ConcurrentDictionary<Thread, byte> _threads = new();
+
+    /// <summary>Test seam: reader/watcher threads that are still alive.</summary>
+    internal int LiveThreadCountForTest => _threads.Keys.Count(t => t.IsAlive);
+
     public LinuxAudioCaptureService(
         LogService log,
         IProcessLauncher? launcher = null,
@@ -70,6 +82,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         LinuxAudioTimings? timings = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _hotLog = new RateLimitedLog(log);
         _launcher = launcher ?? new SystemProcessLauncher();
         _locator = locator ?? LinuxAudioToolLocator.FromEnvironment();
         _t = timings ?? LinuxAudioTimings.Default;
@@ -197,6 +210,31 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         // Deactivate under _emitLock: waits for in-flight emission; nothing from this session after.
         lock (_emitLock) session.Active = false;
         session.Dispose();
+
+        // Killing the children closes their pipes, so the loops end; wait (bounded) so no
+        // thread outlives Stop() (R48-07). Never join ourselves.
+        foreach (var thread in session.TakeThreads())
+        {
+            if (thread != Thread.CurrentThread && !thread.Join(ThreadJoinMs))
+                _log.Warning($"LinuxAudioCaptureService: {thread.Name} did not exit within {ThreadJoinMs} ms");
+        }
+    }
+
+    private void StartTracked(Session session, string name, Action loop)
+    {
+        Thread? thread = null;
+        thread = new Thread(() =>
+        {
+            try { loop(); }
+            finally { _threads.TryRemove(thread!, out _); }
+        })
+        {
+            IsBackground = true,
+            Name = name,
+        };
+        _threads[thread] = 0;
+        session.AddThread(thread);
+        thread.Start();
     }
 
     private CreateResult CreateSession()
@@ -294,12 +332,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         };
         if (recorder.Process.HasExited) recorder.ExitedSignal.Set();
 
-        var thread = new Thread(() => ReadLoop(session, recorder))
-        {
-            IsBackground = true,
-            Name = "linux-audio-reader",
-        };
-        thread.Start();
+        StartTracked(session, "linux-audio-reader", () => ReadLoop(session, recorder));
         return recorder;
     }
 
@@ -325,7 +358,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         }
         catch (Exception ex)
         {
-            if (!recorder.Closing) _log.Error("LinuxAudioCaptureService: reading captured audio failed", ex);
+            if (!recorder.Closing) _hotLog.Error("linux.reader", "LinuxAudioCaptureService: reading captured audio failed", ex);
         }
     }
 
@@ -342,7 +375,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         }
         catch (Exception ex)
         {
-            _log.Error("LinuxAudioCaptureService: silence watchdog failed", ex);
+            _hotLog.Error("linux.watchdog", "LinuxAudioCaptureService: silence watchdog failed", ex);
         }
     }
 
@@ -355,8 +388,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         }
         catch (Exception ex)
         {
-            if (Interlocked.Exchange(ref _handlerErrorLogged, 1) == 0)
-                _log.Error("LinuxAudioCaptureService: audio frame handler failed", ex);
+            _hotLog.Error("linux.frame", "LinuxAudioCaptureService: audio frame handler failed", ex);
         }
     }
 
@@ -378,12 +410,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
 
         session.Watcher = watcher;
         watcher.Exited += () => OnWatcherExited(session, watcher);
-        var thread = new Thread(() => WatchLoop(session, watcher))
-        {
-            IsBackground = true,
-            Name = "linux-audio-watch",
-        };
-        thread.Start();
+        StartTracked(session, "linux-audio-watch", () => WatchLoop(session, watcher));
     }
 
     private void WatchLoop(Session session, IChildProcess watcher)
@@ -610,7 +637,7 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
             }
 
             try { StatusChanged?.Invoke(status); }
-            catch (Exception ex) { _log.Error("LinuxAudioCaptureService: StatusChanged handler failed", ex); }
+            catch (Exception ex) { _hotLog.Error("linux.status", "LinuxAudioCaptureService: StatusChanged handler failed", ex); }
         }
     }
 
@@ -655,6 +682,22 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         public volatile IChildProcess? Watcher;
         public volatile bool Active;
         public volatile bool Closing;
+        private readonly List<Thread> _threads = new();
+
+        public void AddThread(Thread thread)
+        {
+            lock (_threads) _threads.Add(thread);
+        }
+
+        public Thread[] TakeThreads()
+        {
+            lock (_threads)
+            {
+                var all = _threads.ToArray();
+                _threads.Clear();
+                return all;
+            }
+        }
 
         public void Dispose()
         {
