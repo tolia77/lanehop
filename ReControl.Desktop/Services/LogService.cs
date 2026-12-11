@@ -215,6 +215,9 @@ public sealed class LogService
         _timingQueue.Enqueue(entry);
     }
 
+    /// <summary>Test seam: the pending timing entries, without draining them.</summary>
+    internal IReadOnlyList<TimingEntry> PeekTimingForTest() => _timingQueue.ToArray();
+
     /// <summary>
     /// Drain all pending timing entries, compute per-(area,event) aggregates, and write
     /// one structured JSONL line per group through the existing rotating file sink.
