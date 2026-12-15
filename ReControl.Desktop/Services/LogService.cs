@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace ReControl.Desktop.Services;
@@ -91,6 +92,11 @@ public sealed class LogService
     // Lock-free timing accumulator — safe to Enqueue from the capture thread at frame rate.
     // Drained by DrainTiming() once per second on the stats tick (never on the hot path).
     private readonly ConcurrentQueue<TimingEntry> _timingQueue = new();
+
+    private static readonly JsonSerializerOptions TimingJsonOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     // Collapse tracking: consecutive identical-shape messages replace the last entry
     private string? _lastCollapseKey;
@@ -267,6 +273,13 @@ public sealed class LogService
             long minSeq = list.Min(e => e.Seq);
             long maxSeq = list.Max(e => e.Seq);
 
+            // Params are text, so they cannot be aggregated: keep each distinct value.
+            var paramTexts = list
+                .Select(e => e.ParamsText)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .Distinct()
+                .ToArray();
+
             var aggregate = new
             {
                 t = DateTime.UtcNow.ToString("O"),
@@ -280,9 +293,10 @@ public sealed class LogService
                 scaleUs = new { min = minScale, mean = meanScale, max = maxScale },
                 sentBytes = new { min = minBytes, mean = meanBytes, max = maxBytes },
                 durationUs = new { min = minDuration, mean = meanDuration, max = maxDuration },
+                @params = paramTexts.Length > 0 ? paramTexts : null,
             };
 
-            var jsonLine = JsonSerializer.Serialize(aggregate);
+            var jsonLine = JsonSerializer.Serialize(aggregate, TimingJsonOptions);
             Write("TIMING", jsonLine);
         }
     }
