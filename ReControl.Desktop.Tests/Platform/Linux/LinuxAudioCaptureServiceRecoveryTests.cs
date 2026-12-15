@@ -85,6 +85,47 @@ public class LinuxAudioCaptureServiceRecoveryTests
     }
 
     [Fact]
+    public void FrozenRecorderIsReplaced()
+    {
+        using var kit = new LinuxAudioTestKit(timings: FastTimings with { RecorderStallMs = 150 });
+        kit.Launcher.Script("pactl info", new FakeScript.ExitWith(0, Info()));
+        kit.Launcher.Script("parec", new FakeScript.Stream(new byte[64]), new FakeScript.Stream());
+        kit.Launcher.Script("pactl subscribe", new FakeScript.Stream());
+        kit.Service.Start();
+        var frozen = kit.Launcher.Last("parec")!; // alive, but sends nothing after its first bytes
+
+        WaitUntil(() => kit.Launcher.Count("parec") == 2, because: "frozen recorder replaced");
+        WaitUntil(() => kit.Launcher.LiveProcesses.Count(p => p.Key == "parec") == 1, because: "one live recorder");
+        Assert.True(frozen.KillCount > 0);
+        Assert.Equal(new[] { Capturing }, kit.EventList);
+    }
+
+    [Fact]
+    public void RecorderThatNeverDeliveredIsNotTreatedAsFrozen()
+    {
+        using var kit = new LinuxAudioTestKit(timings: FastTimings with { RecorderStallMs = 50 });
+        kit.Launcher.Script("pactl info", new FakeScript.ExitWith(0, Info()));
+        kit.Launcher.Script("parec", new FakeScript.Stream());
+        kit.Launcher.Script("pactl subscribe", new FakeScript.Stream());
+        kit.Service.Start();
+
+        Thread.Sleep(400);
+        Assert.Equal(1, kit.Launcher.Count("parec"));
+    }
+
+    [Fact]
+    public void RecorderSendingSilenceIsNotRestarted()
+    {
+        using var kit = new LinuxAudioTestKit(timings: FastTimings with { RecorderStallMs = 1000 }).HappyPulse();
+        kit.Service.Start();
+        var parec = kit.Launcher.Last("parec")!;
+
+        for (int i = 0; i < 75; i++) { parec.WriteStdout(new byte[1920]); Thread.Sleep(20); }
+
+        Assert.Equal(1, kit.Launcher.Count("parec"));
+    }
+
+    [Fact]
     public void ServerDownOnRestartRecoversPeriodically()
     {
         using var kit = new LinuxAudioTestKit();

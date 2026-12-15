@@ -30,6 +30,9 @@ namespace ReControl.Desktop.Platform.Linux;
 /// <item>Default sink follow: <c>pactl subscribe</c> + debounced recheck (R46-07).</item>
 /// <item>Loss: one immediate restart, then a periodic re-probe while started, armed only after a
 /// successful capture (R46-08).</item>
+/// <item>Freeze: a recorder that stops delivering is killed, which runs the loss path above. The
+/// silence filler hides this from the controller's self-heal. Valid only here: parec and pw-record
+/// keep sending zeros while the sink is idle, WASAPI sends nothing.</item>
 /// <item>Locks: as in <c>WindowsAudioCaptureService</c> — <c>_lifecycle</c> for sessions,
 /// <c>_emitLock</c> for frame emission, <c>_raiseLock</c> for ordered StatusChanged events, which
 /// are never raised while holding <c>_lifecycle</c>.</item>
@@ -350,8 +353,10 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
                 recorder.FirstData.Set();
                 lock (_emitLock)
                 {
+                    long now = _clock.ElapsedMilliseconds;
+                    recorder.LastDataMs = now; // also while the session is still opening
                     if (!session.Active || recorder.Closing || !ReferenceEquals(session.Recorder, recorder)) continue;
-                    _watchdog.NoteData(_clock.ElapsedMilliseconds);
+                    _watchdog.NoteData(now);
                     session.Assembler.Push(buffer.AsSpan(0, n), EmitFrame);
                 }
             }
@@ -366,12 +371,26 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
     {
         try
         {
+            Recorder? frozen = null;
+            long stalledMs = 0;
             lock (_emitLock)
             {
-                if (_session is not { Active: true }) return;
-                int due = _watchdog.SilenceFramesDue(_clock.ElapsedMilliseconds);
+                if (_session is not { Active: true } session) return;
+                long now = _clock.ElapsedMilliseconds;
+                int due = _watchdog.SilenceFramesDue(now);
                 for (int i = 0; i < due; i++) EmitFrame(_silenceFrame);
+
+                if (session.Recorder is { Closing: false, LastDataMs: { } last } recorder && now - last >= _t.RecorderStallMs)
+                {
+                    recorder.LastDataMs = null; // act once per recorder
+                    frozen = recorder;
+                    stalledMs = now - last;
+                }
             }
+
+            if (frozen == null) return;
+            _log.Warning($"LinuxAudioCaptureService: no data from the recorder for {stalledMs} ms, replacing it");
+            Task.Run(frozen.Process.Kill); // waits for the exit; OnRecorderExited does the restart
         }
         catch (Exception ex)
         {
@@ -662,6 +681,9 @@ internal sealed class LinuxAudioCaptureService : IAudioCaptureService
         public ManualResetEventSlim FirstData { get; } = new();
         public ManualResetEventSlim ExitedSignal { get; } = new();
         public volatile bool Closing;
+
+        /// <summary>When real data last arrived; null before the first bytes. Guarded by _emitLock.</summary>
+        public long? LastDataMs;
     }
 
     private sealed class Session : IDisposable

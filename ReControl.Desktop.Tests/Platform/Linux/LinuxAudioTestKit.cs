@@ -18,7 +18,8 @@ internal sealed class LinuxAudioTestKit : IDisposable
 {
     public static readonly LinuxAudioTimings FastTimings = new(
         StartBudgetMs: 300, PactlInfoTimeoutMs: 150, DebounceMs: 20,
-        RecoveryIntervalMs: 50, MinRestartSpacingMs: 0, WatchdogTickMs: 10);
+        RecoveryIntervalMs: 50, MinRestartSpacingMs: 0, WatchdogTickMs: 10,
+        RecorderStallMs: 60_000); // scripted recorders go quiet; stall tests opt in
 
     public const string SinkA = "alsa_output.pci-0000_00_1f.3.analog-stereo";
     public const string SinkB = "bluez_output.AA_BB_CC_DD_EE_FF.1";

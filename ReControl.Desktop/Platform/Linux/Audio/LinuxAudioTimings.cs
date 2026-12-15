@@ -7,13 +7,15 @@ namespace ReControl.Desktop.Platform.Linux.Audio;
 /// <param name="RecoveryIntervalMs">Re-probe period after a mid-session loss (R46-08).</param>
 /// <param name="MinRestartSpacingMs">Minimum gap between immediate recorder restarts.</param>
 /// <param name="WatchdogTickMs">Silence watchdog timer period.</param>
+/// <param name="RecorderStallMs">A recorder that has delivered data and then sends none for this long is replaced.</param>
 internal sealed record LinuxAudioTimings(
     int StartBudgetMs = 3000,
     int PactlInfoTimeoutMs = 1500,
     int DebounceMs = 500,
     int RecoveryIntervalMs = 5000,
     int MinRestartSpacingMs = 2000,
-    int WatchdogTickMs = 10)
+    int WatchdogTickMs = 10,
+    int RecorderStallMs = 2000)
 {
     public static LinuxAudioTimings Default { get; } = new();
 }
