@@ -8,7 +8,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-lgpl-shared-7.1.tar.xz"
+# Pinned: the rolling "latest" release only carries current FFmpeg branches and no longer has 7.1.
+# When moving to another 7.1.x build, update the URL and the checksum together.
+URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-lgpl-shared-7.1.tar.xz"
+SHA256="f5f0ad52c6ee28a222eb10838c231469a10ad325f84063d3bc0aadf08164b3ec"
 # Assert LGPL build: URL must contain lgpl-shared
 case "$URL" in
   *lgpl-shared*) ;;
@@ -24,6 +27,12 @@ echo "  URL: $URL"
 # -f fails fast on HTTP errors (so a 504/404 page is never saved as a fake archive);
 # --retry 5 --retry-delay 3 rides out transient GitHub/CDN 5xx (e.g. 504 Gateway Time-out).
 curl -fL --retry 5 --retry-delay 3 "$URL" -o "$ARCHIVE"
+
+if ! echo "$SHA256  $ARCHIVE" | sha256sum -c - >/dev/null 2>&1; then
+  echo "ERROR: checksum mismatch for $URL -- aborting" >&2
+  rm -f "$ARCHIVE"
+  exit 1
+fi
 
 # Sanity-check the archive before extracting: a valid xz tar must list cleanly.
 # Guards against silently-saved HTML error pages slipping past the download step.
