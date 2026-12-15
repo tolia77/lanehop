@@ -11,6 +11,7 @@ using ReControl.Desktop.Services.Files;
 using ReControl.Desktop.Services.Files.FilesProtocol;
 using ReControl.Desktop.Services.Interfaces;
 using ReControl.Desktop.Services.Permissions;
+using ReControl.Desktop.Services.Video;
 using SIPSorcery.Net;
 using SIPSorceryMedia.Abstractions;
 using SIPSorceryMedia.FFmpeg;
@@ -87,6 +88,7 @@ public sealed class WebRtcService : IDisposable
     private DateTime? _nullStreakStart;
 
     private DirtyDetector? _dirtyDetector;
+    private readonly KeyframeScheduler _keyframes = new();
     private RTCDataChannel? _statsChannel;
     private long _lastStatsSendMs;
 
@@ -245,14 +247,14 @@ public sealed class WebRtcService : IDisposable
     }
 
     /// <summary>
-    /// Forces the FFmpeg encoder to emit an IDR keyframe on the next encoded
-    /// frame. Called by <see cref="ReControl.Desktop.Commands.WebRtc.WebRtcRequestKeyframeCommand"/>
+    /// Makes the capture loop send an IDR keyframe right away, even when the screen
+    /// has not changed. Called by <see cref="ReControl.Desktop.Commands.WebRtc.WebRtcRequestKeyframeCommand"/>
     /// when the viewer signals an orientation change, resolving the black-frame
     /// stall the decoder shows while waiting for the next keyframe to arrive.
     /// </summary>
     public void RequestKeyframe()
     {
-        _videoSource?.ForceKeyFrame();
+        _keyframes.Request();
     }
 
     public async Task HandleOfferAsync(string sdp, JsonElement permissions = default)
@@ -420,6 +422,13 @@ public sealed class WebRtcService : IDisposable
             _audioSource.SetAudioSourceFormat(negotiatedAudio);
         };
 
+        _pc.OnReceiveReport += (_, media, report) =>
+        {
+            if (media != SDPMediaTypesEnum.video || !VideoFeedback.IsKeyframeRequest(report.Feedback)) return;
+            _log.Debug("WebRtcService: viewer asked for a full picture");
+            _keyframes.Request();
+        };
+
         _pc.onicecandidate += (candidate) =>
         {
             _log.Info("WebRtcService: local ICE candidate generated");
@@ -484,7 +493,7 @@ public sealed class WebRtcService : IDisposable
         var answerPayload = new
         {
             command = "webrtc.answer",
-            payload = new { sdp = answer.sdp }
+            payload = new { sdp = VideoFeedback.AllowKeyframeRequests(answer.sdp) }
         };
         await SendSignalSafe(System.Text.Json.JsonSerializer.Serialize(answerPayload));
         _log.Info("WebRtcService: answer sent");
@@ -676,8 +685,10 @@ public sealed class WebRtcService : IDisposable
 
             var frameCount = 0;
             var captureFailCount = 0;
+            var lastLoggedCount = 0;
             var previousNullCount = _videoSource?.NullCount ?? 0;
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            _keyframes.Restart();
             var lastEncodeMs = 0L;
 
             // Per-frame sequence counter and running RTP timestamp accumulator.
@@ -764,7 +775,10 @@ public sealed class WebRtcService : IDisposable
                     int encodeStride = needsScaling ? (encodeW * 4) : stride;
                     bool dirty = _dirtyDetector!.IsFrameDirty(encodeBuffer, encodeW, encodeH, encodeStride);
 
-                    if (dirty)
+                    bool keyframeDue = _keyframes.TakeDue(sw.ElapsedMilliseconds);
+                    if (keyframeDue) _videoSource?.ForceKeyFrame();
+
+                    if (dirty || keyframeDue)
                     {
                         var now = sw.ElapsedMilliseconds;
                         var actualDurationMs = (uint)Math.Max(now - lastEncodeMs, 1);
@@ -867,8 +881,13 @@ public sealed class WebRtcService : IDisposable
                         _lastStatsSendMs = sw.ElapsedMilliseconds;
                     }
 
-                    if (frameCount + captureFailCount <= 3 || (frameCount + captureFailCount) % 60 == 0)
+                    // Only when the count moved: skipped frames would repeat the same line every tick.
+                    int loopCount = frameCount + captureFailCount;
+                    if (loopCount != lastLoggedCount && (loopCount <= 3 || loopCount % 60 == 0))
+                    {
+                        lastLoggedCount = loopCount;
                         _log.Info($"WebRtcService: frame={frameCount} captureFail={captureFailCount} dirty={dirty} skip={_dirtyDetector.FramesSkipped} enc={_videoSource?.EncodedCount} null={_videoSource?.NullCount} res={_targetResolution}p");
+                    }
 
                     var elapsed = sw.ElapsedMilliseconds - frameStart;
                     var sleepMs = frameIntervalMs - (int)elapsed;
