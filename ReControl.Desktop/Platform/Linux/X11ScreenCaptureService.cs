@@ -17,7 +17,11 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
 
     private bool _useShmCapture;
     private IntPtr _shmImage;
-    private X11Interop.XShmSegmentInfo _shmInfo;
+    // XShmCreateImage keeps a pointer to this struct and XShmGetImage reads it on every frame, so
+    // it must never move: a compacting GC would leave the pointer dangling (BadShmSeg, fatal).
+    private readonly X11Interop.XShmSegmentInfo[] _shmInfoPinned =
+        GC.AllocateArray<X11Interop.XShmSegmentInfo>(1, pinned: true);
+    private ref X11Interop.XShmSegmentInfo _shmInfo => ref _shmInfoPinned[0];
     private int _bufferSize;
     private bool _disposed;
 
