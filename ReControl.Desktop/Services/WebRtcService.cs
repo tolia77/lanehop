@@ -636,7 +636,7 @@ public sealed class WebRtcService : IDisposable
     }
 
     // Thin locked wrapper — serializes callers via _captureLock.
-    private void StartCaptureLoop()
+    internal void StartCaptureLoop()
     {
         _captureLock.Wait();
         try { StartCaptureLoopCore(); }
@@ -652,7 +652,7 @@ public sealed class WebRtcService : IDisposable
             return;
         }
 
-        StopCaptureLoopCore();
+        StopCaptureLoopCore(wait: true);
 
         // Clear any stale recovery flag left by a loop that was cancelled after
         // setting _needsRecovery but before consuming it — otherwise the fresh
@@ -920,7 +920,7 @@ public sealed class WebRtcService : IDisposable
     }
 
     // Thin locked wrapper — serializes callers via _captureLock.
-    private void StopCaptureLoop(bool wait = false)
+    internal void StopCaptureLoop(bool wait = false)
     {
         _captureLock.Wait();
         try { StopCaptureLoopCore(wait); }
@@ -930,17 +930,16 @@ public sealed class WebRtcService : IDisposable
     // Lockless core; must only be called while _captureLock is held.
     private void StopCaptureLoopCore(bool wait = false)
     {
-        if (_captureCts != null)
+        _captureCts?.Cancel();
+        if (wait && _captureTask != null)
         {
-            _captureCts.Cancel();
-            if (wait)
-            {
-                try { _captureTask?.Wait(2000); } catch { /* ignored */ }
-            }
-            _captureCts.Dispose();
-            _captureCts = null;
+            try { _captureTask.Wait(2000); } catch { /* ignored */ }
             _captureTask = null;
         }
+        // Without wait, _captureTask stays set: the loop may still be inside a frame, and a later
+        // teardown must be able to wait for it before disposing the encoder and dirty detector.
+        _captureCts?.Dispose();
+        _captureCts = null;
     }
 
     // D-07: audio resumes by itself after a reconnect if it was remembered enabled.
