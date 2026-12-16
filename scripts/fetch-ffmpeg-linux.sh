@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/fetch-ffmpeg-linux.sh
-# Downloads BtbN FFmpeg 7.1 LGPL shared linux64 and extracts .so files to ReControl.Desktop/ffmpeg/
+# Downloads BtbN FFmpeg 8.1 LGPL shared linux64 and extracts .so files to ReControl.Desktop/ffmpeg/
 # Run from any directory; all paths are resolved relative to this script's location.
 #
 # Usage: bash scripts/fetch-ffmpeg-linux.sh
@@ -8,10 +8,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Pinned: the rolling "latest" release only carries current FFmpeg branches and no longer has 7.1.
-# When moving to another 7.1.x build, update the URL and the checksum together.
-URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-lgpl-shared-7.1.tar.xz"
-SHA256="f5f0ad52c6ee28a222eb10838c231469a10ad325f84063d3bc0aadf08164b3ec"
+# Pinned to a month-end build: those are kept, while daily builds and old branches in "latest" disappear.
+# The major version must match SIPSorceryMedia.FFmpeg (8.1 -> libavcodec.so.62). Update the URL and checksum together.
+URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-shared-8.1.tar.xz"
+SHA256="179ac9ed630bb93420b17fd21a4c790cf32e10e6a171ea40decff096d103f727"
 # Assert LGPL build: URL must contain lgpl-shared
 case "$URL" in
   *lgpl-shared*) ;;
@@ -22,7 +22,7 @@ ARCHIVE="/tmp/ffmpeg-linux64.tar.xz"
 DEST="$SCRIPT_DIR/../ReControl.Desktop/ffmpeg"
 DEST="$(realpath -m "$DEST")"
 
-echo "Downloading FFmpeg 7.1 LGPL shared (linux64)..."
+echo "Downloading FFmpeg 8.1 LGPL shared (linux64)..."
 echo "  URL: $URL"
 # -f fails fast on HTTP errors (so a 504/404 page is never saved as a fake archive);
 # --retry 5 --retry-delay 3 rides out transient GitHub/CDN 5xx (e.g. 504 Gateway Time-out).
@@ -56,6 +56,8 @@ fi
 echo "  Found lib/ at: $LIB_DIR"
 
 mkdir -p "$DEST"
+# Drop libraries from an earlier FFmpeg major version so they are not packaged too.
+rm -f "$DEST"/*.so*
 # Use cp -a to preserve versioned symlinks (e.g. libavcodec.so.61.x.y -> libavcodec.so.61)
 cp -a "$LIB_DIR"/. "$DEST"/
 

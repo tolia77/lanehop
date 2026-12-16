@@ -65,7 +65,7 @@ fi
 # --- Step 3: Verify FFmpeg .so presence in publish output ---
 echo ""
 echo "=== Verifying FFmpeg .so in publish output ==="
-if ! compgen -G "$PUBLISH_DIR/ffmpeg/libavcodec.so*" >/dev/null 2>/dev/null; then
+if ! compgen -G "$PUBLISH_DIR/ffmpeg/libavcodec.so.62" >/dev/null 2>/dev/null; then
   echo "ERROR: publish-linux/ffmpeg/libavcodec.so* not found." >&2
   echo "       Ensure the csproj linux-x64 ItemGroup (ffmpeg/**/*.so*) is present" >&2
   echo "       and that fetch-ffmpeg-linux.sh populated ReControl.Desktop/ffmpeg/ correctly." >&2

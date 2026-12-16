@@ -202,7 +202,7 @@ if [ "$DO_BUILD" -eq 1 ]; then
   # The linux .so ItemGroup in the csproj is conditioned on
   # RuntimeIdentifier == linux-x64, so a RID-less publish would ship the app
   # without FFmpeg and it would die at startup with "Unable to find FFMPEG binaries".
-  if ! compgen -G "$REPO_ROOT/ReControl.Desktop/ffmpeg/libavcodec.so*" >/dev/null 2>&1; then
+  if ! compgen -G "$REPO_ROOT/ReControl.Desktop/ffmpeg/libavcodec.so.62" >/dev/null 2>&1; then
     echo ""
     echo "=== Fetching FFmpeg .so libs (missing) ==="
     bash "$SCRIPT_DIR/fetch-ffmpeg-linux.sh"
@@ -218,13 +218,13 @@ if [ "$DO_BUILD" -eq 1 ]; then
     --no-self-contained \
     -o "$PUBLISH_DIR"
 
-  if ! compgen -G "$PUBLISH_DIR/ffmpeg/libavcodec.so*" >/dev/null 2>&1; then
+  if ! compgen -G "$PUBLISH_DIR/ffmpeg/libavcodec.so.62" >/dev/null 2>&1; then
     echo "ERROR: $PUBLISH_NAME/ffmpeg/libavcodec.so* missing after publish." >&2
     echo "       The app will fail at startup with 'Unable to find FFMPEG binaries'." >&2
     exit 1
   fi
   # dotnet publish copies the versioned .so files but not the SONAME symlinks
-  # (libavcodec.so.61 -> libavcodec.so.61.19.101), and dlopen resolves by SONAME.
+  # (libavcodec.so.62 -> libavcodec.so.62.x.y), and dlopen resolves by SONAME.
   # Recreate them in the publish output; harmless if they already exist.
   ( cd "$PUBLISH_DIR/ffmpeg" && for f in *.so.*.*.*; do
       [ -e "$f" ] || continue

@@ -25,13 +25,13 @@ Write-Host "Repo root: $RepoRoot"
 
 # Step 1: Fetch FFmpeg DLLs (if not already present)
 $ffmpegDir   = Join-Path $RepoRoot "ReControl.Desktop\ffmpeg"
-$avcodecDll  = Join-Path $ffmpegDir "avcodec-61.dll"
+$avcodecDll  = Join-Path $ffmpegDir "avcodec-62.dll"
 
 if (-not (Test-Path $avcodecDll)) {
     Write-Host "`n[1/4] FFmpeg DLLs not found -- invoking fetch-ffmpeg-win.ps1"
     & (Join-Path $PSScriptRoot "fetch-ffmpeg-win.ps1")
 } else {
-    Write-Host "`n[1/4] FFmpeg DLLs already present (avcodec-61.dll found) -- skipping fetch"
+    Write-Host "`n[1/4] FFmpeg DLLs already present (avcodec-62.dll found) -- skipping fetch"
 }
 
 # Step 2: dotnet publish (self-contained, win-x64, Release)
@@ -48,7 +48,7 @@ Write-Host "`n[3/4] Verifying publish output..."
 $requiredFiles = @(
     (Join-Path $publishDir "ReControl.Desktop.exe"),
     (Join-Path $publishDir "coreclr.dll"),
-    (Join-Path $publishDir "ffmpeg\avcodec-61.dll"),
+    (Join-Path $publishDir "ffmpeg\avcodec-62.dll"),
     (Join-Path $publishDir "appsettings.json")
 )
 

@@ -34,7 +34,7 @@ public partial class App : Application
         {
             var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
             if (Directory.Exists(local) &&
-                Directory.GetFiles(local, "avcodec-*.dll").Length > 0)
+                Directory.GetFiles(local, "avcodec-62.dll").Length > 0)
                 return local;
             return null;
         }
@@ -45,7 +45,7 @@ public partial class App : Application
         // App-relative check first: an installed app bundles ffmpeg/ in its install dir
         var appLocal = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
         if (Directory.Exists(appLocal) &&
-            Directory.GetFiles(appLocal, "libavcodec.so*").Length > 0)
+            Directory.GetFiles(appLocal, "libavcodec.so.62*").Length > 0)
             return appLocal;
 
         var arch = RuntimeInformation.OSArchitecture switch
@@ -62,7 +62,7 @@ public partial class App : Application
         foreach (var path in searchPaths)
         {
             if (Directory.Exists(path) &&
-                Directory.GetFiles(path, "libavcodec.so*").Length > 0)
+                Directory.GetFiles(path, "libavcodec.so.62*").Length > 0)
                 return path;
         }
 

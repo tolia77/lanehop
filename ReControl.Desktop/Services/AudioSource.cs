@@ -10,8 +10,8 @@ namespace ReControl.Desktop.Services;
 /// IAudioSource implementation that encodes raw PCM using SIPSorcery's managed
 /// <see cref="AudioEncoder"/> (Concentus-backed Opus), restricted to Opus only. Structural
 /// mirror of <see cref="FFmpegVideoSource"/> for the audio side of the peer connection.
-/// No FFmpeg dependency — the Opus codec is fully managed and ships inside the already-pinned
-/// SIPSorcery 10.0.3 package.
+/// No FFmpeg dependency — the Opus codec is fully managed and ships with
+/// SIPSorcery.
 /// </summary>
 internal sealed class AudioSource : IAudioSource, IDisposable
 {
@@ -56,12 +56,10 @@ internal sealed class AudioSource : IAudioSource, IDisposable
         var format = _formatManager.SelectedFormat;
         if (format.IsEmpty()) return;
 
-        // The capture contract is mono, but WebRTC Opus is always declared stereo
-        // (opus/48000/2) and the encoder reads its input as interleaved L/R. Passing mono
-        // through packed 20 ms into 10 ms at double pitch while the RTP timestamp still
-        // advanced 20 ms, so the browser concealed the missing half — heard as crackling.
-        var pcm = format.ChannelCount > 1 ? Upmix(sample, format.ChannelCount) : sample;
-        var encoded = _encoder.EncodeAudio(pcm, format);
+        // WebRTC always declares Opus as stereo (opus/48000/2), but the encoder takes mono, which
+        // is what capture delivers. This changed between SIPSorcery releases (10.0.3 read
+        // interleaved L/R); a mismatch is heard as crackling, and AudioSourceTests catches it.
+        var encoded = _encoder.EncodeAudio(sample, format);
         if (encoded != null && encoded.Length > 0)
         {
             LastEncodedBytes = encoded.Length;
@@ -73,17 +71,6 @@ internal sealed class AudioSource : IAudioSource, IDisposable
                 : (uint)sample.Length;
             OnAudioSourceEncodedSample.Invoke(durationRtpUnits, encoded);
         }
-    }
-
-    /// <summary>Duplicates each mono sample into <paramref name="channels"/> interleaved channels.</summary>
-    private static short[] Upmix(short[] mono, int channels)
-    {
-        var interleaved = new short[mono.Length * channels];
-        for (int i = 0, o = 0; i < mono.Length; i++)
-        {
-            for (int c = 0; c < channels; c++) interleaved[o++] = mono[i];
-        }
-        return interleaved;
     }
 
     public void Dispose()

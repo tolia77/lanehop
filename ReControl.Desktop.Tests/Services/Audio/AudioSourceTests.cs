@@ -8,11 +8,10 @@ using SIPSorceryMedia.Abstractions;
 namespace ReControl.Desktop.Tests.Services.Audio;
 
 /// <summary>
-/// The WebRTC Opus format is always declared stereo (<c>opus/48000/2</c>), so SIPSorcery's
-/// encoder treats its input as interleaved L/R. The capture contract is 48 kHz mono, 960
-/// samples per 20 ms frame. Fed as-is, each packet carried only 10 ms of audio at double pitch
-/// while the RTP timestamp advanced 20 ms — the browser concealed the other half, which was
-/// heard as constant crackling on both the fake tone and real capture.
+/// The WebRTC Opus format is always declared stereo (<c>opus/48000/2</c>), while capture is
+/// 48 kHz mono, 960 samples per 20 ms frame. Whether SIPSorcery's encoder wants mono or
+/// interleaved L/R has changed between releases. Getting it wrong puts 10 or 40 ms of audio in
+/// a packet whose RTP timestamp advances 20 ms, which is heard as constant crackling.
 /// </summary>
 public class AudioSourceTests
 {

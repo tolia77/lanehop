@@ -1,6 +1,6 @@
 // IMPORTANT: FFmpeg-avoidance constraint.
 // This file constructs CommandDispatcher with screenCapture: null. FFmpeg native libs
-// (avcodec-61.dll, etc.) are loaded ONLY when FFmpegVideoEncoder / FFmpegVideoSource are
+// (avcodec-62.dll, etc.) are loaded ONLY when FFmpegVideoEncoder / FFmpegVideoSource are
 // instantiated, which happens inside WebRtcService offer-handling methods (~line 358/516).
 // The ctor itself does NOT trigger any FFmpeg native init.
 //
