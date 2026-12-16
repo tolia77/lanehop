@@ -11,6 +11,7 @@ public class LinuxAudioStderrClassifierTests
     [InlineData("pa_context_connect() failed: Connection refused")]
     [InlineData("CONNECTION FAILURE: timeout")]
     [InlineData("error: failed to connect: Host is down")]
+    [InlineData("error: pw_context_connect() failed: Host is down")]
     public void ServerUnreachable(string line)
     {
         Assert.Equal(AudioUnavailableReason.AudioServiceUnavailable, LinuxAudioStderrClassifier.Classify(new[] { line }));
