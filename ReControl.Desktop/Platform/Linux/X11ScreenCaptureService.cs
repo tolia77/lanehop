@@ -119,6 +119,11 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
             return;
         }
 
+        // Both sides are attached once the server has processed the request, so mark the segment
+        // for removal now: the kernel frees it when the last side detaches, even after a crash.
+        X11Interop.XSync(_display, false);
+        X11Interop.shmctl(_shmInfo.shmid, X11Interop.IPC_RMID, IntPtr.Zero);
+
         _useShmCapture = true;
         _log.Info("X11ScreenCapture: XShm initialized successfully");
     }
@@ -187,7 +192,6 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
         {
             X11Interop.XShmDetach(_display, ref _shmInfo);
             X11Interop.shmdt(_shmInfo.shmaddr);
-            X11Interop.shmctl(_shmInfo.shmid, X11Interop.IPC_RMID, IntPtr.Zero);
             X11Interop.XDestroyImage(_shmImage);
             _shmImage = IntPtr.Zero;
         }
