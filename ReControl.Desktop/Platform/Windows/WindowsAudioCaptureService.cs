@@ -26,6 +26,8 @@ namespace ReControl.Desktop.Platform.Windows;
 /// <see cref="StartTimeoutMs"/>; failures become <c>Unavailable(reason)</c> (R45-04).</item>
 /// <item>Device changes: follows the default render device and recovers from a lost device
 /// on the next default-device change (R45-05).</item>
+/// <item>Freeze: <see cref="LoopbackStallDetector"/> restarts a capture that delivers nothing while
+/// the device's own meter shows sound; the silence filler hides this from the controller.</item>
 /// <item>Locks: <c>_lifecycle</c> serializes Start/Stop/restart; <c>_emitLock</c> serializes
 /// frame emission (assembler pushes and silence) so no frame is emitted after a session is
 /// torn down; <c>_raiseLock</c> orders StatusChanged events. StatusChanged is never raised
@@ -50,12 +52,15 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
     private readonly object _statusLock = new();
     private readonly SilenceGapWatchdog _watchdog = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly LoopbackStallDetector _stall = new();
     private readonly byte[] _silenceFrame = new byte[PcmFrameAssembler.BytesPerFrame];
 
     private bool _started;
     private bool _disposed;
     private Session? _session;
     private Timer? _watchdogTimer;
+    private Timer? _stallTimer;
+    private int _stallCheckRunning;
     private Timer? _restartTimer;
     private MMDeviceEnumerator? _enumerator;
     private MMDeviceNotificationClient? _notifications;
@@ -163,23 +168,28 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
             session.Active = true;
         }
         _watchdogTimer ??= new Timer(OnWatchdogTick, null, WatchdogTickMs, WatchdogTickMs);
+        _stallTimer ??= new Timer(OnStallTick, null, LoopbackStallDetector.CheckIntervalMs, LoopbackStallDetector.CheckIntervalMs);
         _log.Info($"WindowsAudioCaptureService: capturing '{session.DeviceName}' ({session.FormatDescription})");
         return status;
     }
 
-    private void CloseSessionLocked()
+    private void CloseSessionLocked(bool wedged = false)
     {
         var session = _session;
         _session = null;
 
         _watchdogTimer?.Dispose();
         _watchdogTimer = null;
+        _stallTimer?.Dispose();
+        _stallTimer = null;
 
         if (session == null) return;
         // Deactivate under _emitLock: waits for any in-flight emission, and guarantees no frame
         // from this session is emitted afterwards.
         lock (_emitLock) session.Active = false;
-        session.Dispose();
+        // Disposing joins the capture thread, which may never return if the capture is wedged.
+        if (wedged) Task.Run(session.Dispose);
+        else session.Dispose();
     }
 
     private (Session? Session, AudioCaptureStatus Status) CreateSession()
@@ -284,7 +294,10 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
         }
     }
 
-    private void RestartOnNewDefault()
+    private void RestartOnNewDefault() =>
+        Restart("default render device changed, restarting capture", wedged: false);
+
+    private void Restart(string why, bool wedged, Session? onlyIf = null)
     {
         long seq = 0;
         try
@@ -293,8 +306,10 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
             try
             {
                 if (!_started || _disposed) return;
-                _log.Info("WindowsAudioCaptureService: default render device changed, restarting capture");
-                CloseSessionLocked();
+                if (onlyIf != null && !ReferenceEquals(_session, onlyIf)) return;
+                if (wedged) _log.Warning($"WindowsAudioCaptureService: {why}");
+                else _log.Info($"WindowsAudioCaptureService: {why}");
+                CloseSessionLocked(wedged);
                 seq = SetStatus(OpenSessionLocked());
             }
             finally
@@ -304,7 +319,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
         }
         catch (Exception ex)
         {
-            _log.Error("WindowsAudioCaptureService: restart on device change failed", ex);
+            _log.Error("WindowsAudioCaptureService: restarting capture failed", ex);
         }
 
         RaiseStatus(seq);
@@ -354,6 +369,7 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
             {
                 if (!session.Active || e.BytesRecorded <= 0) return;
                 _watchdog.NoteData(_clock.ElapsedMilliseconds);
+                _stall.NoteData();
                 session.Assembler.Push(e.Buffer.AsSpan(0, e.BytesRecorded), EmitFrame);
             }
         }
@@ -378,6 +394,27 @@ internal sealed class WindowsAudioCaptureService : IAudioCaptureService
         catch (Exception ex)
         {
             _hotLog.Error("wasapi.watchdog", "WindowsAudioCaptureService: silence watchdog failed", ex);
+        }
+    }
+
+    private void OnStallTick(object? state)
+    {
+        if (Interlocked.Exchange(ref _stallCheckRunning, 1) == 1) return;
+        try
+        {
+            var session = _session;
+            if (session is not { Active: true }) return;
+            if (!_stall.Check(_clock.ElapsedMilliseconds, session.Device.AudioMeterInformation.MasterPeakValue)) return;
+            Task.Run(() => Restart("sound is playing but capture delivers nothing, restarting capture", wedged: true, onlyIf: session));
+        }
+        catch (Exception ex)
+        {
+            // Also reached when the device is released during the check.
+            if (_session is { Active: true }) _hotLog.Error("wasapi.stall", "WindowsAudioCaptureService: stall check failed", ex);
+        }
+        finally
+        {
+            Volatile.Write(ref _stallCheckRunning, 0);
         }
     }
 
