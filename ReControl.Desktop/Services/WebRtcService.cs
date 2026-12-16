@@ -445,12 +445,20 @@ public sealed class WebRtcService : IDisposable
             _ = SendSignalSafe(System.Text.Json.JsonSerializer.Serialize(payload));
         };
 
-        _pc.onconnectionstatechange += (state) =>
+        var peer = _pc;
+        peer.onconnectionstatechange += (state) =>
         {
+            // A dropped peer keeps reporting while it shuts down, even "connected" again. Acting on
+            // that would stream to a dead peer or stop the one that replaced it.
+            if (!ReferenceEquals(peer, _pc))
+            {
+                _log.Info($"WebRtcService: ignoring state {state} from a dropped connection");
+                return;
+            }
             _log.Info($"WebRtcService: connection state -> {state}");
             if (state == RTCPeerConnectionState.connected)
             {
-                TryStep("video.start", StartCaptureLoop);
+                TryStep("video.start", () => StartCaptureLoop(peer));
                 TryStep("audio.connected", _audio.OnPeerConnected);
             }
             else if (state == RTCPeerConnectionState.disconnected ||
@@ -636,10 +644,16 @@ public sealed class WebRtcService : IDisposable
     }
 
     // Thin locked wrapper — serializes callers via _captureLock.
-    internal void StartCaptureLoop()
+    // forPeer is checked under the lock: teardown clears _pc before it stops the loop, so a late
+    // "connected" from a dropped peer can never leave a loop running.
+    internal void StartCaptureLoop(RTCPeerConnection? forPeer = null)
     {
         _captureLock.Wait();
-        try { StartCaptureLoopCore(); }
+        try
+        {
+            if (forPeer != null && !ReferenceEquals(forPeer, _pc)) return;
+            StartCaptureLoopCore();
+        }
         finally { _captureLock.Release(); }
     }
 
@@ -948,6 +962,10 @@ public sealed class WebRtcService : IDisposable
 
     private void CleanupPeerConnection()
     {
+        // First, so state changes raised from here on are recognised as coming from a dropped peer.
+        var pc = _pc;
+        _pc = null;
+
         TryStep("video.stop", () => StopCaptureLoop(wait: true));
         TryStep("audio.disconnected", _audio.OnPeerDisconnected);
         TryStep("audio.detach", _audio.DetachSource);
@@ -1012,10 +1030,8 @@ public sealed class WebRtcService : IDisposable
             }
             TryStep("audio.dispose", audioSource.Dispose);
         }
-        if (_pc != null)
+        if (pc != null)
         {
-            var pc = _pc;
-            _pc = null;
             TryStep("pc.close", () => { pc.close(); pc.Dispose(); });
         }
     }

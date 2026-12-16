@@ -1,6 +1,7 @@
 using FluentAssertions;
 using ReControl.Desktop.Services;
 using ReControl.Desktop.Services.Interfaces;
+using SIPSorcery.Net;
 
 namespace ReControl.Desktop.Tests.Services.Video;
 
@@ -25,6 +26,20 @@ public class CaptureLoopTeardownTests
         }
 
         public void Dispose() { }
+    }
+
+    [Fact]
+    public void A_late_connected_from_a_dropped_peer_does_not_start_the_loop()
+    {
+        var capture = new BlockingCapture();
+        capture.Release.Set();
+        var service = new WebRtcService(new LogService("error"), _ => Task.CompletedTask, screenCapture: capture);
+        using var dropped = new RTCPeerConnection(null);
+
+        service.StartCaptureLoop(dropped);
+
+        try { capture.InFrame.Wait(300).Should().BeFalse("that peer is no longer the current one"); }
+        finally { service.Stop(); }
     }
 
     [Fact]
