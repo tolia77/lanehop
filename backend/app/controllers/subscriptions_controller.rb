@@ -248,7 +248,7 @@ class SubscriptionsController < ApplicationController
       "action"                => "subscribe",
       "amount"                => format("%d.%02d", plan.monthly_price / 100, plan.monthly_price % 100),
       "currency"              => "UAH",
-      "description"           => "ReControl #{plan.name.capitalize} — monthly",
+      "description"           => "Lanehop #{plan.name.capitalize} — monthly",
       "order_id"              => subscription.id,
       # LiqPay requires "YYYY-MM-DD HH:MM:SS" in UTC (not ISO-8601 — it rejects the
       # "T"/offset with err_code "Wrong date format. Use 2016-12-31 00:00:00").

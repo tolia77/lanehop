@@ -3,7 +3,7 @@ version: '3.8'
 services:
   web:
     build: .
-    image: recontrol_backend
+    image: backend
     ports:
       - "${PORT:-80}:${PORT:-80}"
     env_file: .env.production

@@ -72,7 +72,7 @@ module Scenarios
       hints = guidance || LINUX_GUIDANCE
 
       <<~PROMPT.strip
-        You generate diagnostic scenario drafts for ReControl operators managing
+        You generate diagnostic scenario drafts for operators managing
         remote endpoints. Each draft is a JSON object with `name`, `description`,
         and a `command_steps` array (1–20 steps). Each step has `binary`, `args`
         (array), `cwd`, and `description`.

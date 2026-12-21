@@ -1,12 +1,12 @@
 # Idempotent audit seed for the isolated frontend audit stack.
 #
 # Baked-in credentials (deterministic, committed, non-secret):
-#   email:    audit-admin@recontrol.local
+#   email:    audit-admin@audit.local
 #   password: AuditAdmin123!
 #   role:     admin
 #
 # These credentials are safe to commit because this seed runs ONLY against
-# the isolated audit DB (recontrol_backend_audit) brought up by
+# the isolated audit DB (backend_audit) brought up by
 # docker-compose.audit.yml — a throwaway, local-only database with no
 # production data.
 #
@@ -17,7 +17,7 @@
 # --- Admin user ---
 # Plan is auto-assigned before_validation (default "free"); Plan.free must
 # exist (loaded by db:seed before this file runs via the audit_init service).
-admin = User.find_or_initialize_by(email: "audit-admin@recontrol.local")
+admin = User.find_or_initialize_by(email: "audit-admin@audit.local")
 unless admin.persisted?
   admin.username = "auditadmin"
   admin.password = "AuditAdmin123!"
@@ -47,4 +47,4 @@ subscription.update!(
   period_end: 1.month.from_now,
 )
 
-puts "Audit seed complete: audit-admin@recontrol.local / AuditAdmin123!"
+puts "Audit seed complete: audit-admin@audit.local / AuditAdmin123!"

@@ -56,7 +56,7 @@ RSpec.describe LiqPayClient do
         "action"               => "subscribe",
         "amount"               => "199.00",
         "currency"             => "UAH",
-        "description"          => "ReControl Pro — monthly",
+        "description"          => "Lanehop Pro — monthly",
         "order_id"             => "order-abc-123",
         "subscribe_periodicity" => "month"
       }

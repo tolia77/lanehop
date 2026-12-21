@@ -1,7 +1,7 @@
 # Isolated audit container stack for the frontend audit.
 #
 # Fully isolated from the dev stack:
-#   - Own Postgres DB (recontrol_backend_audit) and volume (postgres_data_audit)
+#   - Own Postgres DB (backend_audit) and volume (postgres_data_audit)
 #   - Rails web on host port 3013 (dev uses 3003)
 #   - audit_init service auto-runs db:prepare + db:seed + audit:seed
 #
@@ -12,7 +12,7 @@
 #   docker compose -f docker-compose.audit.yml down -v
 #
 # The operator provides nothing and seeds nothing manually.
-# Baked-in credentials: audit-admin@recontrol.local / AuditAdmin123!
+# Baked-in credentials: audit-admin@audit.local / AuditAdmin123!
 
 services:
   web:
@@ -28,7 +28,7 @@ services:
     env_file: .env.development
     environment:
       RAILS_ENV: development
-      DB_DEV_NAME: recontrol_backend_audit
+      DB_DEV_NAME: backend_audit
       DB_DEV_HOST: db
       DB_TEST_HOST: db
       DB_DEV_USER: postgres
@@ -52,7 +52,7 @@ services:
     env_file: .env.development
     environment:
       RAILS_ENV: development
-      DB_DEV_NAME: recontrol_backend_audit
+      DB_DEV_NAME: backend_audit
       DB_DEV_HOST: db
       DB_TEST_HOST: db
       DB_DEV_USER: postgres
@@ -73,7 +73,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postpass
-      POSTGRES_DB: recontrol_backend_audit
+      POSTGRES_DB: backend_audit
     volumes:
       - postgres_data_audit:/var/lib/postgresql
 
