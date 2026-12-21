@@ -22,8 +22,7 @@ public enum AudioUnavailableReason
 }
 
 /// <summary>
-/// Capture status relayed to the browser as <c>webrtc.audio_status</c>
-/// (specs/001-audio-streaming/contracts/audio-commands.md). A reason is only meaningful
+/// Capture status relayed to the browser as <c>webrtc.audio_status</c>. A reason is only meaningful
 /// when the state is <see cref="AudioCaptureState.Unavailable"/>.
 /// </summary>
 public readonly record struct AudioCaptureStatus(AudioCaptureState State, AudioUnavailableReason Reason)

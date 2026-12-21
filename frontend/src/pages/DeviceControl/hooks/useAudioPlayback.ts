@@ -92,8 +92,6 @@ const errorName = (err: unknown) =>
  * Operator audio playback (Phase 47, US3): on/off intent, client-side volume
  * and mute, the off/starting/live/silent/failed indicator, reconnect resume,
  * and the session-exit stop that clears the desktop's remembered enable flag.
- *
- * Design: specs/001-audio-streaming/research.md R47-02..R47-13.
  */
 export function useAudioPlayback(opts: UseAudioPlaybackOptions): UseAudioPlaybackReturn {
   const { audioRef, setAudioNode, pcRef, connectionState, audioStatus } = opts;

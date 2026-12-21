@@ -96,8 +96,7 @@ export interface MainContentProps {
 }
 
 /**
- * Remote audio capture status reported by the desktop as `webrtc.audio_status`
- * (specs/001-audio-streaming/contracts/audio-commands.md). `reason` is only set
+ * Remote audio capture status reported by the desktop as `webrtc.audio_status`. `reason` is only set
  * when `state` is "unavailable" (e.g. "no_device", "not_supported").
  */
 export type AudioStatus = {
