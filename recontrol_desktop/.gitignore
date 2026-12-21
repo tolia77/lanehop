@@ -1,0 +1,53 @@
+## FFmpeg native binaries (download separately — see CLAUDE.md)
+ReControl.Desktop/ffmpeg/
+publish/ffmpeg/
+
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## Build results
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+## NuGet
+*.nupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+
+## Visual Studio
+.vs/
+*.csproj.user
+*.dbmdl
+*.jfm
+
+## Rider
+.idea/
+
+## OS
+.DS_Store
+Thumbs.db
+
+.vscode/
+publish/
+publish-win/
+publish-linux/
+dist/
+
+## GSD executor scratch (per-plan debug capture logs, not canonical evidence)
+.gsd-scratch/
+publish-vm/

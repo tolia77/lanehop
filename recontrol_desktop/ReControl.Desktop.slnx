@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ReControl.Desktop/ReControl.Desktop.csproj" />
+  <Project Path="ReControl.Desktop.Tests/ReControl.Desktop.Tests.csproj" />
+</Solution>

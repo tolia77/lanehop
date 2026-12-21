@@ -1,0 +1,628 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recontrol.local/schemas/files-ctl.schema.json",
+  "title": "FilesCtlProtocol",
+  "description": "files-ctl wire protocol: request/response envelopes and payloads for every command the web UI may invoke on the desktop client. Transferred as JSON over the 'files-ctl' WebRTC data channel. Covers request/response plus server-pushed event envelopes (status:'event') and the six transfer-control commands (files.upload.begin/complete, files.download.begin/complete, files.transfer.cancel, files.transfer.error).",
+
+  "type": "object",
+  "description:root": "Index object that references every named type in this schema so codegen (quicktype) walks into each $def and emits a class/interface for it. This object is NEVER serialized on the wire -- consumers use the individual types (FilesRequestEnvelope, FilesSuccessEnvelope, FilesErrorEnvelope, and the per-command request/response pairs).",
+  "additionalProperties": false,
+  "properties": {
+    "request": { "$ref": "#/$defs/FilesRequestEnvelope" },
+    "success": { "$ref": "#/$defs/FilesSuccessEnvelope" },
+    "errorEnvelope": { "$ref": "#/$defs/FilesErrorEnvelope" },
+    "error": { "$ref": "#/$defs/FilesError" },
+    "errorCode": { "$ref": "#/$defs/FilesErrorCode" },
+    "invalidNameReason": { "$ref": "#/$defs/InvalidNameReason" },
+    "fileEntry": { "$ref": "#/$defs/FileEntry" },
+    "filesListRootsRequest": { "$ref": "#/$defs/FilesListRootsRequest" },
+    "filesListRootsResponse": { "$ref": "#/$defs/FilesListRootsResponse" },
+    "filesListRequest": { "$ref": "#/$defs/FilesListRequest" },
+    "filesListResponse": { "$ref": "#/$defs/FilesListResponse" },
+    "filesMkdirRequest": { "$ref": "#/$defs/FilesMkdirRequest" },
+    "filesMkdirResponse": { "$ref": "#/$defs/FilesMkdirResponse" },
+    "filesRenameRequest": { "$ref": "#/$defs/FilesRenameRequest" },
+    "filesRenameResponse": { "$ref": "#/$defs/FilesRenameResponse" },
+    "filesDeleteRequest": { "$ref": "#/$defs/FilesDeleteRequest" },
+    "filesDeleteResponse": { "$ref": "#/$defs/FilesDeleteResponse" },
+    "filesMoveRequest": { "$ref": "#/$defs/FilesMoveRequest" },
+    "filesMoveResponse": { "$ref": "#/$defs/FilesMoveResponse" },
+    "filesCopyRequest": { "$ref": "#/$defs/FilesCopyRequest" },
+    "filesCopyResponse": { "$ref": "#/$defs/FilesCopyResponse" },
+    "filesEventEnvelope": { "$ref": "#/$defs/FilesEventEnvelope" },
+    "filesUploadBeginRequest": { "$ref": "#/$defs/FilesUploadBeginRequest" },
+    "filesUploadBeginResponse": { "$ref": "#/$defs/FilesUploadBeginResponse" },
+    "filesUploadCompleteRequest": { "$ref": "#/$defs/FilesUploadCompleteRequest" },
+    "filesUploadCompleteResponse": { "$ref": "#/$defs/FilesUploadCompleteResponse" },
+    "filesDownloadBeginRequest": { "$ref": "#/$defs/FilesDownloadBeginRequest" },
+    "filesDownloadBeginResponse": { "$ref": "#/$defs/FilesDownloadBeginResponse" },
+    "filesTransferCancelRequest": { "$ref": "#/$defs/FilesTransferCancelRequest" },
+    "filesTransferCancelResponse": { "$ref": "#/$defs/FilesTransferCancelResponse" },
+    "filesDownloadCompletePayload": { "$ref": "#/$defs/FilesDownloadCompletePayload" },
+    "filesTransferErrorPayload": { "$ref": "#/$defs/FilesTransferErrorPayload" },
+    "nameConflictMode": { "$ref": "#/$defs/NameConflictMode" }
+  },
+
+  "$defs": {
+    "FilesErrorCode": {
+      "title": "FilesErrorCode",
+      "description": "Stable machine-readable error codes. Codes are frozen for the lifetime of the protocol; add new codes rather than repurposing old ones. Human-readable messages are produced from these codes by the frontend i18n layer. The transfer-pipeline codes (TRANSFER_NOT_FOUND, CANCELLED, STALLED, DISK_FULL) cover cancel races, stall pushes, and disk-full reports. The permission/path codes (PERMISSION_READ, PERMISSION_WRITE, SOURCE_GONE, DESTINATION_GONE, NAME_CONFLICT) split permission errors by direction and add explicit codes for missing source/destination and destination-name collisions so the frontend can render actionable dialogs without parsing free-text messages.",
+      "type": "string",
+      "enum": [
+        "ALLOWLIST_VIOLATION",
+        "INVALID_NAME",
+        "NOT_FOUND",
+        "PERMISSION_DENIED",
+        "PERMISSION_READ",
+        "PERMISSION_WRITE",
+        "SOURCE_GONE",
+        "DESTINATION_GONE",
+        "NAME_CONFLICT",
+        "IO_ERROR",
+        "INTERNAL_ERROR",
+        "UNKNOWN_COMMAND",
+        "TIMEOUT",
+        "MALFORMED_RESPONSE",
+        "CHANNEL_NOT_OPEN",
+        "DISPOSED",
+        "TRANSFER_NOT_FOUND",
+        "CANCELLED",
+        "STALLED",
+        "DISK_FULL"
+      ]
+    },
+
+    "NameConflictMode": {
+      "title": "NameConflictMode",
+      "description": "Name-conflict behavior for upload/move/copy commands.",
+      "type": "string",
+      "enum": ["fail", "replace", "skip", "keepBoth"]
+    },
+
+    "InvalidNameReason": {
+      "title": "InvalidNameReason",
+      "description": "Refinement of INVALID_NAME errors so the UI can render a specific reason without parsing free-text messages.",
+      "type": "string",
+      "enum": [
+        "RESERVED",
+        "ILLEGAL_CHAR",
+        "TOO_LONG",
+        "EMPTY",
+        "DOT_ONLY",
+        "TRAILING_SPACE_OR_DOT"
+      ]
+    },
+
+    "FilesError": {
+      "title": "FilesError",
+      "description": "Structured error object carried in FilesErrorEnvelope.error. Code is stable; message is a fallback string the backend may supply for developer logs (the frontend should key off code for user-facing text). Data is a free-form object whose shape depends on code (e.g., INVALID_NAME uses { reason: InvalidNameReason }).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "description": "Stable machine-readable identifier for the error class.",
+          "$ref": "#/$defs/FilesErrorCode"
+        },
+        "message": {
+          "description": "Fallback human-readable description for logs / debugging. Not a user-facing string.",
+          "type": "string"
+        },
+        "data": {
+          "description": "Optional structured context whose shape depends on code. For INVALID_NAME: { reason: InvalidNameReason }. For ALLOWLIST_VIOLATION: { path: string }. For IO_ERROR: { errno?: string }.",
+          "type": "object"
+        }
+      }
+    },
+
+    "FileEntry": {
+      "title": "FileEntry",
+      "description": "Metadata for a single file or directory within an allowlisted root.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path", "isDirectory", "sizeBytes", "modifiedUtc", "isHidden"],
+      "properties": {
+        "name": {
+          "description": "Base name of the entry (no path separators).",
+          "type": "string"
+        },
+        "path": {
+          "description": "Canonical absolute path of the entry as observed by the desktop after allowlist resolution.",
+          "type": "string"
+        },
+        "isDirectory": {
+          "description": "True if the entry is a directory, false for regular files. Symlinks that escape the allowlist are never returned.",
+          "type": "boolean"
+        },
+        "sizeBytes": {
+          "description": "Size in bytes. For directories, value is 0 and callers should ignore it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "modifiedUtc": {
+          "description": "Last-modified timestamp in ISO-8601 / RFC-3339 UTC form (e.g. 2026-04-24T08:25:31Z).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "isHidden": {
+          "description": "True if the entry is hidden per the host platform: FileAttributes.Hidden on Windows, leading dot on POSIX. Frontend filters these out by default and exposes a 'Show hidden files' toggle.",
+          "type": "boolean"
+        }
+      }
+    },
+
+    "FilesRequestEnvelope": {
+      "title": "FilesRequestEnvelope",
+      "description": "Every request sent from the frontend to the desktop on the files-ctl channel. id is a UUID chosen by the caller; the same id appears on the matching response envelope.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "command", "payload"],
+      "properties": {
+        "id": {
+          "description": "Caller-chosen correlation id (UUID v4 recommended).",
+          "type": "string",
+          "format": "uuid"
+        },
+        "command": {
+          "description": "Dot-namespaced command identifier, e.g. files.list.",
+          "type": "string"
+        },
+        "payload": {
+          "description": "Command-specific request payload. Shape depends on command.",
+          "type": "object"
+        }
+      }
+    },
+
+    "FilesSuccessEnvelope": {
+      "title": "FilesSuccessEnvelope",
+      "description": "Positive response envelope. result shape depends on the request command.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "result"],
+      "properties": {
+        "id": {
+          "description": "Same correlation id as the request.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "description": "Discriminator: always the literal string 'success' on this envelope.",
+          "type": "string",
+          "const": "success"
+        },
+        "result": {
+          "description": "Command-specific success result. May be null for commands whose response carries no data (e.g. files.delete).",
+          "type": ["object", "null"]
+        }
+      }
+    },
+
+    "FilesErrorEnvelope": {
+      "title": "FilesErrorEnvelope",
+      "description": "Negative response envelope. status is always 'error' and error carries the structured FilesError.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "error"],
+      "properties": {
+        "id": {
+          "description": "Same correlation id as the request.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "description": "Discriminator: always the literal string 'error' on this envelope.",
+          "type": "string",
+          "const": "error"
+        },
+        "error": {
+          "description": "Structured error describing why the request failed.",
+          "$ref": "#/$defs/FilesError"
+        }
+      }
+    },
+
+    "FilesListRootsRequest": {
+      "title": "FilesListRootsRequest",
+      "description": "Request payload for files.listRoots. No parameters.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FilesListRootsResponse": {
+      "title": "FilesListRootsResponse",
+      "description": "Response payload for files.listRoots. Returns the allowlisted roots the caller is permitted to browse.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["roots"],
+      "properties": {
+        "roots": {
+          "description": "Allowlisted roots exposed to the browser. Each entry is presented as a FileEntry with isDirectory=true.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileEntry" }
+        }
+      }
+    },
+
+    "FilesListRequest": {
+      "title": "FilesListRequest",
+      "description": "Request payload for files.list. Lists immediate children of path (non-recursive).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Absolute canonical path to list. Must resolve inside an allowlisted root after symlink resolution.",
+          "type": "string"
+        }
+      }
+    },
+    "FilesListResponse": {
+      "title": "FilesListResponse",
+      "description": "Response payload for files.list. Mirrors the requested path and carries the enumerated entries.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "entries"],
+      "properties": {
+        "path": {
+          "description": "Canonical path that was listed. Echoes the request after canonicalization.",
+          "type": "string"
+        },
+        "entries": {
+          "description": "Direct children of path. Does not include '.' or '..'. Sort order is unspecified; the UI sorts client-side.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileEntry" }
+        }
+      }
+    },
+
+    "FilesMkdirRequest": {
+      "title": "FilesMkdirRequest",
+      "description": "Request payload for files.mkdir. Creates a single new subdirectory inside parentPath.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parentPath", "name"],
+      "properties": {
+        "parentPath": {
+          "description": "Absolute canonical path of the parent directory. Must resolve inside an allowlisted root.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of the new directory. Must pass name validation (no reserved names, no illegal chars).",
+          "type": "string"
+        }
+      }
+    },
+    "FilesMkdirResponse": {
+      "title": "FilesMkdirResponse",
+      "description": "Response payload for files.mkdir. Returns the path of the newly created directory.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Canonical path of the created directory.",
+          "type": "string"
+        }
+      }
+    },
+
+    "FilesRenameRequest": {
+      "title": "FilesRenameRequest",
+      "description": "Request payload for files.rename. Renames path to a sibling with newName; does not move across directories.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "newName"],
+      "properties": {
+        "path": {
+          "description": "Absolute canonical path of the entry to rename.",
+          "type": "string"
+        },
+        "newName": {
+          "description": "New base name (no path separators). Must pass name validation.",
+          "type": "string"
+        }
+      }
+    },
+    "FilesRenameResponse": {
+      "title": "FilesRenameResponse",
+      "description": "Response payload for files.rename. Returns the new canonical path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Canonical path of the entry after rename.",
+          "type": "string"
+        }
+      }
+    },
+
+    "FilesDeleteRequest": {
+      "title": "FilesDeleteRequest",
+      "description": "Request payload for files.delete. Deletes a file or empty directory; recursive deletion is not supported.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Absolute canonical path to delete.",
+          "type": "string"
+        }
+      }
+    },
+    "FilesDeleteResponse": {
+      "title": "FilesDeleteResponse",
+      "description": "Response payload for files.delete. No fields; an empty object indicates success.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+
+    "FilesMoveRequest": {
+      "title": "FilesMoveRequest",
+      "description": "Request payload for files.move. Moves src to dst; both must resolve inside allowlisted roots.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src", "dst", "mode"],
+      "properties": {
+        "src": {
+          "description": "Absolute canonical source path.",
+          "type": "string"
+        },
+        "dst": {
+          "description": "Absolute canonical destination path. Parent must exist.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Conflict behavior when destination name already exists.",
+          "$ref": "#/$defs/NameConflictMode"
+        }
+      }
+    },
+    "FilesMoveResponse": {
+      "title": "FilesMoveResponse",
+      "description": "Response payload for files.move. Echoes the resolved src and dst.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src", "dst"],
+      "properties": {
+        "src": { "type": "string", "description": "Canonical source path as it was at request time." },
+        "dst": { "type": "string", "description": "Canonical destination path after the move." }
+      }
+    },
+
+    "FilesCopyRequest": {
+      "title": "FilesCopyRequest",
+      "description": "Request payload for files.copy. Copies a single file from src to dst. Directory copy is not supported.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src", "dst", "mode"],
+      "properties": {
+        "src": {
+          "description": "Absolute canonical source path (file, not directory).",
+          "type": "string"
+        },
+        "dst": {
+          "description": "Absolute canonical destination path. Parent must exist.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Conflict behavior when destination name already exists.",
+          "$ref": "#/$defs/NameConflictMode"
+        }
+      }
+    },
+    "FilesCopyResponse": {
+      "title": "FilesCopyResponse",
+      "description": "Response payload for files.copy. Echoes the resolved src and dst.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src", "dst"],
+      "properties": {
+        "src": { "type": "string", "description": "Canonical source path." },
+        "dst": { "type": "string", "description": "Canonical destination path of the created copy." }
+      }
+    },
+
+    "FilesEventEnvelope": {
+      "title": "FilesEventEnvelope",
+      "description": "Server-pushed event envelope. Distinguished from request/response envelopes by status:'event'. Used for files.download.complete and files.transfer.error. The frontend's FilesChannelClient dispatches these to listeners registered by command name (NOT correlated by id).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "command", "payload"],
+      "properties": {
+        "status":  { "type": "string", "const": "event" },
+        "command": { "type": "string", "description": "Event identifier, e.g. 'files.download.complete' or 'files.transfer.error'." },
+        "payload": { "type": "object", "description": "Event-specific payload. Shape depends on command." }
+      }
+    },
+
+    "FilesUploadBeginRequest": {
+      "title": "FilesUploadBeginRequest",
+      "description": "Request payload for files.upload.begin. Reserves a transferId on the desktop side for an upload (browser->desktop) and returns the .partial path that will receive bytes over the files-data channel.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parentPath", "name", "size", "mode"],
+      "properties": {
+        "parentPath": {
+          "description": "Absolute canonical path of the parent directory. Must resolve inside an allowlisted root.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Final base name of the uploaded file (no path separators). Must pass name validation.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Total size of the file in bytes as known to the browser. Used by the desktop to decide on disk-space and to verify completion.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "mode": {
+          "description": "Conflict behavior when destination name already exists.",
+          "$ref": "#/$defs/NameConflictMode"
+        }
+      }
+    },
+    "FilesUploadBeginResponse": {
+      "title": "FilesUploadBeginResponse",
+      "description": "Response payload for files.upload.begin. Returns the desktop-allocated transferId and the .partial path the desktop will write incoming chunks to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "partialPath"],
+      "properties": {
+        "transferId": {
+          "description": "Unsigned 32-bit identifier allocated by the desktop. The browser MUST echo this in every chunk header on files-data and in any subsequent files.upload.complete / files.transfer.cancel for this transfer.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "partialPath": {
+          "description": "Canonical absolute path of the .partial file the desktop will write into. Renamed to the final name on files.upload.complete.",
+          "type": "string"
+        }
+      }
+    },
+
+    "FilesUploadCompleteRequest": {
+      "title": "FilesUploadCompleteRequest",
+      "description": "Request payload for files.upload.complete. Signals that all bytes have been sent on files-data. The desktop verifies the .partial size matches expectedBytes, then renames .partial to the final name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "expectedBytes"],
+      "properties": {
+        "transferId": {
+          "description": "Identifier returned by the matching files.upload.begin response.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "expectedBytes": {
+          "description": "Total bytes the browser sent on files-data for this transfer. Desktop rejects if .partial size differs.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "FilesUploadCompleteResponse": {
+      "title": "FilesUploadCompleteResponse",
+      "description": "Response payload for files.upload.complete. Returns the canonical path of the final file after the .partial -> final rename.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Canonical absolute path of the finalized file.",
+          "type": "string"
+        }
+      }
+    },
+
+    "FilesDownloadBeginRequest": {
+      "title": "FilesDownloadBeginRequest",
+      "description": "Request payload for files.download.begin. Asks the desktop to start streaming the bytes of path over files-data. The desktop allocates a transferId and begins sending chunks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Absolute canonical path of the file to download. Must resolve inside an allowlisted root and must be a regular file.",
+          "type": "string"
+        }
+      }
+    },
+    "FilesDownloadBeginResponse": {
+      "title": "FilesDownloadBeginResponse",
+      "description": "Response payload for files.download.begin. Returns the desktop-allocated transferId, total size, and base name so the browser can preallocate buffers and surface filename in UI.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "size", "name"],
+      "properties": {
+        "transferId": {
+          "description": "Unsigned 32-bit identifier allocated by the desktop. Every files-data chunk header will carry this id.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "size": {
+          "description": "Total size of the file in bytes as observed by the desktop at request time.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Base name of the file (no path separators). Used by the browser to suggest a Save-As filename.",
+          "type": "string"
+        }
+      }
+    },
+
+    "FilesTransferCancelRequest": {
+      "title": "FilesTransferCancelRequest",
+      "description": "Request payload for files.transfer.cancel. Aborts an in-flight upload or download identified by transferId. Idempotent: cancelling an already-finished or already-cancelled transfer returns success.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "reason"],
+      "properties": {
+        "transferId": {
+          "description": "Identifier of the transfer to cancel, as returned by files.upload.begin or files.download.begin.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "reason": {
+          "description": "Why the cancel is being issued. Pinned at schema level to prevent drift; receivers MAY treat unknown values as 'user'.",
+          "type": "string",
+          "enum": ["user", "disconnect", "stalled", "desktop_error"]
+        }
+      }
+    },
+    "FilesTransferCancelResponse": {
+      "title": "FilesTransferCancelResponse",
+      "description": "Response payload for files.transfer.cancel. No fields; an empty object indicates success.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+
+    "FilesDownloadCompletePayload": {
+      "title": "FilesDownloadCompletePayload",
+      "description": "Payload for the files.download.complete server-pushed event. Sent by the desktop on the files-ctl channel after the last chunk for transferId has been written to files-data, so the browser knows when to finalize / save the assembled bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "totalBytes"],
+      "properties": {
+        "transferId": {
+          "description": "Identifier of the download that just finished.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "totalBytes": {
+          "description": "Total bytes streamed. Browser uses this to verify reassembly length.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "FilesTransferErrorPayload": {
+      "title": "FilesTransferErrorPayload",
+      "description": "Payload for the files.transfer.error server-pushed event. Sent by the desktop when an in-flight transfer fails (stall, IO error, disk full, etc). The frontend dispatches by command name and matches transferId to the active transfer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "error"],
+      "properties": {
+        "transferId": {
+          "description": "Identifier of the transfer that failed.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "error": {
+          "description": "Structured FilesError describing the failure (typical codes: STALLED, IO_ERROR, DISK_FULL, INTERNAL_ERROR).",
+          "$ref": "#/$defs/FilesError"
+        }
+      }
+    }
+  }
+}
