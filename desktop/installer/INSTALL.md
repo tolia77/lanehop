@@ -27,11 +27,11 @@ checklist on clean VMs.
 | .NET SDK | 10.x | `dotnet --version` must report `10.x.xxx` |
 | Inno Setup 6 | 6.x | Default install path: `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` |
 | PowerShell | 5.1+ | Included in Windows 10/11 |
-| Internet access | — | `build-windows.ps1` downloads FFmpeg 7.1 LGPL shared DLLs on first run |
+| Internet access | — | `build-windows.ps1` downloads FFmpeg 8.1 LGPL shared DLLs on first run |
 
-The script fetches FFmpeg from the BtbN stable permalink
-(`ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip`) automatically. On subsequent runs it
-skips the download if `avcodec-61.dll` is already present in `Desktop/ffmpeg/`.
+The script fetches a pinned BtbN FFmpeg 8.1 build automatically and verifies its checksum
+(URL and SHA-256 are in `scripts/fetch-ffmpeg-win.ps1`). On subsequent runs it
+skips the download if `avcodec-62.dll` is already present in `Desktop/ffmpeg/`.
 
 ### Linux (produces `.deb`, `.rpm`, `.tar.gz`)
 
@@ -47,7 +47,7 @@ skips the download if `avcodec-61.dll` is already present in `Desktop/ffmpeg/`.
 | fpm | 1.17.0+ | `gem install fpm` |
 | rpmbuild | — | `sudo apt install rpm` (Ubuntu/Debian) or `sudo dnf install rpm-build` (Fedora/RHEL) |
 | curl | — | Included in most distros |
-| Internet access | — | `build-linux.sh` downloads FFmpeg 7.1 LGPL shared `.so` files on first run |
+| Internet access | — | `build-linux.sh` downloads FFmpeg 8.1 LGPL shared `.so` files on every run |
 
 ---
 
@@ -62,9 +62,9 @@ Run from a PowerShell prompt inside `desktop/`:
 ```
 
 The script:
-1. Downloads FFmpeg 7.1 LGPL shared DLLs into `Desktop/ffmpeg/` (skip if already present).
+1. Downloads FFmpeg 8.1 LGPL shared DLLs into `Desktop/ffmpeg/` (skip if already present).
 2. Runs `dotnet publish -c Release -r win-x64 --self-contained -o publish-win`.
-3. Verifies self-containment (`coreclr.dll`, `ffmpeg/avcodec-61.dll`, `appsettings.json` all present).
+3. Verifies self-containment (`coreclr.dll`, `ffmpeg/avcodec-62.dll`, `appsettings.json` all present).
 4. Compiles the Inno Setup script → `dist/Lanehop-Setup-x64.exe`.
 5. Prints the path, size, and SHA-256 of the produced `.exe`.
 
@@ -77,7 +77,7 @@ bash scripts/build-linux.sh
 ```
 
 The script:
-1. Downloads FFmpeg 7.1 LGPL shared `.so` files into `Desktop/ffmpeg/` (skip if already present).
+1. Downloads FFmpeg 8.1 LGPL shared `.so` files into `Desktop/ffmpeg/`, replacing any already there.
 2. Runs `dotnet publish -c Release -r linux-x64 --self-contained -o publish-linux`.
 3. Applies defensive guards: `chmod +x publish-linux/Lanehop` (A2); flattens
    `runtimes/linux-x64/native/*.so*` into the publish root (A3 — Skia/HarfBuzz).
