@@ -42,8 +42,8 @@ export const fileManager = {
   emptyAllowlist: {
     title: "No shared folders",
     description:
-      "No folders are currently shared from the remote desktop. Ask the desktop user to add folders in ReControl Desktop Settings.",
-    cta: "Open ReControl Desktop Settings",
+      "No folders are currently shared from the remote desktop. Ask the desktop user to add folders in the desktop app's settings.",
+    cta: "Open desktop app settings",
     ctaTooltip: "This must be done on the remote computer.",
   },
   dropZone: {
@@ -180,7 +180,7 @@ export const fileManager = {
       TRANSFER_NOT_FOUND: "Transfer no longer active.",
       CANCELLED: "Transfer cancelled.",
       UNKNOWN_COMMAND:
-        "This version of ReControl Desktop does not support that command.",
+        "This version of the desktop app does not support that command.",
       TIMEOUT: "The remote computer did not respond in time.",
       MALFORMED_RESPONSE: "The remote response was malformed.",
     },

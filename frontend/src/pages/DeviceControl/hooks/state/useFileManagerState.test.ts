@@ -19,7 +19,7 @@ const DEVICE_ID = "device-abc-123";
 
 /** Build the storage key exactly as the SUT does. */
 function key(deviceId: string, field: string): string {
-  return `recontrol.fm.v1.${deviceId}.${field}`;
+  return `fm.v1.${deviceId}.${field}`;
 }
 
 afterEach(() => {
@@ -176,7 +176,7 @@ describe("useFileManagerState — empty deviceId", () => {
 // ---------------------------------------------------------------------------
 
 describe("useFileManagerState — setters write to localStorage", () => {
-  it("setSplitRatio writes recontrol.fm.v1.{deviceId}.splitRatio", () => {
+  it("setSplitRatio writes fm.v1.{deviceId}.splitRatio", () => {
     const { result } = renderHook(() => useFileManagerState(DEVICE_ID));
 
     act(() => {
@@ -202,7 +202,7 @@ describe("useFileManagerState — setters write to localStorage", () => {
     expect(localStorage.getItem(key(DEVICE_ID, "splitRatio"))).toBe("0.9");
   });
 
-  it("setShowHidden writes recontrol.fm.v1.{deviceId}.showHidden", () => {
+  it("setShowHidden writes fm.v1.{deviceId}.showHidden", () => {
     const { result } = renderHook(() => useFileManagerState(DEVICE_ID));
 
     act(() => {
@@ -218,7 +218,7 @@ describe("useFileManagerState — setters write to localStorage", () => {
     expect(localStorage.getItem(key(DEVICE_ID, "showHidden"))).toBe("false");
   });
 
-  it("setCurrentPath writes recontrol.fm.v1.{deviceId}.currentPath", () => {
+  it("setCurrentPath writes fm.v1.{deviceId}.currentPath", () => {
     const { result } = renderHook(() => useFileManagerState(DEVICE_ID));
 
     act(() => {
@@ -238,7 +238,7 @@ describe("useFileManagerState — setters write to localStorage", () => {
     expect(localStorage.getItem(key(DEVICE_ID, "currentPath"))).toBe("");
   });
 
-  it("setSort writes recontrol.fm.v1.{deviceId}.sort as JSON", () => {
+  it("setSort writes fm.v1.{deviceId}.sort as JSON", () => {
     const { result } = renderHook(() => useFileManagerState(DEVICE_ID));
 
     act(() => {
@@ -271,7 +271,7 @@ describe("useFileManagerState — setters write to localStorage", () => {
     expect(localStorage.getItem(key(DEVICE_ID, "rightPaneActive"))).toBe("");
   });
 
-  it("setRightPaneActive writes recontrol.fm.v1.{deviceId}.rightPaneActive", () => {
+  it("setRightPaneActive writes fm.v1.{deviceId}.rightPaneActive", () => {
     const { result } = renderHook(() => useFileManagerState(DEVICE_ID));
 
     act(() => {
@@ -351,9 +351,9 @@ describe("useFileManagerState — per-device keying", () => {
       result.current.setSplitRatio(0.4);
     });
 
-    expect(localStorage.getItem("recontrol.fm.v1.device-X.splitRatio")).toBe("0.4");
+    expect(localStorage.getItem("fm.v1.device-X.splitRatio")).toBe("0.4");
     // Unrelated device key must not be written
-    expect(localStorage.getItem("recontrol.fm.v1.device-Y.splitRatio")).toBeNull();
+    expect(localStorage.getItem("fm.v1.device-Y.splitRatio")).toBeNull();
   });
 });
 

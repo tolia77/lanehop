@@ -14,8 +14,8 @@ export const help = {
       title: "Getting started",
       items: [
         {
-          q: "What is ReControl?",
-          a: "ReControl lets you securely view and control your devices from anywhere—stream screens, send keyboard/mouse input, and run commands.",
+          q: "What is Lanehop?",
+          a: "Lanehop lets you securely view and control your devices from anywhere—stream screens, send keyboard/mouse input, and run commands.",
         },
         {
           q: "How do I create an account?",

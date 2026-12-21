@@ -319,7 +319,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   useEffect(() => {
     if (clipboardLastSyncAt == null || clipboardLastSyncAt === 0) return;
     if (!deviceId) return;
-    const key = `recontrol.clipboard.firstSyncToasted.${deviceId}`;
+    const key = `clipboard.firstSyncToasted.${deviceId}`;
     try {
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, "1");

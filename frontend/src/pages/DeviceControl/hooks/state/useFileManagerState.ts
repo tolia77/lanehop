@@ -16,7 +16,7 @@ const DEFAULT_STATE: FileManagerState = {
 };
 
 function storageKey(deviceId: string, field: keyof FileManagerState): string {
-  return `recontrol.fm.${STORAGE_VERSION}.${deviceId}.${field}`;
+  return `fm.${STORAGE_VERSION}.${deviceId}.${field}`;
 }
 
 function readField<T>(

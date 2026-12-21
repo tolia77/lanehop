@@ -33,7 +33,7 @@ function SiteHeader() {
           className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           onClick={() => setOpen(false)}
         >
-          <img src={logoFull} alt="ReControl" className="h-8 w-auto" />
+          <img src={logoFull} alt="Lanehop" className="h-8 w-auto" />
         </Link>
 
         {/* Desktop nav */}

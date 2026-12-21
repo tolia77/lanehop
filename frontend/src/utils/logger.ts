@@ -94,7 +94,7 @@ class FrontendLogger {
    *
    * No-op when the buffer is empty.
    */
-  download(filename = `recontrol-${Date.now()}.jsonl`): void {
+  download(filename = `lanehop-log-${Date.now()}.jsonl`): void {
     const liveCount = Math.min(this.count, RING_SIZE);
     if (liveCount === 0) return;
 
