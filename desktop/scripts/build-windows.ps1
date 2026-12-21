@@ -9,14 +9,14 @@
 #   - Inno Setup 6 installed at default location (or in ProgramFiles(x86))
 #   - Internet access for FFmpeg fetch (if ffmpeg/ DLLs not already present)
 #
-# Output: dist\ReControl-Setup-x64.exe
+# Output: dist\Lanehop-Setup-x64.exe
 
 $ErrorActionPreference = 'Stop'
 
 # Resolve repo root relative to this script's location (scripts/ -> desktop/)
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 
-Write-Host "=== ReControl Desktop Windows Build ==="
+Write-Host "=== Windows build ==="
 Write-Host "Repo root: $RepoRoot"
 
 # No config swapping needed: appsettings.json ships production values and
@@ -96,7 +96,7 @@ try {
 }
 
 # Confirm artifact
-$installerPath = Join-Path $distDir "ReControl-Setup-x64.exe"
+$installerPath = Join-Path $distDir "Lanehop-Setup-x64.exe"
 if (-not (Test-Path $installerPath)) {
     throw "Expected installer not found at $installerPath after ISCC run"
 }

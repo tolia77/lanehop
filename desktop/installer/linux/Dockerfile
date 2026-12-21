@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Build ReControl Desktop Linux installers (.deb / .rpm / .tar.gz) from any host
+# Build the Linux installers (.deb / .rpm / .tar.gz) from any host
 # that has Docker — including Windows with Docker Desktop. No local .NET / fpm /
 # rpm toolchain required.
 #

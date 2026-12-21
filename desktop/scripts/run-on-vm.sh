@@ -7,7 +7,7 @@
 # entirely from the host: it publishes for linux-x64, then drives the guest over
 # the QEMU guest agent (the VM has no sshd).
 #
-# The guest sees the repo through the virtiofs share (tag "recontrol"), so the
+# The guest sees the repo through the virtiofs share (tag "workspace"), so the
 # publish output is visible in the VM immediately — nothing is copied.
 #
 # Prerequisites:
@@ -24,13 +24,13 @@
 #
 # Config via environment:
 #   VM_NAME=debian13  GUEST_USER=test  GUEST_DISPLAY=:0
-#   GUEST_MOUNT=/mnt/recontrol  HOST_PORT=3003  CONFIGURATION=Release
+#   GUEST_MOUNT=/mnt/workspace  HOST_PORT=3003  CONFIGURATION=Release
 set -euo pipefail
 
 VM_NAME="${VM_NAME:-debian13}"
 GUEST_USER="${GUEST_USER:-test}"
 GUEST_DISPLAY="${GUEST_DISPLAY:-:0}"
-GUEST_MOUNT="${GUEST_MOUNT:-/mnt/recontrol}"
+GUEST_MOUNT="${GUEST_MOUNT:-/mnt/workspace}"
 HOST_PORT="${HOST_PORT:-3003}"
 CONFIGURATION="${CONFIGURATION:-Release}"
 
@@ -40,7 +40,7 @@ CSPROJ="$REPO_ROOT/Desktop/Desktop.csproj"
 PUBLISH_DIR="$REPO_ROOT/publish-vm"
 PUBLISH_NAME="publish-vm"
 GUEST_APP_DIR="$GUEST_MOUNT/$PUBLISH_NAME"
-GUEST_LOG="/tmp/recontrol-vm.out"
+GUEST_LOG="/tmp/vm-app.out"
 
 DO_BUILD=1
 DO_STOP_ONLY=0
@@ -72,7 +72,7 @@ done
 # script that silently runs the wrong thing.
 # ---------------------------------------------------------------------------
 
-GX_PY="$(mktemp "${TMPDIR:-/tmp}/recontrol-gx-XXXXXX.py")"
+GX_PY="$(mktemp "${TMPDIR:-/tmp}/vm-gx-XXXXXX.py")"
 trap 'rm -f "$GX_PY"' EXIT
 
 cat > "$GX_PY" <<'PYEOF'
@@ -189,7 +189,7 @@ HOST_IP="${HOST_IP:-192.168.122.1}"
 API_BASE_URL="http://${HOST_IP}:${HOST_PORT}"
 WS_URL="ws://${HOST_IP}:${HOST_PORT}/cable"
 
-echo "=== ReControl Desktop — run on VM ==="
+echo "=== Run on VM ==="
 echo "  Domain:   $VM_NAME  (guest user: $GUEST_USER, display: $GUEST_DISPLAY)"
 echo "  Backend:  $API_BASE_URL"
 echo "  Guest app dir: $GUEST_APP_DIR"
@@ -248,7 +248,7 @@ echo "=== Guest checks ==="
 if ! guest "test -f $GUEST_APP_DIR/Lanehop.dll && echo ok" 30 | grep -q ok; then
   echo "ERROR: $GUEST_APP_DIR/Lanehop.dll not visible inside the guest." >&2
   echo "       Is the virtiofs share mounted at $GUEST_MOUNT? In the guest:" >&2
-  echo "         mount -t virtiofs recontrol $GUEST_MOUNT" >&2
+  echo "         mount -t virtiofs workspace $GUEST_MOUNT" >&2
   exit 1
 fi
 echo "  publish output visible in guest — OK"

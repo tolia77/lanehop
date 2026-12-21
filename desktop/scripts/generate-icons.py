@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-generate-icons.py — Generate ReControl app icon set from the square brand mark.
+generate-icons.py — Generate the app icon set from the square brand mark.
 
 Source: frontend/src/assets/img/logo.svg (square mark; NOT logo-full*)
 Fallback: frontend/src/assets/img/logo.png (Pillow-only, if cairosvg
           Cairo native libs are unavailable on Windows — Pitfall 4).
 
 Outputs:
-  Desktop/Assets/recontrol.ico       — multi-size ICO (16/32/48/64/128/256)
-  Desktop/Assets/recontrol-{N}.png  — PNG set at 16/32/48/64/128/256/512 px
+  Desktop/Assets/app.ico       — multi-size ICO (16/32/48/64/128/256)
+  Desktop/Assets/app-{N}.png  — PNG set at 16/32/48/64/128/256/512 px
 
 Run from: desktop/ directory
   python scripts/generate-icons.py
@@ -42,7 +42,7 @@ try:
         png_bytes = cairosvg.svg2png(url=SVG_PATH, output_width=size, output_height=size)
         img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
         pngs[size] = img
-        out_path = os.path.join(OUT_ASSETS, f"recontrol-{size}.png")
+        out_path = os.path.join(OUT_ASSETS, f"app-{size}.png")
         img.save(out_path)
         print(f"  wrote {out_path}")
     svg_ok = True
@@ -76,12 +76,12 @@ if not svg_ok:
         resample = Image.LANCZOS
         img = src.resize((size, size), resample)
         pngs[size] = img
-        out_path = os.path.join(OUT_ASSETS, f"recontrol-{size}.png")
+        out_path = os.path.join(OUT_ASSETS, f"app-{size}.png")
         img.save(out_path)
         print(f"  wrote {out_path}")
 
 # Write multi-size ICO (16/32/48/64/128/256)
-ico_path = os.path.join(OUT_ASSETS, "recontrol.ico")
+ico_path = os.path.join(OUT_ASSETS, "app.ico")
 ico_images = [(s, s) for s in ico_sizes]
 pngs[ico_sizes[0]].save(
     ico_path,

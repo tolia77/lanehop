@@ -1,10 +1,10 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=ReControl Desktop
+Name=Lanehop
 Comment=Remote desktop control client
-Exec=/usr/lib/recontrol-desktop/Lanehop
-Icon=recontrol-desktop
+Exec=/usr/lib/lanehop/Lanehop
+Icon=lanehop
 Categories=Network;RemoteAccess;
 StartupWMClass=Lanehop
 Terminal=false

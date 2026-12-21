@@ -24,7 +24,7 @@ ASSETS_DIR="$REPO_ROOT/Desktop/Assets"
 
 VERSION="1.0.0"
 
-echo "=== ReControl Desktop — Linux build ==="
+echo "=== Linux build ==="
 echo "  Repo:    $REPO_ROOT"
 echo "  Version: $VERSION"
 
@@ -78,29 +78,29 @@ echo ""
 echo "=== Staging packaging tree ==="
 rm -rf "$STAGING_DIR"
 
-# 4a: App binaries -> /usr/lib/recontrol-desktop/
-LIB_DEST="$STAGING_DIR/usr/lib/recontrol-desktop"
+# 4a: App binaries -> /usr/lib/lanehop/
+LIB_DEST="$STAGING_DIR/usr/lib/lanehop"
 mkdir -p "$LIB_DEST"
 cp -a "$PUBLISH_DIR"/. "$LIB_DEST"/
 
-# 4b: Wrapper -> /usr/bin/recontrol-desktop (0755)
+# 4b: Wrapper -> /usr/bin/lanehop (0755)
 BIN_DEST="$STAGING_DIR/usr/bin"
 mkdir -p "$BIN_DEST"
-cp "$INSTALLER_LINUX/recontrol-desktop" "$BIN_DEST/recontrol-desktop"
-chmod 755 "$BIN_DEST/recontrol-desktop"
+cp "$INSTALLER_LINUX/launcher" "$BIN_DEST/lanehop"
+chmod 755 "$BIN_DEST/lanehop"
 
 # 4c: .desktop entry -> /usr/share/applications/
 APPS_DEST="$STAGING_DIR/usr/share/applications"
 mkdir -p "$APPS_DEST"
-cp "$INSTALLER_LINUX/recontrol-desktop.desktop" "$APPS_DEST/"
+cp "$INSTALLER_LINUX/app.desktop" "$APPS_DEST/lanehop.desktop"
 
 # 4d: Icon PNG set -> /usr/share/icons/hicolor/<size>x<size>/apps/
 for size in 16 32 48 64 128 256 512; do
-  ICON_SRC="$ASSETS_DIR/recontrol-${size}.png"
+  ICON_SRC="$ASSETS_DIR/app-${size}.png"
   ICON_DEST="$STAGING_DIR/usr/share/icons/hicolor/${size}x${size}/apps"
   mkdir -p "$ICON_DEST"
   if [ -f "$ICON_SRC" ]; then
-    cp "$ICON_SRC" "$ICON_DEST/recontrol-desktop.png"
+    cp "$ICON_SRC" "$ICON_DEST/lanehop.png"
   else
     echo "  WARNING: $ICON_SRC not found -- skipping ${size}x${size} icon"
   fi
@@ -116,11 +116,11 @@ mkdir -p "$DIST_DIR"
 echo ""
 echo "=== Building .deb ==="
 fpm -s dir -t deb \
-  --name recontrol-desktop \
+  --name lanehop \
   --version "$VERSION" \
   --architecture amd64 \
-  --description "ReControl Desktop -- self-contained remote desktop client" \
-  --maintainer "ReControl" \
+  --description "Self-contained remote desktop client" \
+  --maintainer "Lanehop" \
   --url "https://port3003.kokhan.me" \
   --depends "libx11-6" \
   --depends "libice6" \
@@ -136,11 +136,11 @@ echo ""
 echo "=== Building .rpm ==="
 # Note: requires rpm-build on the build host (apt install rpm OR dnf install rpm-build)
 fpm -s dir -t rpm \
-  --name recontrol-desktop \
+  --name lanehop \
   --version "$VERSION" \
   --architecture x86_64 \
-  --description "ReControl Desktop -- self-contained remote desktop client" \
-  --maintainer "ReControl" \
+  --description "Self-contained remote desktop client" \
+  --maintainer "Lanehop" \
   --url "https://port3003.kokhan.me" \
   --depends "libX11" \
   --depends "libICE" \
@@ -154,7 +154,7 @@ fpm -s dir -t rpm \
 # --- Step 8: tar.gz fallback ---
 echo ""
 echo "=== Building .tar.gz fallback ==="
-tar -czf "$DIST_DIR/recontrol-desktop-linux-x64.tar.gz" -C "$PUBLISH_DIR" .
+tar -czf "$DIST_DIR/lanehop-linux-x64.tar.gz" -C "$PUBLISH_DIR" .
 
 # --- Done ---
 echo ""
@@ -163,6 +163,6 @@ echo "  Artifacts:"
 ls -lh "$DIST_DIR/"*.deb "$DIST_DIR/"*.rpm "$DIST_DIR/"*.tar.gz 2>/dev/null | sed 's|^|    |'
 echo ""
 echo "  Expected filenames:"
-echo "    dist/recontrol-desktop_${VERSION}_amd64.deb"
-echo "    dist/recontrol-desktop-${VERSION}-1.x86_64.rpm"
-echo "    dist/recontrol-desktop-linux-x64.tar.gz"
+echo "    dist/lanehop_${VERSION}_amd64.deb"
+echo "    dist/lanehop-${VERSION}-1.x86_64.rpm"
+echo "    dist/lanehop-linux-x64.tar.gz"
