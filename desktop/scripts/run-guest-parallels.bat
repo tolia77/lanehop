@@ -9,7 +9,7 @@ rem 2. On the Mac, start the backend (port 3003) and frontend (port 5175), e.g. 
 rem      docker compose -f docker-compose.local.yml up
 rem    in backend and frontend - both already bind all interfaces.
 rem 3. In the VM, run this file straight from the Parallels shared folder, e.g.
-rem      \\Mac\Home\PROGRAMMING\ReControl\desktop\scripts\run-guest-parallels.bat
+rem      \\Mac\Home\PROGRAMMING\Lanehop\desktop\scripts\run-guest-parallels.bat
 rem
 rem Defaults can be overridden by setting these before calling the script:
 rem   HOST_IP=10.211.55.2  (the Mac on the Parallels shared network)
