@@ -3,7 +3,7 @@
 # Development image for the Vite dev server. Production serving (build + express
 # server.js) is intentionally not handled here.
 #
-# Run via: docker compose -f docker-compose.local.yml up
+# Run via the docker-compose.yml at the repo root: docker compose up
 
 ARG NODE_VERSION=24
 FROM node:${NODE_VERSION}-slim
@@ -12,7 +12,7 @@ WORKDIR /app
 
 # Install dependencies first so this layer is cached unless the lockfile changes.
 # node_modules is built here, inside the image, and lives in a named volume at
-# runtime (see docker-compose.local.yml) so the host bind mount never clobbers it.
+# runtime (see the root docker-compose.yml) so the host bind mount never clobbers it.
 COPY package.json package-lock.json ./
 RUN npm ci
 
