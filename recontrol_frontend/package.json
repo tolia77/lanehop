@@ -1,0 +1,77 @@
+{
+  "name": "recontrol_frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint . && sh scripts/check-design-tokens.sh",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "preview": "vite preview",
+    "start": "node server.js",
+    "heroku-postbuild": "npm run build",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\""
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.1.0",
+    "@dnd-kit/modifiers": "^7.0.0",
+    "@dnd-kit/sortable": "^8.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@rails/actioncable": "^8.1.0",
+    "@tailwindcss/vite": "^4.1.15",
+    "@tanstack/react-virtual": "^3.13.24",
+    "axios": "^1.12.2",
+    "express": "^5.1.0",
+    "i18next": "^25.6.1",
+    "i18next-browser-languagedetector": "^8.2.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-i18next": "^16.2.4",
+    "react-router": "^7.9.4",
+    "streamdown": "^2.5.0",
+    "tailwindcss": "^4.1.15"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.36.0",
+    "@playwright/test": "^1.61.0",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^24.6.0",
+    "@types/react": "^19.1.16",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.4",
+    "@vitest/ui": "^4.1.5",
+    "eslint": "^9.36.0",
+    "eslint-plugin-only-warn": "^1.1.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.22",
+    "globals": "^16.4.0",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.8.3",
+    "prettier-plugin-tailwindcss": "^0.8.0",
+    "rollup-plugin-visualizer": "^7.0.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.45.0",
+    "vite": "^7.1.7",
+    "vitest": "^4.1.5"
+  },
+  "overrides": {
+    "@dnd-kit/core": {
+      "react": "^19.0.0",
+      "react-dom": "^19.0.0"
+    },
+    "@dnd-kit/sortable": {
+      "react": "^19.0.0",
+      "react-dom": "^19.0.0"
+    },
+    "@dnd-kit/modifiers": {
+      "react": "^19.0.0",
+      "react-dom": "^19.0.0"
+    },
+    "@dnd-kit/utilities": {
+      "react": "^19.0.0",
+      "react-dom": "^19.0.0"
+    }
+  }
+}

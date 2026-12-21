@@ -1,0 +1,216 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap");
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Toast slide-in animation */
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out forwards;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+  border-color: var(--color-border);
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 16px;
+  background-color: var(--color-surface);
+  color: inherit;
+  outline: none;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+input[type="text"]:focus,
+input[type="email"]:focus,
+input[type="password"]:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+
+input::placeholder {
+  color: var(--color-muted-foreground);
+  opacity: 1;
+}
+
+@theme {
+  --font-sans:
+    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+
+  /* Revoke old utility-generating names (D-02) */
+  --color-secondary: initial;
+  --color-tertiary: initial;
+  --color-accent: initial;
+  --color-background: initial;
+  --color-text: initial;
+  --color-error: initial;
+  --color-lightgray: initial;
+  --color-darkgray: initial;
+  --color-amber: initial;
+
+  /* Neutrals (D-04) */
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f4f6;
+  --color-foreground: #111827;
+  --color-muted-foreground: #6b7280;
+  --color-border: #e5e7eb;
+
+  /* Primary (D-01, D-03) */
+  --color-primary: #1e3a8a;
+  --color-primary-hover: #1e40af;
+  --color-primary-active: #1d3070;
+
+  /* Status (D-03) */
+  --color-destructive: #ef4444;
+  --color-destructive-hover: #dc2626;
+  --color-destructive-active: #b91c1c;
+  --color-warning: #f59e0b;
+  --color-success: #10b981;
+
+  /* Shadows (D-09) */
+  --shadow-overlay: 0 4px 12px 0 rgb(0 0 0 / 0.12);
+  --shadow-modal: 0 8px 32px 0 rgb(0 0 0 / 0.16);
+
+  /* Radius (D-10) */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Typography ladder (D-05) */
+  --text-caption: 0.75rem;
+  --text-body: 0.875rem;
+  --text-body-lg: 1rem;
+  --text-heading: 1.125rem;
+  --text-title: 1.5rem;
+  --text-display: 2rem;
+}
+
+/* Safe-area inset utilities (requires viewport-fit=cover in index.html) */
+@utility safe-pt {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-pb {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@utility safe-pl {
+  padding-left: env(safe-area-inset-left);
+}
+
+@utility safe-pr {
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Touch-screen custom variant (pointer:coarse + max-width — same query as useMobileDetect) */
+@custom-variant touch-screen (@media (pointer: coarse) and (max-width: 767px));
+
+/* Bottom-sheet slide-up animation (for Modal on mobile) */
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.3s ease-out forwards;
+}
+
+html {
+  font-family: var(--font-sans);
+}
+
+body {
+  color: var(--color-foreground);
+}
+
+html,
+body {
+  overscroll-behavior: none; /* kill pull-to-refresh (Chrome: body; Safari: html) */
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  font-size: var(--text-display);
+  line-height: 2.5rem;
+  font-weight: 700;
+}
+
+h2 {
+  font-size: var(--text-title);
+  line-height: 2rem;
+  font-weight: 700;
+}
+
+h3 {
+  font-size: var(--text-heading);
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+
+p {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
+/* Layout */
+.command-websocket {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--color-surface-muted);
+  color: var(--color-foreground);
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  border-radius: 4px;
+}
+
+.quick-actions {
+  padding: 1rem;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  border-radius: 4px;
+}
+
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
