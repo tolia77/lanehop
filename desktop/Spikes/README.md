@@ -3,7 +3,7 @@
 These five console-app spikes answer specific SIPSorcery 10.0.3 behavioral
 questions that block confident clipboard-sync (D-10) and Phase 11
 transfer-pipeline design. They are **standalone repros**, not part of the main
-`ReControl.Desktop.slnx` solution -- so the primary app's build never depends
+`Desktop.slnx` solution -- so the primary app's build never depends
 on them.
 
 Each spike prints its observed behavior to stdout. Observations are recorded

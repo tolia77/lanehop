@@ -36,7 +36,7 @@ CONFIGURATION="${CONFIGURATION:-Release}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CSPROJ="$REPO_ROOT/ReControl.Desktop/ReControl.Desktop.csproj"
+CSPROJ="$REPO_ROOT/Desktop/Desktop.csproj"
 PUBLISH_DIR="$REPO_ROOT/publish-vm"
 PUBLISH_NAME="publish-vm"
 GUEST_APP_DIR="$GUEST_MOUNT/$PUBLISH_NAME"
@@ -126,10 +126,10 @@ PYEOF
 
 guest() { python3 "$GX_PY" "$VM_NAME" "$1" "${2:-120}"; }
 
-# Count/kill only the real app process. `pgrep -f ReControl.Desktop` also matches
+# Count/kill only the real app process. `pgrep -f Lanehop` also matches
 # the guest-exec shell running the query itself (its own command line contains
 # the pattern), so it always over-reports; keying on comm=="dotnet" does not.
-APP_PS_FILTER='ps -eo pid,comm,args --no-headers | awk '"'"'$2=="dotnet" && /ReControl\.Desktop\.dll/ {print $1}'"'"''
+APP_PS_FILTER='ps -eo pid,comm,args --no-headers | awk '"'"'$2=="dotnet" && /Lanehop\.dll/ {print $1}'"'"''
 count_app() { guest "$APP_PS_FILTER | wc -l" 30 | tr -d '[:space:]'; }
 
 # ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ if [ "$DO_BUILD" -eq 1 ]; then
   # The linux .so ItemGroup in the csproj is conditioned on
   # RuntimeIdentifier == linux-x64, so a RID-less publish would ship the app
   # without FFmpeg and it would die at startup with "Unable to find FFMPEG binaries".
-  if ! compgen -G "$REPO_ROOT/ReControl.Desktop/ffmpeg/libavcodec.so.62" >/dev/null 2>&1; then
+  if ! compgen -G "$REPO_ROOT/Desktop/ffmpeg/libavcodec.so.62" >/dev/null 2>&1; then
     echo ""
     echo "=== Fetching FFmpeg .so libs (missing) ==="
     bash "$SCRIPT_DIR/fetch-ffmpeg-linux.sh"
@@ -234,8 +234,8 @@ if [ "$DO_BUILD" -eq 1 ]; then
   echo "  FFmpeg .so present in publish output (SONAME symlinks ensured) — OK"
 fi
 
-if [ ! -f "$PUBLISH_DIR/ReControl.Desktop.dll" ]; then
-  echo "ERROR: $PUBLISH_NAME/ReControl.Desktop.dll not found. Run without --no-build first." >&2
+if [ ! -f "$PUBLISH_DIR/Lanehop.dll" ]; then
+  echo "ERROR: $PUBLISH_NAME/Lanehop.dll not found. Run without --no-build first." >&2
   exit 1
 fi
 
@@ -245,8 +245,8 @@ fi
 
 echo ""
 echo "=== Guest checks ==="
-if ! guest "test -f $GUEST_APP_DIR/ReControl.Desktop.dll && echo ok" 30 | grep -q ok; then
-  echo "ERROR: $GUEST_APP_DIR/ReControl.Desktop.dll not visible inside the guest." >&2
+if ! guest "test -f $GUEST_APP_DIR/Lanehop.dll && echo ok" 30 | grep -q ok; then
+  echo "ERROR: $GUEST_APP_DIR/Lanehop.dll not visible inside the guest." >&2
   echo "       Is the virtiofs share mounted at $GUEST_MOUNT? In the guest:" >&2
   echo "         mount -t virtiofs recontrol $GUEST_MOUNT" >&2
   exit 1
@@ -295,7 +295,7 @@ echo "=== Launching in guest ==="
 # user's home, and root would write them somewhere the session never reads.
 # Launched by DLL rather than apphost — the apphost's exec bit does not reliably
 # survive virtiofs.
-LAUNCH_CMD="su - $GUEST_USER -c \"export DISPLAY='$GUEST_DISPLAY' XAUTHORITY='/home/$GUEST_USER/.Xauthority' $ENV_ASSIGNMENTS; cd '$GUEST_APP_DIR' && exec setsid nohup dotnet ReControl.Desktop.dll >'$GUEST_LOG' 2>&1 </dev/null\" &"
+LAUNCH_CMD="su - $GUEST_USER -c \"export DISPLAY='$GUEST_DISPLAY' XAUTHORITY='/home/$GUEST_USER/.Xauthority' $ENV_ASSIGNMENTS; cd '$GUEST_APP_DIR' && exec setsid nohup dotnet Lanehop.dll >'$GUEST_LOG' 2>&1 </dev/null\" &"
 guest "$LAUNCH_CMD" detach
 
 # The GUI takes a moment to come up; poll rather than sleeping a fixed guess.
@@ -308,7 +308,7 @@ done
 if [ "${RUNNING:-0}" -ge 1 ]; then
   echo "  started — $RUNNING process(es) running in $VM_NAME"
 else
-  echo "  WARNING: no ReControl.Desktop process found after launch." >&2
+  echo "  WARNING: no Lanehop process found after launch." >&2
   echo "  Last output:" >&2
   guest "tail -n 25 $GUEST_LOG 2>&1 || true" 30
   exit 1

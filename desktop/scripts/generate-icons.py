@@ -7,8 +7,8 @@ Fallback: frontend/src/assets/img/logo.png (Pillow-only, if cairosvg
           Cairo native libs are unavailable on Windows — Pitfall 4).
 
 Outputs:
-  ReControl.Desktop/Assets/recontrol.ico       — multi-size ICO (16/32/48/64/128/256)
-  ReControl.Desktop/Assets/recontrol-{N}.png  — PNG set at 16/32/48/64/128/256/512 px
+  Desktop/Assets/recontrol.ico       — multi-size ICO (16/32/48/64/128/256)
+  Desktop/Assets/recontrol-{N}.png  — PNG set at 16/32/48/64/128/256/512 px
 
 Run from: desktop/ directory
   python scripts/generate-icons.py
@@ -24,7 +24,7 @@ WORKSPACE_ROOT = os.path.dirname(DESKTOP_ROOT)  # COURSEWORK_NEW/
 
 SVG_PATH = os.path.join(WORKSPACE_ROOT, "frontend", "src", "assets", "img", "logo.svg")
 PNG_PATH = os.path.join(WORKSPACE_ROOT, "frontend", "src", "assets", "img", "logo.png")
-OUT_ASSETS = os.path.join(DESKTOP_ROOT, "ReControl.Desktop", "Assets")
+OUT_ASSETS = os.path.join(DESKTOP_ROOT, "Desktop", "Assets")
 
 sizes = [16, 32, 48, 64, 128, 256, 512]
 ico_sizes = [16, 32, 48, 64, 128, 256]

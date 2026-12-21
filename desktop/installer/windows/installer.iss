@@ -8,7 +8,7 @@
 #define AppName      "ReControl Desktop"
 #define AppVersion   "1.0.0"
 #define AppPublisher "ReControl"
-#define AppExeName   "ReControl.Desktop.exe"
+#define AppExeName   "Lanehop.exe"
 #define PublishDir   "..\..\publish-win"
 
 [Setup]
@@ -26,7 +26,7 @@ WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-SetupIconFile=..\..\ReControl.Desktop\Assets\recontrol.ico
+SetupIconFile=..\..\Desktop\Assets\recontrol.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 
 [Languages]

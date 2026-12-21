@@ -31,7 +31,7 @@ checklist on clean VMs.
 
 The script fetches FFmpeg from the BtbN stable permalink
 (`ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip`) automatically. On subsequent runs it
-skips the download if `avcodec-61.dll` is already present in `ReControl.Desktop/ffmpeg/`.
+skips the download if `avcodec-61.dll` is already present in `Desktop/ffmpeg/`.
 
 ### Linux (produces `.deb`, `.rpm`, `.tar.gz`)
 
@@ -62,7 +62,7 @@ Run from a PowerShell prompt inside `desktop/`:
 ```
 
 The script:
-1. Downloads FFmpeg 7.1 LGPL shared DLLs into `ReControl.Desktop/ffmpeg/` (skip if already present).
+1. Downloads FFmpeg 7.1 LGPL shared DLLs into `Desktop/ffmpeg/` (skip if already present).
 2. Runs `dotnet publish -c Release -r win-x64 --self-contained -o publish-win`.
 3. Verifies self-containment (`coreclr.dll`, `ffmpeg/avcodec-61.dll`, `appsettings.json` all present).
 4. Compiles the Inno Setup script → `dist/ReControl-Setup-x64.exe`.
@@ -77,9 +77,9 @@ bash scripts/build-linux.sh
 ```
 
 The script:
-1. Downloads FFmpeg 7.1 LGPL shared `.so` files into `ReControl.Desktop/ffmpeg/` (skip if already present).
+1. Downloads FFmpeg 7.1 LGPL shared `.so` files into `Desktop/ffmpeg/` (skip if already present).
 2. Runs `dotnet publish -c Release -r linux-x64 --self-contained -o publish-linux`.
-3. Applies defensive guards: `chmod +x publish-linux/ReControl.Desktop` (A2); flattens
+3. Applies defensive guards: `chmod +x publish-linux/Desktop` (A2); flattens
    `runtimes/linux-x64/native/*.so*` into the publish root (A3 — Skia/HarfBuzz).
 4. Verifies `ffmpeg/libavcodec.so*` is present in the publish output.
 5. Stages the file tree under `staging/usr/...`.
@@ -213,7 +213,7 @@ Use this if the `.deb`/`.rpm` is not appropriate for your distribution.
 
 ```bash
 tar -xzf recontrol-desktop-linux-x64.tar.gz
-./ReControl.Desktop
+./Lanehop
 ```
 
 No install step. The archive is the self-contained publish directory. The binary
@@ -237,7 +237,7 @@ Each of the four artifacts follows the same five-step flow after installation:
 | Step | Action | Pass condition |
 |---|---|---|
 | 1 | Install the artifact (per instructions above) | Installer completes without error |
-| 2 | Launch the app (Start Menu shortcut / `.desktop` entry / terminal command / `./ReControl.Desktop`) | Login screen renders — proves .NET runtime and FFmpeg are bundled and `appsettings.json` was loaded |
+| 2 | Launch the app (Start Menu shortcut / `.desktop` entry / terminal command / `./Desktop`) | Login screen renders — proves .NET runtime and FFmpeg are bundled and `appsettings.json` was loaded |
 | 3 | Log in with a test account | Home / device list screen appears |
 | 4 | Confirm device registration | The device appears in the device list in the web UI at `https://port3003.kokhan.me` |
 | 5 | Start a screen stream from the web UI | At least one video frame renders in the browser (proves WebRTC / FFmpeg pipeline works end-to-end) |
@@ -259,7 +259,7 @@ After step 5:
 
 ### Linux .tar.gz additional notes
 
-- No `.desktop` entry is installed — launch via `./ReControl.Desktop` from the extracted
+- No `.desktop` entry is installed — launch via `./Desktop` from the extracted
   directory only.
 - A missing-library error here indicates a system dep that is absent from the clean VM.
   Note it for the `.deb`/`.rpm` `--depends` list.
@@ -310,7 +310,7 @@ Verify the SHA-256 hash before proceeding (see [Artifact SHA-256 hashes](#artifa
 
 The app launched from outside its install directory, or the `ffmpeg/` folder is missing
 from the install dir. For the Windows installer, uninstall and reinstall via
-`ReControl-Setup-x64.exe`. For the tar.gz, ensure you run `./ReControl.Desktop` from
+`ReControl-Setup-x64.exe`. For the tar.gz, ensure you run `./Desktop` from
 the directory you extracted the archive into (not from a symlink).
 
 ### Linux: `error while loading shared libraries: libX11.so.6`

@@ -5,11 +5,11 @@ set -euo pipefail
 #
 # Layout:
 #   desktop/protocol/                                                        <- this script lives here (desktop repo owns the schema)
-#   desktop/ReControl.Desktop/Protocol.Generated/FilesCtlTypes.cs            <- C# output (same service repo)
+#   desktop/Desktop/Protocol.Generated/FilesCtlTypes.cs            <- C# output (same service repo)
 #   frontend/src/pages/DeviceControl/services/files/filesProtocol.generated.ts <- TS output (cross-repo via relative path)
 #
 # After running this script the developer MUST commit both side-effects in their respective repos:
-#   cd desktop && git add protocol/ ReControl.Desktop/Protocol.Generated/ && git commit
+#   cd desktop && git add protocol/ Desktop/Protocol.Generated/ && git commit
 #   cd frontend && git add src/pages/DeviceControl/services/files/filesProtocol.generated.ts && git commit
 #
 # Requires: quicktype >= 23. The script uses `npx --yes quicktype@^23` so a globally-installed quicktype
@@ -22,10 +22,10 @@ CLIP_SCHEMA="$SCRIPT_DIR/clipboard.schema.json"
 
 # Output paths are RELATIVE to the script so the script is invariant to cwd.
 # CS output is sibling-of-protocol within the desktop repo.
-CS_OUT="$SCRIPT_DIR/../ReControl.Desktop/Protocol.Generated/FilesCtlTypes.cs"
+CS_OUT="$SCRIPT_DIR/../Desktop/Protocol.Generated/FilesCtlTypes.cs"
 # TS output is in the frontend repo, accessed via ../../ relative path.
 TS_OUT="$SCRIPT_DIR/../../frontend/src/pages/DeviceControl/services/files/filesProtocol.generated.ts"
-CLIP_CS_OUT="$SCRIPT_DIR/../ReControl.Desktop/Protocol.Generated/ClipboardTypes.cs"
+CLIP_CS_OUT="$SCRIPT_DIR/../Desktop/Protocol.Generated/ClipboardTypes.cs"
 CLIP_TS_OUT="$SCRIPT_DIR/../../frontend/src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated.ts"
 
 mkdir -p "$(dirname "$CS_OUT")"
@@ -42,7 +42,7 @@ $QUICKTYPE \
   --src "$SCHEMA" \
   --src-lang schema \
   --lang cs \
-  --namespace ReControl.Desktop.Protocol.Generated \
+  --namespace Desktop.Protocol.Generated \
   --framework SystemTextJson \
   --features attributes-only \
   --array-type list \
@@ -64,7 +64,7 @@ $QUICKTYPE \
   --src "$CLIP_SCHEMA" \
   --src-lang schema \
   --lang cs \
-  --namespace ReControl.Desktop.Protocol.Generated \
+  --namespace Desktop.Protocol.Generated \
   --framework SystemTextJson \
   --features attributes-only \
   --array-type list \
@@ -128,5 +128,5 @@ echo "Regenerated: $CLIP_CS_OUT"
 echo "Regenerated: $CLIP_TS_OUT"
 echo ""
 echo "Now commit each output in its respective service repo:"
-echo "  cd desktop && git add protocol/ ReControl.Desktop/Protocol.Generated/"
+echo "  cd desktop && git add protocol/ Desktop/Protocol.Generated/"
 echo "  cd frontend && git add src/pages/DeviceControl/services/files/filesProtocol.generated.ts"

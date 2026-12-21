@@ -24,7 +24,7 @@ Write-Host "Repo root: $RepoRoot"
 # publish below picks up prod without touching the working copy.
 
 # Step 1: Fetch FFmpeg DLLs (if not already present)
-$ffmpegDir   = Join-Path $RepoRoot "ReControl.Desktop\ffmpeg"
+$ffmpegDir   = Join-Path $RepoRoot "Desktop\ffmpeg"
 $avcodecDll  = Join-Path $ffmpegDir "avcodec-62.dll"
 
 if (-not (Test-Path $avcodecDll)) {
@@ -36,7 +36,7 @@ if (-not (Test-Path $avcodecDll)) {
 
 # Step 2: dotnet publish (self-contained, win-x64, Release)
 $publishDir = Join-Path $RepoRoot "publish-win"
-$csprojPath = Join-Path $RepoRoot "ReControl.Desktop\ReControl.Desktop.csproj"
+$csprojPath = Join-Path $RepoRoot "Desktop\Desktop.csproj"
 
 Write-Host "`n[2/4] Publishing self-contained win-x64 release to: $publishDir"
 dotnet publish $csprojPath -c Release -r win-x64 --self-contained -o $publishDir
@@ -46,7 +46,7 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXIT
 Write-Host "`n[3/4] Verifying publish output..."
 
 $requiredFiles = @(
-    (Join-Path $publishDir "ReControl.Desktop.exe"),
+    (Join-Path $publishDir "Lanehop.exe"),
     (Join-Path $publishDir "coreclr.dll"),
     (Join-Path $publishDir "ffmpeg\avcodec-62.dll"),
     (Join-Path $publishDir "appsettings.json")

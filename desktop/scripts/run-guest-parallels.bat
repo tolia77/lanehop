@@ -4,7 +4,7 @@ rem Run the desktop client inside a Parallels Windows VM against the backend on 
 rem
 rem 1. On the Mac, publish a self-contained win-x64 build (runs on Windows ARM via emulation
 rem    and matches the x64 FFmpeg DLLs):
-rem      dotnet publish ReControl.Desktop/ReControl.Desktop.csproj -c Release -r win-x64 --self-contained -o publish-win
+rem      dotnet publish Desktop/Desktop.csproj -c Release -r win-x64 --self-contained -o publish-win
 rem 2. On the Mac, start the backend (port 3003) and frontend (port 5175), e.g. with
 rem      docker compose -f docker-compose.local.yml up
 rem    in backend and frontend - both already bind all interfaces.
@@ -21,9 +21,9 @@ if not defined HOST_PORT set "HOST_PORT=3003"
 if not defined FRONTEND_PORT set "FRONTEND_PORT=5175"
 if not defined LOG_LEVEL set "LOG_LEVEL=debug"
 
-set "APP_EXE=%~dp0..\publish-win\ReControl.Desktop.exe"
+set "APP_EXE=%~dp0..\publish-win\Lanehop.exe"
 if not exist "%APP_EXE%" (
-    echo ReControl.Desktop.exe not found at:
+    echo Lanehop.exe not found at:
     echo   %APP_EXE%
     echo Publish it on the Mac first - see the comment at the top of this script.
     pause

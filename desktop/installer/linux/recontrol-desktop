@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/lib/recontrol-desktop/ReControl.Desktop "$@"
+exec /usr/lib/recontrol-desktop/Lanehop "$@"

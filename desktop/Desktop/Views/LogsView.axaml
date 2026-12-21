@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Desktop.ViewModels"
+             x:Class="Desktop.Views.LogsView"
+             x:DataType="vm:LogsViewModel">
+
+    <DockPanel>
+
+        <!-- Header row: title + export/copy/clear buttons -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,0,0,16">
+            <TextBlock Grid.Column="0"
+                       Text="Logs"
+                       FontSize="24"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="1"
+                    Content="Export"
+                    Command="{Binding ExportLogsCommand}"
+                    VerticalAlignment="Center"
+                    Padding="16,8"
+                    Margin="0,0,8,0"/>
+            <Button Grid.Column="2"
+                    Content="Copy Selected"
+                    Click="CopySelected_Click"
+                    VerticalAlignment="Center"
+                    Padding="16,8"
+                    Margin="0,0,8,0"/>
+            <Button Grid.Column="3"
+                    Content="Clear"
+                    Command="{Binding ClearLogsCommand}"
+                    VerticalAlignment="Center"
+                    Padding="16,8"/>
+        </Grid>
+
+        <!-- Export status -->
+        <TextBlock DockPanel.Dock="Top"
+                   Text="{Binding ExportStatus}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource SubtleTextBrush}"
+                   Margin="0,0,0,12"
+                   IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+        <!-- Empty state -->
+        <TextBlock DockPanel.Dock="Top"
+                   Text="No log entries"
+                   FontSize="14"
+                   Foreground="{DynamicResource SubtleTextBrush}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsVisible="{Binding !HasEntries}"/>
+
+        <!-- Log entries area -->
+        <Border Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12"
+                IsVisible="{Binding HasEntries}">
+
+            <ListBox x:Name="LogList"
+                     ItemsSource="{Binding LogEntries}"
+                     SelectionMode="Multiple"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Visible"
+                     ScrollViewer.VerticalScrollBarVisibility="Visible">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   FontFamily="Cascadia Code, Consolas, monospace"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SubtleTextBrush}"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="Padding" Value="4,2"/>
+                        <Setter Property="MinHeight" Value="0"/>
+                    </Style>
+                </ListBox.Styles>
+            </ListBox>
+        </Border>
+
+    </DockPanel>
+</UserControl>

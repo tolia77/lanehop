@@ -81,7 +81,7 @@ This is revisited in Phase 11 if the spike work or practical testing shows the a
 
 ## Cross-language parity
 
-The C# struct `ChunkHeader` (at `desktop/ReControl.Desktop/Services/Files/FilesProtocol/ChunkHeader.cs`) and the TypeScript class `ChunkHeader` (at `frontend/src/pages/DeviceControl/services/files/ChunkHeader.ts`) must produce and consume byte-identical buffers. Parity is enforced by a **shared test vector** committed alongside the C# test:
+The C# struct `ChunkHeader` (at `desktop/Desktop/Services/Files/FilesProtocol/ChunkHeader.cs`) and the TypeScript class `ChunkHeader` (at `frontend/src/pages/DeviceControl/services/files/ChunkHeader.ts`) must produce and consume byte-identical buffers. Parity is enforced by a **shared test vector** committed alongside the C# test:
 
 ```
 hex:   78 56 34 12  DD CC BB AA  EF CD AB 89 67 45 23 01
@@ -90,7 +90,7 @@ values: transferId = 0x12345678
         offset     = 0x0123456789ABCDEF
 ```
 
-The xUnit test in `desktop/ReControl.Desktop.Tests/Files/ChunkHeaderTests.cs` verifies both reading and writing of this exact byte sequence. A future frontend unit test (once the frontend adopts a test framework) will verify the same vector decodes identically in `ChunkHeader.ts`; until then, the hex vector itself is the contract, and a developer can paste the 16 bytes into a browser console and call `ChunkHeader.read` to spot-check.
+The xUnit test in `desktop/Desktop.Tests/Files/ChunkHeaderTests.cs` verifies both reading and writing of this exact byte sequence. A future frontend unit test (once the frontend adopts a test framework) will verify the same vector decodes identically in `ChunkHeader.ts`; until then, the hex vector itself is the contract, and a developer can paste the 16 bytes into a browser console and call `ChunkHeader.read` to spot-check.
 
 ## References
 

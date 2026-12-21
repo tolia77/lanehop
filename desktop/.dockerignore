@@ -1,5 +1,5 @@
 # Keep the Linux installer build context lean. The build only needs
-# ReControl.Desktop/, scripts/, and installer/.
+# Desktop/, scripts/, and installer/.
 
 # Build/output dirs (regenerated inside the container)
 **/bin
@@ -10,11 +10,11 @@ dist/
 
 # Dependencies and host-specific native libs
 **/node_modules
-ReControl.Desktop/ffmpeg/
+Desktop/ffmpeg/
 
 # Projects not part of the desktop app build
 Spikes/
-ReControl.Desktop.Tests/
+Desktop.Tests/
 
 # VCS / editor / OS cruft
 .git

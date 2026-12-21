@@ -1,5 +1,5 @@
 # scripts/fetch-ffmpeg-win.ps1
-# Downloads BtbN FFmpeg 8.1 LGPL shared win64 and extracts DLLs to ReControl.Desktop\ffmpeg\
+# Downloads BtbN FFmpeg 8.1 LGPL shared win64 and extracts DLLs to Desktop\ffmpeg\
 # Run from any directory; all paths are resolved relative to this script's location.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\fetch-ffmpeg-win.ps1
@@ -15,7 +15,7 @@ if ($url -notmatch "lgpl-shared") { throw "URL does not contain lgpl-shared -- a
 
 $archive  = Join-Path $env:TEMP "ffmpeg-win64.zip"
 $expanded = Join-Path $env:TEMP "ffmpeg-win64-expanded"
-$destDir  = Join-Path $PSScriptRoot "..\ReControl.Desktop\ffmpeg"
+$destDir  = Join-Path $PSScriptRoot "..\Desktop\ffmpeg"
 $destDir  = [System.IO.Path]::GetFullPath($destDir)
 
 Write-Host "Downloading FFmpeg 8.1 LGPL shared (win64)..."

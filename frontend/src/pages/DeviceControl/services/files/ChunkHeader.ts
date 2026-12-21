@@ -11,7 +11,7 @@
  * We split the u64 into two u32 halves to stay in safe-integer arithmetic.
  *
  * C# counterpart:
- *   desktop/ReControl.Desktop/Services/Files/FilesProtocol/ChunkHeader.cs
+ *   desktop/Desktop/Services/Files/FilesProtocol/ChunkHeader.cs
  *
  * Shared test vector (hex, 16 bytes):
  *   78 56 34 12 DD CC BB AA EF CD AB 89 67 45 23 01

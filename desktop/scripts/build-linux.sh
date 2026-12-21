@@ -15,12 +15,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CSPROJ="$REPO_ROOT/ReControl.Desktop/ReControl.Desktop.csproj"
+CSPROJ="$REPO_ROOT/Desktop/Desktop.csproj"
 PUBLISH_DIR="$REPO_ROOT/publish-linux"
 STAGING_DIR="$REPO_ROOT/staging"
 DIST_DIR="$REPO_ROOT/dist"
 INSTALLER_LINUX="$REPO_ROOT/installer/linux"
-ASSETS_DIR="$REPO_ROOT/ReControl.Desktop/Assets"
+ASSETS_DIR="$REPO_ROOT/Desktop/Assets"
 
 VERSION="1.0.0"
 
@@ -38,7 +38,7 @@ bash "$SCRIPT_DIR/fetch-ffmpeg-linux.sh"
 
 # --- Step 2: dotnet publish (self-contained linux-x64) ---
 echo ""
-echo "=== Publishing ReControl.Desktop (linux-x64, self-contained) ==="
+echo "=== Publishing Desktop (linux-x64, self-contained) ==="
 dotnet publish "$CSPROJ" \
   -c Release \
   -r linux-x64 \
@@ -47,8 +47,8 @@ dotnet publish "$CSPROJ" \
 
 # Defensive A2 fix: ensure the ELF apphost is executable regardless of whether
 # dotnet publish set the bit correctly (A2 unverified on this build host).
-chmod +x "$PUBLISH_DIR/ReControl.Desktop"
-echo "  chmod +x publish-linux/ReControl.Desktop (defensive A2 guard)"
+chmod +x "$PUBLISH_DIR/Lanehop"
+echo "  chmod +x publish-linux/Lanehop (defensive A2 guard)"
 
 # --- Step 2b: Defensive A3 fix — flatten runtimes/linux-x64/native/*.so* into the publish root ---
 # A3 (libSkiaSharp.so / libHarfBuzzSharp.so location) was NOT verified on a clean Linux build.
@@ -68,7 +68,7 @@ echo "=== Verifying FFmpeg .so in publish output ==="
 if ! compgen -G "$PUBLISH_DIR/ffmpeg/libavcodec.so.62" >/dev/null 2>/dev/null; then
   echo "ERROR: publish-linux/ffmpeg/libavcodec.so* not found." >&2
   echo "       Ensure the csproj linux-x64 ItemGroup (ffmpeg/**/*.so*) is present" >&2
-  echo "       and that fetch-ffmpeg-linux.sh populated ReControl.Desktop/ffmpeg/ correctly." >&2
+  echo "       and that fetch-ffmpeg-linux.sh populated Desktop/ffmpeg/ correctly." >&2
   exit 1
 fi
 echo "  publish-linux/ffmpeg/libavcodec.so* -- OK"

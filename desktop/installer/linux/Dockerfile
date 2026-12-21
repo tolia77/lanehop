@@ -8,7 +8,7 @@
 #   docker build -f installer/linux/Dockerfile --output type=local,dest=dist .
 #
 # Artifacts land in desktop/dist/. Production endpoints come from
-# ReControl.Desktop/appsettings.json, which is committed -- no extra setup needed.
+# Desktop/appsettings.json, which is committed -- no extra setup needed.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS builder
 

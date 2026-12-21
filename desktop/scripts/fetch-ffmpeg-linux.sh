@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/fetch-ffmpeg-linux.sh
-# Downloads BtbN FFmpeg 8.1 LGPL shared linux64 and extracts .so files to ReControl.Desktop/ffmpeg/
+# Downloads BtbN FFmpeg 8.1 LGPL shared linux64 and extracts .so files to Desktop/ffmpeg/
 # Run from any directory; all paths are resolved relative to this script's location.
 #
 # Usage: bash scripts/fetch-ffmpeg-linux.sh
@@ -19,7 +19,7 @@ case "$URL" in
 esac
 
 ARCHIVE="/tmp/ffmpeg-linux64.tar.xz"
-DEST="$SCRIPT_DIR/../ReControl.Desktop/ffmpeg"
+DEST="$SCRIPT_DIR/../Desktop/ffmpeg"
 DEST="$(realpath -m "$DEST")"
 
 echo "Downloading FFmpeg 8.1 LGPL shared (linux64)..."
