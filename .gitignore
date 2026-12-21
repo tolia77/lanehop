@@ -26,3 +26,6 @@ GEMINI.md
 # OS files
 .DS_Store
 Thumbs.db
+
+# Personal scripts for starting the local dev stack
+/start-dev.*
