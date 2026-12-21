@@ -87,6 +87,17 @@ The script:
 7. Packages with `fpm -s dir -t rpm` → `dist/lanehop-1.0.0-1.x86_64.rpm`
 8. Archives with `tar` → `dist/lanehop-linux-x64.tar.gz`
 
+### Either installer with Docker (any host)
+
+Needs only Docker, including on Apple Silicon Macs. Run from `desktop/`; the artifacts land in `dist/`:
+
+```bash
+docker build -f installer/windows/Dockerfile --output type=local,dest=dist .
+docker build -f installer/linux/Dockerfile --output type=local,dest=dist .
+```
+
+The Windows build compiles `installer.iss` with Inno Setup 6 running under Wine.
+
 ---
 
 ## Artifact SHA-256 hashes
