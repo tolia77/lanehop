@@ -35,7 +35,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",
-    "@playwright/test": "^1.61.0",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.6.0",
     "@types/react": "^19.1.16",
