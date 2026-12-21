@@ -92,7 +92,7 @@ public partial class App : Application
 
         // Log startup
         var logService = Services.GetRequiredService<LogService>();
-        logService.Info("ReControl Desktop starting up");
+        logService.Info("Starting up");
 
         // Global safety net for unobserved Task exceptions — log and suppress
         // to prevent finalizer-thread crashes (.NET 6+ unobserved tasks throw by default).

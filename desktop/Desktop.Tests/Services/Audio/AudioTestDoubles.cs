@@ -96,7 +96,7 @@ internal sealed class CapturedLog
 
     public CapturedLog()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "recontrol-tests", Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "desktop-tests", Guid.NewGuid().ToString("N"));
         Log = new LogService("debug", dir);
         Log.LogAdded += (line, _) => Lines.Enqueue(line);
     }

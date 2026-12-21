@@ -3,7 +3,7 @@
         xmlns:vm="using:Desktop.ViewModels"
         x:Class="Desktop.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="ReControl"
+        Title="Lanehop"
         Width="900"
         Height="600"
         MinWidth="700"
@@ -43,7 +43,7 @@
                 <DockPanel>
                     <!-- App branding -->
                     <StackPanel DockPanel.Dock="Top" Margin="20,20,20,32">
-                        <TextBlock Text="ReControl"
+                        <TextBlock Text="Lanehop"
                                    FontWeight="Bold"
                                    FontSize="20"
                                    Foreground="{DynamicResource ChromeWhite}"/>

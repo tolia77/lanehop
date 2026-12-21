@@ -1,4 +1,4 @@
-# ReControl Desktop -- SIPSorcery Empirical Spikes
+# SIPSorcery empirical spikes
 
 These five console-app spikes answer specific SIPSorcery 10.0.3 behavioral
 questions that block confident clipboard-sync (D-10) and Phase 11

@@ -26,7 +26,7 @@ namespace Desktop.Services.Clipboard.Platforms;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsClipboardWatcher : IClipboardWatcher
 {
-    private const string ClassName = "ReControlClipboardListener";
+    private const string ClassName = "ClipboardWatcherWindow";
 
     private readonly LogService _log;
     private readonly object _gate = new();

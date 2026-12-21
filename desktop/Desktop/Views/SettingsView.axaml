@@ -31,7 +31,7 @@
                             <TextBlock Text="Start on boot"
                                        FontSize="14"
                                        FontWeight="Medium"/>
-                            <TextBlock Text="Launch ReControl when you log in"
+                            <TextBlock Text="Launch when you log in"
                                        FontSize="12"
                                        Foreground="{DynamicResource SubtleTextBrush}"/>
                         </StackPanel>
@@ -77,7 +77,7 @@
                         <TextBlock Text="No folders shared yet"
                                    FontSize="14"
                                    FontWeight="Medium"/>
-                        <TextBlock Text="The desktop user has not shared any folders. Open ReControl Desktop Settings -&gt; Shared folders to add one."
+                        <TextBlock Text="Use Add shared folder to choose one."
                                    FontSize="12"
                                    Foreground="{DynamicResource SubtleTextBrush}"/>
                     </StackPanel>
@@ -187,7 +187,7 @@
                     </Grid>
 
                     <!-- Privacy footer (only visible when master is on) -->
-                    <TextBlock Text="Clipboard contents are sent peer-to-peer. The ReControl server never sees clipboard text."
+                    <TextBlock Text="Clipboard contents are sent peer-to-peer. The server never sees clipboard text."
                                FontSize="12"
                                Foreground="{DynamicResource SubtleTextBrush}"
                                IsVisible="{Binding ClipboardMaster}"
@@ -225,7 +225,7 @@
             </Border>
 
             <!-- App info -->
-            <TextBlock Text="ReControl Desktop v1.0"
+            <TextBlock Text="Version 1.0"
                        FontSize="12"
                        Foreground="{DynamicResource SubtleTextBrush}"
                        HorizontalAlignment="Center"

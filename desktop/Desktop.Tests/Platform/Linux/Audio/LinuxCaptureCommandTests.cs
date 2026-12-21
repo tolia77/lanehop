@@ -28,7 +28,7 @@ public class LinuxCaptureCommandTests
         Assert.Equal(new[]
         {
             "--device=@DEFAULT_MONITOR@", "--format=s16le", "--rate=48000", "--channels=1",
-            "--latency-msec=20", "--raw", "--client-name=ReControl", "--stream-name=ReControl audio capture",
+            "--latency-msec=20", "--raw", "--client-name=Lanehop", "--stream-name=Lanehop audio",
         }, args);
     }
 

@@ -19,14 +19,14 @@ public class PathCanonicalizerTests : IDisposable
 
     public PathCanonicalizerTests()
     {
-        _sandboxDir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        _sandboxDir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         _allowedDir = Path.Combine(_sandboxDir, "allowed");
         _outsideDir = Path.Combine(_sandboxDir, "outside");
         Directory.CreateDirectory(_allowedDir);
         Directory.CreateDirectory(_outsideDir);
 
         // Allowlist JSON in a separate dir so the watcher doesn't pick up sandbox writes.
-        var allowlistDir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var allowlistDir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(allowlistDir);
         _allowlistJsonPath = Path.Combine(allowlistDir, "allowlist.json");
         File.WriteAllText(

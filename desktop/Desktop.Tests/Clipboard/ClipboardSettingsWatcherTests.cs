@@ -10,7 +10,7 @@ public class ClipboardSettingsWatcherTests
 {
     private static string NewTempFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var dir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "clipboard.json");
         File.WriteAllText(path, "{\"version\":1,\"master\":true,\"allowOutbound\":true,\"allowInbound\":true}", Encoding.UTF8);

@@ -25,7 +25,7 @@ public class LinuxAutoStartService : IAutoStartService
                              Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                              ".config");
 
-        _desktopFilePath = Path.Combine(configHome, "autostart", "recontrol.desktop");
+        _desktopFilePath = Path.Combine(configHome, "autostart", "lanehop.desktop");
     }
 
     public bool IsEnabled()
@@ -54,11 +54,11 @@ public class LinuxAutoStartService : IAutoStartService
             var content =
 "[Desktop Entry]\n" +
 "Type=Application\n" +
-"Name=ReControl\n" +
+"Name=Lanehop\n" +
 $"Exec=\"{exePath}\" --minimized\n" +
 "Hidden=false\n" +
 "X-GNOME-Autostart-enabled=true\n" +
-"Comment=ReControl remote desktop agent\n";
+"Comment=Remote desktop agent\n";
 
             File.WriteAllText(_desktopFilePath, content);
             _log.Info($"LinuxAutoStartService: enabled autostart at \"{_desktopFilePath}\"");

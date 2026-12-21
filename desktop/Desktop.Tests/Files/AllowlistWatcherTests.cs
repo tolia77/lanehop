@@ -11,7 +11,7 @@ public class AllowlistWatcherTests
 {
     private static string NewTempFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var dir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "allowlist.json");
         File.WriteAllText(path, "{\"roots\": []}", Encoding.UTF8);

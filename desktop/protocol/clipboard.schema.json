@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://recontrol.local/schemas/clipboard.schema.json",
+  "$id": "clipboard.schema.json",
   "title": "ClipboardProtocol",
   "description": "clipboard wire protocol: set / refused / capabilities envelopes for v1.3 mutual clipboard.",
   "$comment": "Index object that references every named type so codegen walks each $def and emits a class/interface for it. NEVER serialized on the wire.",

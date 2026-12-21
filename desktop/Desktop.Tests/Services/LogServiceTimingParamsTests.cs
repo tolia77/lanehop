@@ -10,7 +10,7 @@ namespace Desktop.Tests.Services;
 /// <summary>Timing params must reach the log file, not only the in-memory queue.</summary>
 public sealed class LogServiceTimingParamsTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "recontrol-log-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "desktop-log-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
@@ -22,7 +22,7 @@ public sealed class LogServiceTimingParamsTests : IDisposable
         var log = new LogService(logDirectory: _dir);
         foreach (var e in entries) log.EnqueueTiming(e);
         log.DrainTiming();
-        var line = File.ReadAllLines(Path.Combine(_dir, "recontrol.log")).Single(l => l.Contains("[TIMING]"));
+        var line = File.ReadAllLines(Path.Combine(_dir, "app.log")).Single(l => l.Contains("[TIMING]"));
         return JsonDocument.Parse(line[line.IndexOf('{')..]).RootElement;
     }
 

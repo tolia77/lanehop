@@ -14,7 +14,7 @@ namespace Desktop.Platform.Windows;
 public class WindowsAutoStartService : IAutoStartService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AppName = "ReControl";
+    private const string AppName = "Lanehop";
 
     private readonly LogService _log;
 

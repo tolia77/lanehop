@@ -26,7 +26,7 @@ public class TransferRegistryTests : IDisposable
 
     public TransferRegistryTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), "recontrol-registry-tests-" + Path.GetRandomFileName());
+        _tempDir = Path.Combine(Path.GetTempPath(), "desktop-registry-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(_tempDir);
         _log = new Desktop.Services.LogService();
     }

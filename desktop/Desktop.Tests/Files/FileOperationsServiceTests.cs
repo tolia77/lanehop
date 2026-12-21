@@ -22,7 +22,7 @@ public class FileOperationsServiceTests : IDisposable
 
     public FileOperationsServiceTests()
     {
-        _sandboxDir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        _sandboxDir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         _allowedDir = Path.Combine(_sandboxDir, "allowed");
         _outsideDir = Path.Combine(_sandboxDir, "outside");
         Directory.CreateDirectory(_allowedDir);
@@ -30,7 +30,7 @@ public class FileOperationsServiceTests : IDisposable
         _safeTxt = Path.Combine(_allowedDir, "safe.txt");
         File.WriteAllText(_safeTxt, "hello", Encoding.UTF8);
 
-        var allowlistDir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var allowlistDir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(allowlistDir);
         _allowlistJsonPath = Path.Combine(allowlistDir, "allowlist.json");
         File.WriteAllText(

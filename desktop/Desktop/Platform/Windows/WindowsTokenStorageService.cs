@@ -11,7 +11,7 @@ namespace Desktop.Platform.Windows;
 
 /// <summary>
 /// Token storage using Windows DPAPI (ProtectedData) for encryption.
-/// Stores encrypted tokens in %APPDATA%/recontrol/tokens.dat.
+/// Stores encrypted tokens in %APPDATA%/Lanehop/tokens.dat.
 /// </summary>
 public class WindowsTokenStorageService : ITokenStorageService
 {
@@ -26,7 +26,7 @@ public class WindowsTokenStorageService : ITokenStorageService
     {
         _log = log;
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        _folderPath = Path.Combine(appData, "recontrol");
+        _folderPath = Path.Combine(appData, "Lanehop");
         _filePath = Path.Combine(_folderPath, "tokens.dat");
     }
 

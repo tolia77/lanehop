@@ -24,7 +24,7 @@ public class LogServiceFileLevelTests : IDisposable
 
     public LogServiceFileLevelTests()
     {
-        _logDir = Path.Combine(Path.GetTempPath(), "recontrol-logsvc-tests-" + Path.GetRandomFileName());
+        _logDir = Path.Combine(Path.GetTempPath(), "desktop-logsvc-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(_logDir);
     }
 
@@ -34,7 +34,7 @@ public class LogServiceFileLevelTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private string LogPath => Path.Combine(_logDir, "recontrol.log");
+    private string LogPath => Path.Combine(_logDir, "app.log");
 
     [Fact]
     public void FileRecordsEveryLevel_EvenWhenMinLevelIsWarn()

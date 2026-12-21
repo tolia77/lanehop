@@ -130,14 +130,14 @@ public sealed class LogService
         {
             logDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "recontrol");
+                "Lanehop");
         }
         else
         {
             logDir = Path.Combine(
                 Environment.GetEnvironmentVariable("XDG_DATA_HOME")
                     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"),
-                "recontrol");
+                "lanehop");
         }
 
         try
@@ -149,7 +149,7 @@ public sealed class LogService
             logDir = Path.GetTempPath();
         }
 
-        _logPath = Path.Combine(logDir, "recontrol.log");
+        _logPath = Path.Combine(logDir, "app.log");
 
         MinLevel = ParseLevel(minLevel);
     }
@@ -315,7 +315,7 @@ public sealed class LogService
     {
         var timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
         var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        var exportPath = Path.Combine(desktopDir, $"recontrol-log-{timestamp}.jsonl");
+        var exportPath = Path.Combine(desktopDir, $"lanehop-log-{timestamp}.jsonl");
 
         try
         {

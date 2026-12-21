@@ -9,7 +9,7 @@ public class ClipboardSettingsStoreTests
 {
     private static string NewTempFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var dir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "clipboard.json");
     }

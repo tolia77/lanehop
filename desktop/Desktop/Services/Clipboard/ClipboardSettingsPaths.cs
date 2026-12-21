@@ -28,6 +28,6 @@ public static class ClipboardSettingsPaths
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ".config");
         }
-        return Path.Combine(appData, "ReControl", "clipboard", "clipboard.json");
+        return Path.Combine(appData, "Lanehop", "clipboard", "clipboard.json");
     }
 }

@@ -79,7 +79,7 @@ public class AppWindowManager : IDisposable
         {
             Icon = new WindowIcon(AssetLoader.Open(
                 AssetUri("Assets/tray-disconnected.png"))),
-            ToolTipText = "ReControl - Disconnected",
+            ToolTipText = "Lanehop – Disconnected",
             IsVisible = true,
             Menu = new NativeMenu
             {
@@ -175,7 +175,7 @@ public class AppWindowManager : IDisposable
         }
 
         _trayIcon.Icon = new WindowIcon(AssetLoader.Open(AssetUri(iconPath)));
-        _trayIcon.ToolTipText = $"ReControl - {statusText}";
+        _trayIcon.ToolTipText = $"Lanehop – {statusText}";
         if (_statusMenuItem != null)
             _statusMenuItem.Header = $"Status: {statusText}";
     }

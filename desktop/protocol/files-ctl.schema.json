@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://recontrol.local/schemas/files-ctl.schema.json",
+  "$id": "files-ctl.schema.json",
   "title": "FilesCtlProtocol",
   "description": "files-ctl wire protocol: request/response envelopes and payloads for every command the web UI may invoke on the desktop client. Transferred as JSON over the 'files-ctl' WebRTC data channel. Covers request/response plus server-pushed event envelopes (status:'event') and the six transfer-control commands (files.upload.begin/complete, files.download.begin/complete, files.transfer.cancel, files.transfer.error).",
 

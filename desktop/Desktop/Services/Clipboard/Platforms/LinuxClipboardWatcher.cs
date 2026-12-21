@@ -96,8 +96,8 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
         _atomClipboard  = X11Interop.XInternAtom(_display, "CLIPBOARD",   false);
         _atomUtf8String = X11Interop.XInternAtom(_display, "UTF8_STRING", false);
         _atomTargets    = X11Interop.XInternAtom(_display, "TARGETS",     false);
-        _atomReadProp   = X11Interop.XInternAtom(_display, "RECONTROL_CLIP_READ", false);
-        _atomQuit       = X11Interop.XInternAtom(_display, "RECONTROL_CLIP_QUIT", false);
+        _atomReadProp   = X11Interop.XInternAtom(_display, "CLIPBOARD_WATCHER_READ", false);
+        _atomQuit       = X11Interop.XInternAtom(_display, "CLIPBOARD_WATCHER_QUIT", false);
 
         // Hidden 1x1 owner window we own; we'll request selection conversions onto it.
         _ourWindow = X11Interop.XCreateSimpleWindow(

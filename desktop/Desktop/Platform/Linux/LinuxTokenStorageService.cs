@@ -11,7 +11,7 @@ namespace Desktop.Platform.Linux;
 
 /// <summary>
 /// Token storage using AES-256-CBC encryption with key derived from /etc/machine-id + username.
-/// Stores encrypted tokens in ~/.local/share/recontrol/tokens.dat.
+/// Stores encrypted tokens in ~/.local/share/lanehop/tokens.dat.
 /// </summary>
 public class LinuxTokenStorageService : ITokenStorageService
 {
@@ -31,7 +31,7 @@ public class LinuxTokenStorageService : ITokenStorageService
         _log = log;
         var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        _folderPath = Path.Combine(dataHome, "recontrol");
+        _folderPath = Path.Combine(dataHome, "lanehop");
         _filePath = Path.Combine(_folderPath, "tokens.dat");
     }
 
@@ -200,7 +200,7 @@ public class LinuxTokenStorageService : ITokenStorageService
         }
 
         var username = Environment.UserName;
-        var salt = Encoding.UTF8.GetBytes($"recontrol:{machineId}:{username}");
+        var salt = Encoding.UTF8.GetBytes($"token-store:{machineId}:{username}");
 
         using var pbkdf2 = new Rfc2898DeriveBytes(
             machineId + username,

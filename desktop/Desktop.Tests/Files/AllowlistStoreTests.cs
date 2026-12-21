@@ -10,7 +10,7 @@ public class AllowlistStoreTests
 {
     private static string NewTempFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var dir = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "allowlist.json");
     }
@@ -78,7 +78,7 @@ public class AllowlistStoreTests
     [Fact]
     public void Save_CreatesMissingParentDirectory()
     {
-        var parent = Path.Combine(Path.GetTempPath(), "recontrol-tests-" + Path.GetRandomFileName());
+        var parent = Path.Combine(Path.GetTempPath(), "desktop-tests-" + Path.GetRandomFileName());
         var nestedDir = Path.Combine(parent, "nested", "deeper");
         var path = Path.Combine(nestedDir, "allowlist.json");
         try

@@ -72,7 +72,7 @@ public static class ServiceCollectionExtensions
         {
             var baseUrl = string.IsNullOrWhiteSpace(config.ApiBaseUrl)
                 ? throw new InvalidOperationException(
-                    "ApiBaseUrl is not configured. Set ReControl:ApiBaseUrl in appsettings.json or the API_BASE_URL environment variable.")
+                    "ApiBaseUrl is not configured. Set App:ApiBaseUrl in appsettings.json or the API_BASE_URL environment variable.")
                 : config.ApiBaseUrl;
             var log = sp.GetRequiredService<LogService>();
             

@@ -3,7 +3,7 @@
         xmlns:vm="using:Desktop.ViewModels"
         x:Class="Desktop.Views.LoginWindow"
         x:DataType="vm:LoginViewModel"
-        Title="ReControl - Login"
+        Title="Lanehop – Sign in"
         Width="420"
         Height="480"
         CanResize="False"
@@ -13,7 +13,7 @@
     <StackPanel Margin="40" Spacing="12" VerticalAlignment="Center">
 
         <!-- App branding -->
-        <TextBlock Text="ReControl"
+        <TextBlock Text="Lanehop"
                    FontSize="28"
                    FontWeight="Bold"
                    HorizontalAlignment="Center"

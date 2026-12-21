@@ -171,7 +171,7 @@ if [ "$DO_LOGS_ONLY" -eq 1 ]; then
   guest "tail -n 40 $GUEST_LOG 2>&1 || echo '(no stdout log yet)'" 30
   echo ""
   echo "=== app log file ==="
-  guest "tail -n 40 /home/$GUEST_USER/.local/share/recontrol/recontrol.log 2>&1 || echo '(no app log yet)'" 30
+  guest "tail -n 40 /home/$GUEST_USER/.local/share/lanehop/app.log 2>&1 || echo '(no app log yet)'" 30
   exit 0
 fi
 
@@ -318,4 +318,4 @@ echo ""
 echo "=== Done ==="
 echo "  Logs:  bash scripts/run-on-vm.sh --logs"
 echo "  Stop:  bash scripts/run-on-vm.sh --stop"
-echo "  App log in guest: /home/$GUEST_USER/.local/share/recontrol/recontrol.log"
+echo "  App log in guest: /home/$GUEST_USER/.local/share/lanehop/app.log"

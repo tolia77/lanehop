@@ -1,5 +1,5 @@
 {
-  "name": "recontrol-protocol",
+  "name": "protocol",
   "private": true,
   "description": "files-ctl JSON Schema + codegen scripts. Not published; used at dev time to regenerate C# and TypeScript types shared between desktop and frontend.",
   "devDependencies": {

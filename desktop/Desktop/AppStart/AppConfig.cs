@@ -61,16 +61,16 @@ public sealed class AppConfig
             .AddEnvironmentVariables()
             .Build();
 
-        bool.TryParse(Resolve(config, "ENABLE_FAKE_AUDIO", "ReControl:EnableFakeAudio"), out var enableFakeAudio);
-        bool.TryParse(Resolve(config, "FAKE_AUDIO_SILENT", "ReControl:FakeAudioSilent"), out var fakeAudioSilent);
-        bool.TryParse(Resolve(config, "FAKE_AUDIO_UNAVAILABLE", "ReControl:FakeAudioUnavailable"), out var fakeAudioUnavailable);
+        bool.TryParse(Resolve(config, "ENABLE_FAKE_AUDIO", "App:EnableFakeAudio"), out var enableFakeAudio);
+        bool.TryParse(Resolve(config, "FAKE_AUDIO_SILENT", "App:FakeAudioSilent"), out var fakeAudioSilent);
+        bool.TryParse(Resolve(config, "FAKE_AUDIO_UNAVAILABLE", "App:FakeAudioUnavailable"), out var fakeAudioUnavailable);
 
         return new AppConfig
         {
-            ApiBaseUrl = Resolve(config, "API_BASE_URL", "ReControl:ApiBaseUrl") ?? "",
-            WsUrl = Resolve(config, "WS_URL", "ReControl:WsUrl") ?? "",
-            FrontendUrl = Resolve(config, "FRONTEND_URL", "ReControl:FrontendUrl"),
-            LogLevel = Resolve(config, "LOG_LEVEL", "ReControl:LogLevel"),
+            ApiBaseUrl = Resolve(config, "API_BASE_URL", "App:ApiBaseUrl") ?? "",
+            WsUrl = Resolve(config, "WS_URL", "App:WsUrl") ?? "",
+            FrontendUrl = Resolve(config, "FRONTEND_URL", "App:FrontendUrl"),
+            LogLevel = Resolve(config, "LOG_LEVEL", "App:LogLevel"),
             EnableFakeAudio = enableFakeAudio,
             FakeAudioSilent = fakeAudioSilent,
             FakeAudioUnavailable = fakeAudioUnavailable,
@@ -80,7 +80,7 @@ public sealed class AppConfig
     /// <summary>
     /// Environment variables keep the flat legacy names (API_BASE_URL, WS_URL, ...) and win
     /// over both JSON files — checked first rather than relying on provider order, because
-    /// the JSON keys are nested under "ReControl" and would not otherwise be overridden.
+    /// the JSON keys are nested under "App" and would not otherwise be overridden.
     /// </summary>
     private static string? Resolve(IConfiguration config, string envKey, string jsonKey)
     {

@@ -224,7 +224,7 @@ public sealed class AllowlistService : IDisposable
         var appData = OperatingSystem.IsWindows()
             ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
-        return Path.Combine(appData, "ReControl", "files", "allowlist.json");
+        return Path.Combine(appData, "Lanehop", "files", "allowlist.json");
     }
 
     public void Dispose() => _watcher.Dispose();
