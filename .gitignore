@@ -8,6 +8,7 @@
 /skills-lock.json
 
 # Agent and planning artifacts, at any depth
+.agents/
 .claude/
 .specify/
 .planning/
