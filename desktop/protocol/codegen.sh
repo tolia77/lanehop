@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Regenerates generated protocol types in both service repos from files-ctl.schema.json.
+# Regenerates generated protocol types for desktop and frontend from files-ctl.schema.json
+# and clipboard.schema.json.
 #
 # Layout:
-#   desktop/protocol/                                                        <- this script lives here (desktop repo owns the schema)
-#   desktop/Desktop/Protocol.Generated/FilesCtlTypes.cs            <- C# output (same service repo)
-#   frontend/src/pages/DeviceControl/services/files/filesProtocol.generated.ts <- TS output (cross-repo via relative path)
+#   desktop/protocol/                                                                  <- this script and the schemas
+#   desktop/Desktop/Protocol.Generated/{FilesCtlTypes,ClipboardTypes}.cs               <- C# output
+#   frontend/src/pages/DeviceControl/services/files/filesProtocol.generated.ts         <- TS output
+#   frontend/src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated.ts <- TS output
 #
-# After running this script the developer MUST commit both side-effects in their respective repos:
-#   cd desktop && git add protocol/ Desktop/Protocol.Generated/ && git commit
-#   cd frontend && git add src/pages/DeviceControl/services/files/filesProtocol.generated.ts && git commit
+# Commit the schema change and all regenerated files together.
 #
 # Requires: quicktype >= 23. The script uses `npx --yes quicktype@^23` so a globally-installed quicktype
 # is not required; the pinned devDependency in protocol/package.json (run `npm install` once in this dir)
@@ -21,9 +21,7 @@ SCHEMA="$SCRIPT_DIR/files-ctl.schema.json"
 CLIP_SCHEMA="$SCRIPT_DIR/clipboard.schema.json"
 
 # Output paths are RELATIVE to the script so the script is invariant to cwd.
-# CS output is sibling-of-protocol within the desktop repo.
 CS_OUT="$SCRIPT_DIR/../Desktop/Protocol.Generated/FilesCtlTypes.cs"
-# TS output is in the frontend repo, accessed via ../../ relative path.
 TS_OUT="$SCRIPT_DIR/../../frontend/src/pages/DeviceControl/services/files/filesProtocol.generated.ts"
 CLIP_CS_OUT="$SCRIPT_DIR/../Desktop/Protocol.Generated/ClipboardTypes.cs"
 CLIP_TS_OUT="$SCRIPT_DIR/../../frontend/src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated.ts"
@@ -100,11 +98,12 @@ fi
 
 # quicktype emits helper symbols with generic names (Converter, DateOnlyConverter, etc.).
 # With multiple generated protocol files in the same namespace these collide at compile-time.
-sed -i \
-  -e 's/internal static class Converter/internal static class ClipboardConverter/g' \
-  -e 's/\bDateOnlyConverter\b/ClipboardDateOnlyConverter/g' \
-  -e 's/\bTimeOnlyConverter\b/ClipboardTimeOnlyConverter/g' \
-  -e 's/\bIsoDateTimeOffsetConverter\b/ClipboardIsoDateTimeOffsetConverter/g' \
+# perl rather than sed: in-place editing and \b differ between GNU and BSD/macOS sed.
+perl -pi \
+  -e 's/internal static class Converter/internal static class ClipboardConverter/g;' \
+  -e 's/\bDateOnlyConverter\b/ClipboardDateOnlyConverter/g;' \
+  -e 's/\bTimeOnlyConverter\b/ClipboardTimeOnlyConverter/g;' \
+  -e 's/\bIsoDateTimeOffsetConverter\b/ClipboardIsoDateTimeOffsetConverter/g;' \
   "$CLIP_CS_OUT"
 
 # Keep refusal-reason literals one-per-line for readability and stable grep-based verification.
@@ -127,6 +126,4 @@ echo "Regenerated: $TS_OUT"
 echo "Regenerated: $CLIP_CS_OUT"
 echo "Regenerated: $CLIP_TS_OUT"
 echo ""
-echo "Now commit each output in its respective service repo:"
-echo "  cd desktop && git add protocol/ Desktop/Protocol.Generated/"
-echo "  cd frontend && git add src/pages/DeviceControl/services/files/filesProtocol.generated.ts"
+echo "Now commit the schemas and all regenerated files together."
