@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+# Spec: Plan Limit 402 Envelope Contract
+# Asserts that the unified plan_limit_reached envelope is emitted with the
+# exact key set on HTTP 402 Payment Required.
+#
+# Reused by the device-create spec to DRY up the envelope-shape assertion.
+
+require_relative "../support/auth_helpers"
+require "rails_helper"
+
+RSpec.shared_examples "a plan_limit_reached 402 envelope" do |limit_name:, expected_limit:, expect_reset_at: false|
+  it "returns HTTP 402" do
+    expect(response).to have_http_status(:payment_required)
+  end
+
+  it "wraps an error envelope with code plan_limit_reached" do
+    body = JSON.parse(response.body)
+    expect(body["data"]).to be_nil
+    expect(body["meta"]).to be_nil
+    expect(body["error"]["code"]).to eq("plan_limit_reached")
+  end
+
+  it "puts limit_name #{limit_name} in details" do
+    body = JSON.parse(response.body)
+    expect(body["error"]["details"]["limit_name"]).to eq(limit_name)
+  end
+
+  it "puts limit #{expected_limit.inspect} in details" do
+    body = JSON.parse(response.body)
+    expect(body["error"]["details"]["limit"]).to eq(expected_limit)
+  end
+
+  it "includes current and plan_name in details" do
+    details = JSON.parse(response.body)["error"]["details"]
+    expect(details).to have_key("current")
+    expect(details).to have_key("plan_name")
+  end
+
+  if expect_reset_at
+    it "includes reset_at in details for AI daily limit" do
+      expect(JSON.parse(response.body)["error"]["details"]).to have_key("reset_at")
+    end
+  else
+    it "omits reset_at for count/sharing limits" do
+      expect(JSON.parse(response.body)["error"]["details"]).not_to have_key("reset_at")
+    end
+  end
+end
+
+RSpec.describe "Plan limit 402 envelope (device_limit gate)", type: :request do
+  include AuthHelpers
+
+  let(:password) { "Password123" }
+  # Free tier: device_limit = 2 (PlanEntitlements::PLAN_LIMITS["free"])
+  let!(:free_user) { create(:user, password: password) }
+
+  # Pre-populate 2 devices so the user is at the Free limit
+  before do
+    create_list(:device, 2, user: free_user)
+  end
+
+  describe "POST /devices when free user is at device limit" do
+    before do
+      signed = sign_in_user(free_user, client_type: "web")
+      headers = auth_headers(signed[:access_token], signed[:refresh_token])
+      post devices_url, params: { name: "ExtraDevice" }, headers: headers, as: :json
+    end
+
+    include_examples "a plan_limit_reached 402 envelope",
+                     limit_name:      "device_limit",
+                     expected_limit:  2,
+                     expect_reset_at: false
+  end
+end

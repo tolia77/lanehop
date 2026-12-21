@@ -1,0 +1,162 @@
+require 'rails_helper'
+
+RSpec.describe "Users API", type: :request do
+  let(:admin) { create(:user, role: :admin) }
+  let(:user) { create(:user) }
+  let(:headers) { { 'Authorization' => "Bearer #{access_token}" } }
+
+  # Helper to create session and token manually using model (bypassing auth flow)
+  def issue_token_for(u)
+    session = Session.create!(user: u, client_type: 'web')
+    payload = { sub: u.id, jti: session.jti, session_key: session.session_key, exp: 30.minutes.from_now.to_i }
+    JWTUtils.encode_access(payload)
+  end
+
+  describe 'GET /users' do
+    context 'as admin' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns all users' do
+        user # create regular user
+        get '/users', headers: headers
+        expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data.length).to be >= 2
+      end
+    end
+
+    context 'as regular user' do
+      let(:access_token) { issue_token_for(user) }
+      it 'is forbidden' do
+        get '/users', headers: headers
+        expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
+      end
+    end
+  end
+
+  describe 'GET /users/:id' do
+    context 'self access' do
+      let(:access_token) { issue_token_for(user) }
+      it 'returns own data' do
+        get "/users/#{user.id}", headers: headers
+        expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data['id']).to eq(user.id)
+      end
+    end
+
+    context 'other user access' do
+      let(:access_token) { issue_token_for(user) }
+      it 'is forbidden' do
+        get "/users/#{admin.id}", headers: headers
+        expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
+      end
+    end
+
+    context 'admin access other user' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns data' do
+        get "/users/#{user.id}", headers: headers
+        expect(response).to have_http_status(:ok)
+        expect_success_envelope
+      end
+    end
+
+    context 'user not found' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns 404 envelope' do
+        get "/users/00000000-0000-0000-0000-000000000000", headers: headers
+        expect(response).to have_http_status(:not_found)
+        expect_error_envelope(code: "not_found")
+      end
+    end
+  end
+
+  describe 'POST /users' do
+    context 'admin creates user with valid params' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'creates and returns user' do
+        post '/users', params: { user: { username: 'newuser', email: 'newuser@example.com', password: 'password123', role: 'client' } }, headers: headers
+        expect(response).to have_http_status(:created)
+        data = expect_success_envelope
+        expect(data['username']).to eq('newuser')
+        expect(data).not_to have_key('password_digest')
+      end
+    end
+
+    context 'admin creates user with invalid params' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'returns validation error envelope' do
+        post '/users', params: { user: { username: '', email: 'not-an-email', password: '' } }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        error = expect_error_envelope(code: "validation_failed")
+        expect(error['details']).to be_present
+      end
+    end
+  end
+
+  describe 'PATCH /users/:id' do
+    context 'user updating self' do
+      let(:access_token) { issue_token_for(user) }
+      it 'updates allowed fields' do
+        patch "/users/#{user.id}", params: { user: { username: 'newname' } }, headers: headers
+        expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data['username']).to eq('newname')
+        expect(user.reload.username).to eq('newname')
+      end
+    end
+
+    context 'user updating role (not allowed)' do
+      let(:access_token) { issue_token_for(user) }
+      it 'ignores role change' do
+        patch "/users/#{user.id}", params: { user: { role: 'admin' } }, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect_success_envelope
+        expect(user.reload.role).not_to eq('admin')
+      end
+    end
+
+    context 'admin updating other user role' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'changes role' do
+        patch "/users/#{user.id}", params: { user: { role: 'admin' } }, headers: headers
+        expect(response).to have_http_status(:ok)
+        data = expect_success_envelope
+        expect(data['role']).to eq('admin')
+        expect(user.reload.role).to eq('admin')
+      end
+    end
+
+    context 'update with invalid params' do
+      let(:access_token) { issue_token_for(user) }
+      it 'returns validation error envelope' do
+        patch "/users/#{user.id}", params: { user: { email: 'not-an-email' } }, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        error = expect_error_envelope(code: "validation_failed")
+        expect(error['details']).to be_present
+      end
+    end
+  end
+
+  describe 'DELETE /users/:id' do
+    context 'admin deletes user' do
+      let(:access_token) { issue_token_for(admin) }
+      it 'deletes' do
+        delete "/users/#{user.id}", headers: headers
+        expect(response).to have_http_status(:no_content)
+        expect(User.find_by(id: user.id)).to be_nil
+      end
+    end
+
+    context 'regular user delete self (not allowed)' do
+      let(:access_token) { issue_token_for(user) }
+      it 'forbidden' do
+        delete "/users/#{user.id}", headers: headers
+        expect(response).to have_http_status(:forbidden)
+        expect_error_envelope(code: "forbidden")
+      end
+    end
+  end
+end
