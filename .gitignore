@@ -1,0 +1,27 @@
+# Workspace-only material: docs, planning and AI tooling never live in the repo
+/docs/
+/specs/
+/_bmad/
+/_bmad-output/
+/CLAUDE.md
+/COMPETITIVE_ANALYSIS.md
+/skills-lock.json
+
+# Agent and planning artifacts, at any depth
+.claude/
+.specify/
+.planning/
+.gsd-scratch/
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+
+# Editor and IDE settings, at any depth
+.idea/
+.vscode/
+.ruby-lsp/
+*.code-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
