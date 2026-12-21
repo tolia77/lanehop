@@ -33,9 +33,11 @@ if not exist "%APP_EXE%" (
 set "API_BASE_URL=http://%HOST_IP%:%HOST_PORT%"
 set "WS_URL=ws://%HOST_IP%:%HOST_PORT%/cable"
 set "FRONTEND_URL=http://%HOST_IP%:%FRONTEND_PORT%"
+set "ENABLE_FAKE_AUDIO=false"
 
 echo Backend:  %API_BASE_URL%
 echo Frontend: %FRONTEND_URL%
+echo Fake audio: %ENABLE_FAKE_AUDIO%
 echo Running:  %APP_EXE%
 echo.
 
