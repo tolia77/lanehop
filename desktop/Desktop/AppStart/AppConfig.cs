@@ -50,7 +50,7 @@ public sealed class AppConfig
     /// Builds configuration from the application base directory (not the CWD, which
     /// differs when the app is launched from a shortcut or an installed location).
     /// Both JSON files are optional so an environment-variable-only launch — e.g.
-    /// run_guest.sh pointing a published build at another host — still works.
+    /// pointing a published build at another host — still works.
     /// </summary>
     public static AppConfig Load()
     {

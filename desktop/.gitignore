@@ -51,3 +51,8 @@ dist/
 ## GSD executor scratch (per-plan debug capture logs, not canonical evidence)
 .gsd-scratch/
 publish-vm/
+
+## Personal scripts for running the app in a local VM
+run_guest.*
+scripts/run-guest-*
+scripts/run-on-vm*
