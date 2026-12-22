@@ -409,4 +409,39 @@ describe("useWebRtcSignaling", () => {
 
     expect(onDisplayStatus).not.toHaveBeenCalled();
   });
+
+  // ---------------------------------------------------------------------
+  // webrtc.clipboard_status
+  // ---------------------------------------------------------------------
+  it.each([
+    [{ state: "available" }, { state: "available" }],
+    [
+      { state: "unavailable", reason: "unsupported_session" },
+      { state: "unavailable", reason: "unsupported_session" },
+    ],
+    [{ state: "unavailable" }, { state: "unavailable", reason: "error" }],
+  ])("passes on clipboard status %j, without a peer connection", (payload, expected) => {
+    const onClipboardStatus = vi.fn();
+    const { result } = renderHook(() =>
+      useWebRtcSignaling({ pcRef: { current: null }, onClipboardStatus }),
+    );
+
+    act(() => result.current.handleSignalingMessage("webrtc.clipboard_status", payload));
+
+    expect(onClipboardStatus).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it.each([[{}], [{ state: "dim" }], [{ state: 1, reason: "error" }]])(
+    "ignores an unreadable clipboard status %j",
+    (payload) => {
+      const onClipboardStatus = vi.fn();
+      const { result } = renderHook(() =>
+        useWebRtcSignaling({ pcRef: { current: null }, onClipboardStatus }),
+      );
+
+      act(() => result.current.handleSignalingMessage("webrtc.clipboard_status", payload));
+
+      expect(onClipboardStatus).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -30,6 +30,7 @@ function baseInput(
 ): SelectPillStateInput {
   return {
     webRtcUp: true,
+    desktopStatus: null,
     browserCaps: { canRead: true, canWrite: true, isSecureContext: true },
     cachedDesktopCaps: caps(),
     lastRefusal: null,
@@ -48,7 +49,25 @@ describe("selectPillState precedence ladder", () => {
     expect(r.tooltipKey).toBe("pill.tooltip.disconnected");
   });
 
-  it("rung 2a: unsupported-browser when both canRead and canWrite are false", () => {
+  it("rung 2: unavailable outranks every browser and policy state", () => {
+    const r = selectPillState(
+      baseInput({
+        desktopStatus: { state: "unavailable", reason: "no_display" },
+        browserCaps: { canRead: false, canWrite: false, isSecureContext: false },
+        hookStatus: "permission-required",
+        isPaused: true,
+      }),
+    );
+    expect(r.state).toBe("unavailable");
+    expect(r.tooltipKey).toBe("pill.tooltip.unavailable.no_display");
+  });
+
+  it("rung 2 falls through when the desktop's clipboard works", () => {
+    const r = selectPillState(baseInput({ desktopStatus: { state: "available" } }));
+    expect(r.state).toBe("connected-idle");
+  });
+
+  it("rung 3a: unsupported-browser when both canRead and canWrite are false", () => {
     const r = selectPillState(
       baseInput({
         browserCaps: { canRead: false, canWrite: false, isSecureContext: true },
@@ -58,7 +77,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.tooltipKey).toBe("pill.tooltip.unsupportedBrowser");
   });
 
-  it("rung 2b: unsupported-browser when isSecureContext is false even if read/write available", () => {
+  it("rung 3b: unsupported-browser when isSecureContext is false even if read/write available", () => {
     const r = selectPillState(
       baseInput({
         browserCaps: { canRead: true, canWrite: true, isSecureContext: false },
@@ -67,13 +86,13 @@ describe("selectPillState precedence ladder", () => {
     expect(r.state).toBe("unsupported-browser");
   });
 
-  it("rung 3: permission-required when hookStatus is permission-required", () => {
+  it("rung 4: permission-required when hookStatus is permission-required", () => {
     const r = selectPillState(baseInput({ hookStatus: "permission-required" }));
     expect(r.state).toBe("permission-required");
     expect(r.tooltipKey).toBe("pill.tooltip.permissionRequired");
   });
 
-  it("rung 4: disabled when both directions disabled (master-off inference)", () => {
+  it("rung 5: disabled when both directions disabled (master-off inference)", () => {
     const r = selectPillState(
       baseInput({
         cachedDesktopCaps: caps({
@@ -86,7 +105,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.tooltipKey).toBe("pill.tooltip.disabled");
   });
 
-  it("rung 5: read-only when only outbound disabled", () => {
+  it("rung 6: read-only when only outbound disabled", () => {
     const r = selectPillState(
       baseInput({
         cachedDesktopCaps: caps({
@@ -99,7 +118,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.tooltipKey).toBe("pill.tooltip.readOnly");
   });
 
-  it("rung 5 reverse: read-only when only inbound disabled", () => {
+  it("rung 6 reverse: read-only when only inbound disabled", () => {
     const r = selectPillState(
       baseInput({
         cachedDesktopCaps: caps({
@@ -111,7 +130,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.state).toBe("read-only");
   });
 
-  it("rung 6: refused-too-large when TOO_LARGE refusal within 5s window", () => {
+  it("rung 7: refused-too-large when TOO_LARGE refusal within 5s window", () => {
     const r = selectPillState(
       baseInput({
         lastRefusal: { reason: "TOO_LARGE", at: 8_000, source: "local" },
@@ -122,7 +141,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.tooltipKey).toBe("pill.tooltip.refusedTooLarge");
   });
 
-  it("rung 6 timeout: falls through after 5s", () => {
+  it("rung 7 timeout: falls through after 5s", () => {
     const r = selectPillState(
       baseInput({
         lastRefusal: { reason: "TOO_LARGE", at: 1_000, source: "local" },
@@ -132,7 +151,7 @@ describe("selectPillState precedence ladder", () => {
     expect(r.state).toBe("connected-idle");
   });
 
-  it("rung 6 wrong-reason: only TOO_LARGE pins refused-too-large; PAUSED falls through", () => {
+  it("rung 7 wrong-reason: only TOO_LARGE pins refused-too-large; PAUSED falls through", () => {
     const r = selectPillState(
       baseInput({
         lastRefusal: { reason: "PAUSED", at: 9_500, source: "remote" },
@@ -142,13 +161,13 @@ describe("selectPillState precedence ladder", () => {
     expect(r.state).toBe("connected-idle");
   });
 
-  it("rung 7: paused when isPaused and no higher rung matches", () => {
+  it("rung 8: paused when isPaused and no higher rung matches", () => {
     const r = selectPillState(baseInput({ isPaused: true }));
     expect(r.state).toBe("paused");
     expect(r.tooltipKey).toBe("pill.tooltip.paused");
   });
 
-  it("rung 7 outranked: disabled outranks paused (hardware/policy beats operator intent)", () => {
+  it("rung 8 outranked: disabled outranks paused (hardware/policy beats operator intent)", () => {
     const r = selectPillState(
       baseInput({
         isPaused: true,
@@ -161,18 +180,18 @@ describe("selectPillState precedence ladder", () => {
     expect(r.state).toBe("disabled");
   });
 
-  it("rung 8: pulsing within 400ms after lastSyncAt", () => {
+  it("rung 9: pulsing within 400ms after lastSyncAt", () => {
     const r = selectPillState(baseInput({ lastSyncAt: 9_800, now: 10_000 }));
     expect(r.state).toBe("pulsing");
     expect(r.tooltipKey).toBe("pill.tooltip.pulsingJustSynced");
   });
 
-  it("rung 8 expired: connected-idle after 400ms", () => {
+  it("rung 9 expired: connected-idle after 400ms", () => {
     const r = selectPillState(baseInput({ lastSyncAt: 9_000, now: 10_000 }));
     expect(r.state).toBe("connected-idle");
   });
 
-  it("rung 9: connected-idle when nothing else matches", () => {
+  it("rung 10: connected-idle when nothing else matches", () => {
     const r = selectPillState(baseInput());
     expect(r.state).toBe("connected-idle");
     expect(r.tooltipKey).toBe("pill.tooltip.idle");
@@ -195,6 +214,10 @@ describe("selectPillState precedence ladder", () => {
       expectedKey: string;
     }> = [
       { in: { webRtcUp: false }, expectedKey: "pill.tooltip.disconnected" },
+      {
+        in: { desktopStatus: { state: "unavailable", reason: "new_reason" } },
+        expectedKey: "pill.tooltip.unavailable.error",
+      },
       {
         in: {
           browserCaps: {

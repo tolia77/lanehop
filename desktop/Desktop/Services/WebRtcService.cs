@@ -63,7 +63,8 @@ public sealed class WebRtcService : IDisposable
     // Audio lives in its own controller (Phase 48, D-11) with its own lock: audio code
     // never acquires _captureLock, and video code never touches the audio lock.
     private readonly AudioStreamController _audio;
-    private readonly DisplayStatusReporter? _displayStatus;
+    private readonly CapabilityStatusReporter? _displayStatus;
+    private readonly CapabilityStatusReporter? _clipboardStatus;
     // Audio and video share the connection-state handler and teardown; each step is guarded so
     // a failure on one side can never skip the other's cleanup (Phase 48, R48-02). Rate-limited
     // so a step that fails on every reconnect does not flood the log.
@@ -180,7 +181,10 @@ public sealed class WebRtcService : IDisposable
         _clipboardSync = clipboardSync;
         _audio = new AudioStreamController(audioCapture, _log, _sendSignal);
         _stepLog = new RateLimitedLog(_log);
-        _displayStatus = display is null ? null : new DisplayStatusReporter(display, _log, _sendSignal);
+        _displayStatus = display is null ? null : CapabilityStatusReporter.ForDisplay(display, _log, _sendSignal);
+        _clipboardStatus = clipboardSync is null
+            ? null
+            : CapabilityStatusReporter.ForClipboard(clipboardSync, _log, _sendSignal);
 
         if (_screenCapture != null)
         {
@@ -283,8 +287,9 @@ public sealed class WebRtcService : IDisposable
         _peerPermissions.Set(ParsePermissionsSnapshot(permissions));
 
         // Before the slow part, so the browser can explain a missing picture even if the
-        // connection then fails.
+        // connection then fails, and knows about the clipboard before its channel opens.
         if (_displayStatus is not null) await _displayStatus.OnConnectionRequestedAsync();
+        if (_clipboardStatus is not null) await _clipboardStatus.OnConnectionRequestedAsync();
 
         // Fetch ephemeral ICE servers (Cloudflare TURN + STUN) from the backend.
         // Falls back to STUN-only inside TurnCredentialsService if the backend is
@@ -555,6 +560,7 @@ public sealed class WebRtcService : IDisposable
     {
         _log.Info("WebRtcService: stop requested");
         _displayStatus?.OnConnectionStopped();
+        _clipboardStatus?.OnConnectionStopped();
         StopCaptureLoop(wait: true);
         // D-07 landmine: webrtc.stop means the operator left the session, so the
         // remembered enable flag must NOT survive it — otherwise audio silently
@@ -1057,6 +1063,7 @@ public sealed class WebRtcService : IDisposable
         _disposed = true;
         _log.Info("WebRtcService: disposing");
         _displayStatus?.Dispose();
+        _clipboardStatus?.Dispose();
         // D-07: dispose is a hard exit path just like Stop() -- the remembered
         // enable flag must not survive it.
         TryStep("audio.dispose_controller", _audio.Dispose);

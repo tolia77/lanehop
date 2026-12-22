@@ -12,19 +12,11 @@ namespace Desktop.Tests.Clipboard;
 
 public class ClipboardCtlChannelTests
 {
-    private sealed class FakeWatcher : IClipboardWatcher
-    {
-        public event Action<string>? ClipboardChanged;
-        public void Start() { }
-        public void Stop() { }
-        public void Dispose() { }
-    }
-
     private static ClipboardSyncService MakeSyncService(LogService? log = null)
     {
         var settingsPath = Path.Combine(Path.GetTempPath(), $"clip-ctx-{Guid.NewGuid():N}.json");
         var store = new ClipboardSettingsStore(settingsPath);
-        return new ClipboardSyncService(new FakeWatcher(), new ClipboardLoopGate(new FakeClock()), store, log ?? new LogService());
+        return new ClipboardSyncService(new FakeClipboardWatcher(), new ClipboardLoopGate(new FakeClock()), store, log ?? new LogService());
     }
 
     [Fact]

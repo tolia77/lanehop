@@ -7,6 +7,7 @@ export const clipboard = {
       readOnly: "Односторонній обмін",
       permissionRequired: "Дозволити буфер",
       disconnected: "Немає з'єднання",
+      unavailable: "Буфер обміну недоступний",
       disabled: "Вимкнено",
       refusedTooLarge: "Завеликий вміст",
       unsupportedBrowser: "Використайте Chrome або Edge",
@@ -27,6 +28,12 @@ export const clipboard = {
       readOnly: "Робочий стіл дозволяє лише один напрямок",
       permissionRequired: "Натисніть, щоб надати дозвіл на буфер обміну",
       disconnected: "Відновіть з'єднання, щоб поновити синхронізацію",
+      unavailable: {
+        unsupported_session:
+          "На пристрої запущено сеанс Wayland, а Wayland поки що не підтримується",
+        no_display: "На пристрої не знайдено дисплея",
+        error: "На пристрої сталася помилка з буфером обміну",
+      },
       disabled: "На робочому столі синхронізацію буфера вимкнено",
       refusedTooLarge: "Останнє копіювання перевищило 2 МБ і не було надіслано",
       unsupportedBrowser: "Цей браузер не може синхронізувати буфер обміну",

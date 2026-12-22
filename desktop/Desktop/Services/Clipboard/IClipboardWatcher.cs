@@ -3,37 +3,33 @@ using System;
 namespace Desktop.Services.Clipboard;
 
 /// <summary>
-/// Platform-neutral OS-clipboard change-detection contract.
-/// Implementations:
-///   Windows: Services.Clipboard.Platforms.WindowsClipboardWatcher (HWND_MESSAGE + WM_CLIPBOARDUPDATE)
-///   Linux:   Services.Clipboard.Platforms.LinuxClipboardWatcher (X11 XFixes on CLIPBOARD selection)
+/// Watches this device's clipboard for new text, and says whether it can.
 ///
-/// Watchers are READ-ONLY: they raise ClipboardChanged with the current text and never write back.
-/// Writing the OS clipboard on receive happens through Avalonia's IClipboard.SetTextAsync from
-/// the orchestrator on the UI thread -- a single write path.
+/// Read-only: it raises <see cref="ClipboardChanged"/> with the current text and never writes back.
+/// <see cref="ClipboardSyncService"/> writes received text itself, so there is a single write path.
 ///
-/// Lifecycle: process-wide singleton. Start() at app boot via MainWindow.OnOpened;
-/// Stop()/Dispose() on app shutdown.
+/// Process-wide singleton: started once at app start, before anyone is signed in.
 /// </summary>
 public interface IClipboardWatcher : IDisposable
 {
+    /// <summary>Available only while the clipboard is being watched.</summary>
+    CapabilityStatus Status { get; }
+
+    /// <summary>Raised after <see cref="Status"/> changed, on any thread.</summary>
+    event Action? StatusChanged;
+
     /// <summary>
-    /// Raised when the OS clipboard text content changes. Payload is the raw UTF-16 string
-    /// from the OS (no normalization applied -- normalization is the orchestrator's job).
-    /// Raised on the worker thread that performed the read (Windows: ThreadPool; Linux: dedicated
-    /// X11 event thread). Consumers MUST marshal to UI thread before invoking Avalonia APIs.
+    /// Raised when the clipboard text changes, with the text as the system returned it. Raised on a
+    /// worker thread; handlers must switch to the UI thread before using UI APIs.
     /// </summary>
     event Action<string>? ClipboardChanged;
 
     /// <summary>
-    /// Begin observing the OS clipboard. Idempotent: calling Start twice is a no-op.
-    /// On Windows: dispatches HWND_MESSAGE creation to UI thread, registers WM_CLIPBOARDUPDATE listener.
-    /// On Linux: opens dedicated X11 display, spawns background event thread, subscribes to XFixes CLIPBOARD selection.
+    /// Begins watching. Call from the UI thread. Does nothing when already started. Never throws
+    /// because watching cannot start: <see cref="Status"/> says why.
     /// </summary>
     void Start();
 
-    /// <summary>
-    /// Stop observing. Idempotent. Releases native handles (HWND, X Display) but leaves the instance disposable.
-    /// </summary>
+    /// <summary>Stops watching and releases system resources. Safe to call twice.</summary>
     void Stop();
 }

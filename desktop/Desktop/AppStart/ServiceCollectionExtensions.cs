@@ -25,11 +25,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<LogService>(_ => new LogService(config.LogLevel));
         services.AddSingleton<AllowlistService>();
 
-        // Clipboard sync singletons. The IClipboardWatcher and ClipboardSyncService are
-        // process-wide. The watcher's Start() is called ONLY by MainWindow.OnOpened; calling
-        // BuildApplicationServices outside of fresh-process boot (e.g. a test harness or a
-        // logout/login flow that re-resolves DI) would produce a watcher whose Start() is
-        // never invoked, silently disabling clipboard sync.
+        // Clipboard sync singletons, process-wide. PlatformServices registers the IClipboardWatcher;
+        // AppWindowManager.Start starts it.
         services.AddSingleton<ClipboardLoopGate>(_ => new ClipboardLoopGate(new SystemClock()));
         services.AddSingleton<ClipboardSettingsStore>(_ => new ClipboardSettingsStore(ClipboardSettingsPaths.DefaultJsonPath()));
         services.AddSingleton<ClipboardSettingsWatcher>(sp =>
@@ -42,7 +39,6 @@ public static class ServiceCollectionExtensions
                 store.JsonPath,
                 () => sp.GetRequiredService<ClipboardSyncService>().OnSettingsChanged());
         });
-        services.AddSingleton<IClipboardWatcher>(sp => ClipboardWatcherFactory.Create(sp.GetRequiredService<LogService>()));
         services.AddSingleton<ClipboardSyncService>();
 
         // Register platform-specific services
@@ -168,7 +164,6 @@ public static class ServiceCollectionExtensions
         _ = serviceProvider.GetRequiredService<AuthService>();
 
         // Eagerly resolve so the singleton is constructed and the watcher subscription is wired.
-        // Watcher.Start() is called from MainWindow.OnOpened (UI-thread context required for Win32 HWND_MESSAGE).
         _ = serviceProvider.GetRequiredService<ClipboardSyncService>();
         _ = serviceProvider.GetRequiredService<ClipboardSettingsWatcher>();
 

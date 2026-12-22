@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Desktop.Services;
+using Desktop.Services.Clipboard;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
@@ -49,5 +50,8 @@ public static class PlatformServices
         // one of them without its status.
         services.AddSingleton<IDisplayBackend>(sp => DisplayBackendSelector.Select(
             DisplayBackendCatalog.ForCurrentSystem(), sp.GetRequiredService<LogService>()));
+
+        services.AddSingleton<IClipboardWatcher>(sp =>
+            ClipboardWatcherCatalog.ForCurrentSystem(sp.GetRequiredService<LogService>()));
     }
 }

@@ -214,6 +214,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     audioStatus,
     resetAudioStatus,
     displayStatus,
+    clipboardStatus: desktopClipboardStatus,
   } = useWebRtc({ sendMessage: webRtcSend });
 
   // Operator audio (Phase 47): toggle, volume/mute, indicator, reconnect
@@ -278,6 +279,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
     caps: clipboardCaps,
+    desktopUnavailable: desktopClipboardStatus?.state === "unavailable",
   });
   // Consume useClipboardSync outputs to drive the pill, the first-sync banner,
   // and refusal toasts.
@@ -820,6 +822,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
         onOpenPanel={() => fmSetRightPaneActive("files")}
         clipboardPill={{
           webRtcUp: connectionState === "connected",
+          desktopStatus: desktopClipboardStatus,
           isPaused: clipboardIsPaused,
           togglePause: clipboardTogglePause,
           status: clipboardStatus,

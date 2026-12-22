@@ -1,7 +1,5 @@
 using System;
-using Avalonia;
 using Avalonia.Controls;
-using Microsoft.Extensions.DependencyInjection;
 using Desktop.ViewModels;
 
 namespace Desktop.Views;
@@ -40,21 +38,6 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm)
         {
             await vm.InitializeAsync();
-        }
-
-        // Start the process-wide clipboard watcher singleton.
-        // The Win32 watcher needs UI-thread context for HWND_MESSAGE creation; this is satisfied
-        // automatically because OnOpened runs on the UI thread.
-        try
-        {
-            var services = App.Services;
-            var watcher = services?.GetService<Desktop.Services.Clipboard.IClipboardWatcher>();
-            watcher?.Start();
-        }
-        catch (Exception ex)
-        {
-            // Watcher start should never crash MainWindow; log and continue.
-            System.Diagnostics.Debug.WriteLine($"clipboard watcher start failed: {ex.Message}");
         }
     }
 }

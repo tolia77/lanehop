@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type React from "react";
-import type { AudioStatus, DisplayStatus } from "src/pages/DeviceControl/types";
+import type { AudioStatus, CapabilityStatus, DisplayStatus } from "src/pages/DeviceControl/types";
 import { FilesChannelClient } from "src/pages/DeviceControl/services/files/FilesChannelClient";
 import { FilesDataChannel } from "src/pages/DeviceControl/services/files/FilesDataChannel";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
@@ -53,6 +53,11 @@ export interface UseWebRtcReturn {
    * is stopped.
    */
   displayStatus: DisplayStatus | null;
+  /**
+   * Whether the device's clipboard works, from `webrtc.clipboard_status`. Null under the same
+   * conditions as displayStatus.
+   */
+  clipboardStatus: CapabilityStatus | null;
   // --- Signaling (useWebRtcSignaling) ---
   handleSignalingMessage: (
     command: string,
@@ -109,12 +114,14 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
 
   const [audioStatus, setAudioStatus] = useState<AudioStatus>(AUDIO_OFF);
   const [displayStatus, setDisplayStatus] = useState<DisplayStatus | null>(null);
+  const [clipboardStatus, setClipboardStatus] = useState<CapabilityStatus | null>(null);
 
   // Signaling handler; shares the same pcRef as usePeerConnection.
   const signaling = useWebRtcSignaling({
     pcRef: peer.pcRef,
     onAudioStatus: setAudioStatus,
     onDisplayStatus: setDisplayStatus,
+    onClipboardStatus: setClipboardStatus,
   });
 
   // Leaving the stream ends the audio session too (the desktop also clears it on webrtc.stop).
@@ -123,6 +130,7 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     stopPeer();
     setAudioStatus(AUDIO_OFF);
     setDisplayStatus(null);
+    setClipboardStatus(null);
   }, [stopPeer]);
 
   const resetAudioStatus = useCallback(() => setAudioStatus(AUDIO_OFF), []);
@@ -143,6 +151,7 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     audioStatus,
     resetAudioStatus,
     displayStatus,
+    clipboardStatus,
     // --- Signaling (useWebRtcSignaling) ---
     handleSignalingMessage: signaling.handleSignalingMessage,
     // --- Data channels — files + clipboard (useDataChannels) ---

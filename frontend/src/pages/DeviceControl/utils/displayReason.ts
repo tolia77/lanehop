@@ -1,4 +1,7 @@
-/** Reasons with their own text under `stream.*Unavailable.reason`. */
+/**
+ * Reasons with their own text, under `stream.*Unavailable.reason` for screen and input and
+ * `pill.tooltip.unavailable` for the clipboard.
+ */
 const KNOWN_REASONS = ["unsupported_session", "no_display", "error"] as const;
 
 export type DisplayReasonKey = (typeof KNOWN_REASONS)[number];

@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Desktop.Models;
 using Desktop.Services;
+using Desktop.Services.Clipboard;
 using Desktop.Services.Display;
 using Desktop.ViewModels;
 using Desktop.Views;
@@ -45,6 +46,9 @@ public class AppWindowManager : IDisposable
         var auth = _services.GetRequiredService<AuthService>();
         var logService = _services.GetRequiredService<LogService>();
 
+        // Here rather than with a window, so it runs whether or not one is shown.
+        StartClipboardWatcher(logService);
+
         if (auth.HasStoredTokens())
         {
             if (startMinimized)
@@ -69,6 +73,18 @@ public class AppWindowManager : IDisposable
                 logService.Info("No stored tokens, showing login window");
             }
             ShowLoginWindow();
+        }
+    }
+
+    private void StartClipboardWatcher(LogService log)
+    {
+        try
+        {
+            _services.GetRequiredService<IClipboardWatcher>().Start();
+        }
+        catch (Exception ex)
+        {
+            log.Error("Clipboard watcher failed to start", ex);
         }
     }
 
@@ -219,6 +235,8 @@ public class AppWindowManager : IDisposable
         vm.LoginSucceeded += () =>
         {
             window.Close();
+            // Retries a start that failed earlier; does nothing while already watching.
+            StartClipboardWatcher(_services.GetRequiredService<LogService>());
             ShowMainWindow();
         };
 
@@ -260,7 +278,12 @@ public class AppWindowManager : IDisposable
         webSocket.ConnectionStatusChanged += OnWebSocketDisconnectCleanup;
         webSocket.StatusMessage += OnWebSocketStatusMessage;
 
-        _desktop.MainWindow = window;
+        // The lifetime shows whatever MainWindow holds when it starts, right after this returns.
+        // Posting sets it after that. It must still be set: clipboard sync goes through it.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_mainWindow == window) _desktop.MainWindow = window;
+        });
 
         _ = vm.InitializeAsync();
     }

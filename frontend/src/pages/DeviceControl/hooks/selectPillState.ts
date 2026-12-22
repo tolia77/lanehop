@@ -2,6 +2,8 @@ import type {
   ClipboardCapabilitiesEnvelope,
   ClipboardRefusalReason,
 } from "src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated";
+import type { CapabilityStatus } from "src/pages/DeviceControl/types";
+import { displayReasonKey } from "src/pages/DeviceControl/utils/displayReason";
 import type { ClipboardCapability } from "./useClipboardCapability";
 
 /**
@@ -15,12 +17,15 @@ export type PillState =
   | "read-only"
   | "permission-required"
   | "disconnected"
+  | "unavailable"
   | "disabled"
   | "refused-too-large"
   | "unsupported-browser";
 
 export interface SelectPillStateInput {
   webRtcUp: boolean;
+  /** Whether the desktop's clipboard works; null when the desktop has not said. */
+  desktopStatus: CapabilityStatus | null;
   browserCaps: ClipboardCapability;
   cachedDesktopCaps: ClipboardCapabilitiesEnvelope | null;
   lastRefusal: {
@@ -48,14 +53,15 @@ const PULSE_WINDOW_MS = 400;
  *
  * Precedence ladder — first true wins:
  *  1. disconnected         (WebRTC down)
- *  2. unsupported-browser  (Async Clipboard API missing OR insecure context)
- *  3. permission-required  (browser denied clipboard permission)
- *  4. disabled             (master off — both directions disabled)
- *  5. read-only            (exactly one direction disabled)
- *  6. refused-too-large    (last TOO_LARGE refusal within 5s)
- *  7. paused               (operator paused, no higher-priority signal)
- *  8. pulsing              (synced within last 400ms)
- *  9. connected-idle       (default)
+ *  2. unavailable          (the desktop's clipboard does not work)
+ *  3. unsupported-browser  (Async Clipboard API missing OR insecure context)
+ *  4. permission-required  (browser denied clipboard permission)
+ *  5. disabled             (master off — both directions disabled)
+ *  6. read-only            (exactly one direction disabled)
+ *  7. refused-too-large    (last TOO_LARGE refusal within 5s)
+ *  8. paused               (operator paused, no higher-priority signal)
+ *  9. pulsing              (synced within last 400ms)
+ * 10. connected-idle       (default)
  *
  * `now` is an input parameter — the function never reads the system clock — so
  * the fixture-table test in `selectPillState.test.ts` pins time
@@ -67,7 +73,15 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     return { state: "disconnected", tooltipKey: "pill.tooltip.disconnected" };
   }
 
-  // Rung 2: feature-presence missing OR insecure context.
+  // Rung 2: outranks the browser's own problems, since fixing those would not help.
+  if (input.desktopStatus?.state === "unavailable") {
+    return {
+      state: "unavailable",
+      tooltipKey: `pill.tooltip.unavailable.${displayReasonKey(input.desktopStatus.reason)}`,
+    };
+  }
+
+  // Rung 3: feature-presence missing OR insecure context.
   if (
     (!input.browserCaps.canRead && !input.browserCaps.canWrite) ||
     !input.browserCaps.isSecureContext
@@ -78,7 +92,7 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     };
   }
 
-  // Rung 3
+  // Rung 4
   if (input.hookStatus === "permission-required") {
     return {
       state: "permission-required",
@@ -86,7 +100,7 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     };
   }
 
-  // Rung 4: master-off inferred from both directions disabled.
+  // Rung 5: master-off inferred from both directions disabled.
   if (
     input.cachedDesktopCaps?.outboundEnabled === false &&
     input.cachedDesktopCaps?.inboundEnabled === false
@@ -94,7 +108,7 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     return { state: "disabled", tooltipKey: "pill.tooltip.disabled" };
   }
 
-  // Rung 5: exactly one of the two directions disabled.
+  // Rung 6: exactly one of the two directions disabled.
   if (
     input.cachedDesktopCaps &&
     input.cachedDesktopCaps.outboundEnabled !==
@@ -103,7 +117,7 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     return { state: "read-only", tooltipKey: "pill.tooltip.readOnly" };
   }
 
-  // Rung 6: only TOO_LARGE pins this state, and only within the 5s hold window.
+  // Rung 7: only TOO_LARGE pins this state, and only within the 5s hold window.
   if (
     input.lastRefusal?.reason === "TOO_LARGE" &&
     input.now - input.lastRefusal.at < REFUSAL_HOLD_MS
@@ -114,12 +128,12 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     };
   }
 
-  // Rung 7
+  // Rung 8
   if (input.isPaused) {
     return { state: "paused", tooltipKey: "pill.tooltip.paused" };
   }
 
-  // Rung 8: 400ms pulse window after the most recent successful sync.
+  // Rung 9: 400ms pulse window after the most recent successful sync.
   if (
     input.lastSyncAt != null &&
     input.now - input.lastSyncAt < PULSE_WINDOW_MS
@@ -127,6 +141,6 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
     return { state: "pulsing", tooltipKey: "pill.tooltip.pulsingJustSynced" };
   }
 
-  // Rung 9
+  // Rung 10
   return { state: "connected-idle", tooltipKey: "pill.tooltip.idle" };
 }

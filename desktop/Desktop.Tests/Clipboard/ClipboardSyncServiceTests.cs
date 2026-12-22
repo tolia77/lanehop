@@ -10,23 +10,12 @@ using FluentAssertions;
 using Desktop.Protocol.Generated;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
+using Desktop.Tests.Services.Display;
 
 namespace Desktop.Tests.Clipboard;
 
 public class ClipboardSyncServiceTests
 {
-    // Test doubles
-
-    private sealed class FakeClipboardWatcher : IClipboardWatcher
-    {
-        public event Action<string>? ClipboardChanged;
-        public bool Started { get; private set; }
-        public void Start() { Started = true; }
-        public void Stop() { Started = false; }
-        public void Dispose() { Stop(); }
-        public void Raise(string text) => ClipboardChanged?.Invoke(text);
-    }
-
     // Factory helper
 
     private static (ClipboardSyncService svc, FakeClipboardWatcher watcher, ClipboardLoopGate gate,
@@ -724,6 +713,99 @@ public class ClipboardSyncServiceTests
                 "ReceiveCapabilities must never push clipboard content");
             capsReplies.Should().OnlyContain(e => e.OriginId == "origin-recvcaps",
                 "re-advertised caps use the desktop's channel originId, not the browser's");
+        }
+        finally { Cleanup(settingsPath); }
+    }
+
+    // Clipboard unavailable: nothing is sent or applied
+
+    private static readonly CapabilityStatus Unavailable =
+        CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession);
+
+    private static ClipboardSetEnvelope SetEnvelope(string content) => new()
+    {
+        Kind = SetEnvelopeKind.Set,
+        Content = content,
+        ContentHash = HashHex(content),
+        OriginId = "browser-1",
+        Seq = 7,
+        Ts = 1
+    };
+
+    [Fact]
+    public async Task Unavailable_SendsNothing_NotEvenAtSessionStart()
+    {
+        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        try
+        {
+            var sent = new List<object>();
+            var reads = 0;
+            svc.TestSendOverride = env => { sent.Add(env); return true; };
+            svc.TestReadCurrentClipboardOverride = () => { reads++; return Task.FromResult<string?>("preset"); };
+            watcher.Change(Unavailable);
+
+            svc.TestAttachChannelMock("origin");
+            await svc.SessionStartPushTask;
+            watcher.Raise("copied");
+
+            reads.Should().Be(0);
+            sent.OfType<ClipboardSetEnvelope>().Should().BeEmpty();
+            // The advertised settings stay the user's own.
+            sent.OfType<ClipboardCapabilitiesEnvelope>().Should().ContainSingle()
+                .Which.InboundEnabled.Should().BeTrue();
+        }
+        finally { Cleanup(settingsPath); }
+    }
+
+    [Fact]
+    public async Task Becoming_unavailable_during_the_session_start_read_sends_nothing()
+    {
+        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        try
+        {
+            var sent = new List<object>();
+            svc.TestSendOverride = env => { sent.Add(env); return true; };
+            svc.TestReadCurrentClipboardOverride = () =>
+            {
+                watcher.Change(Unavailable);
+                return Task.FromResult<string?>("preset");
+            };
+
+            svc.TestAttachChannelMock("origin");
+            await svc.SessionStartPushTask;
+
+            sent.OfType<ClipboardSetEnvelope>().Should().BeEmpty();
+        }
+        finally { Cleanup(settingsPath); }
+    }
+
+    [Fact]
+    public async Task Unavailable_DropsReceivedText_WithoutRefusal_AndLogsNoContent()
+    {
+        var settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
+        var log = TestLog.Create();
+        var watcher = new FakeClipboardWatcher();
+        var svc = new ClipboardSyncService(
+            watcher, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(settingsPath), log);
+        try
+        {
+            var applied = new List<string>();
+            var refused = 0;
+            svc.TestApplyOverride = text => { applied.Add(text); return Task.CompletedTask; };
+            Task Refuse(ClipboardRefusedEnvelope _) { refused++; return Task.CompletedTask; }
+            watcher.Change(Unavailable);
+
+            await svc.ReceiveSetAsync(SetEnvelope("secret-text"), Refuse);
+
+            applied.Should().BeEmpty();
+            refused.Should().Be(0);
+            log.Snapshot().Should().Contain(l => l.Contains("dropped") && l.Contains("browser-1"));
+            log.Snapshot().Should().NotContain(l => l.Contains("secret-text"));
+
+            // The same text is applied once the clipboard is back.
+            watcher.Change(CapabilityStatus.Available);
+            await svc.ReceiveSetAsync(SetEnvelope("secret-text"), Refuse);
+            applied.Should().Equal("secret-text");
         }
         finally { Cleanup(settingsPath); }
     }

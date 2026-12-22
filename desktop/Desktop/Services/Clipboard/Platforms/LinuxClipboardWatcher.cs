@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using Desktop.Native;
+using Desktop.Services.Display;
 
 namespace Desktop.Services.Clipboard.Platforms;
 
@@ -20,15 +21,11 @@ namespace Desktop.Services.Clipboard.Platforms;
 /// READ-ONLY: the watcher does NOT write the X11 selection. The orchestrator (ClipboardSyncService)
 /// writes via Avalonia.Input.Platform.IClipboard.SetTextAsync on the UI thread.
 ///
-/// Wayland: detected via XDG_SESSION_TYPE; if "wayland", logs a warning and Start() is a no-op
-/// (X11 only; Wayland is out of scope).
+/// For X11 sessions only; Platform.ClipboardWatcherCatalog checks the session before choosing it.
 /// </summary>
 [SupportedOSPlatform("linux")]
-public sealed class LinuxClipboardWatcher : IClipboardWatcher
+public sealed class LinuxClipboardWatcher : ClipboardWatcherBase
 {
-    private readonly LogService _log;
-    private readonly object _gate = new();
-
     private IntPtr _display;
     private IntPtr _ourWindow;
     private IntPtr _atomClipboard;
@@ -40,55 +37,23 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
 
     private Thread? _eventThread;
     private CancellationTokenSource? _cts;
-    private bool _started;
-    private bool _disposed;
 
-    public event Action<string>? ClipboardChanged;
-
-    public LinuxClipboardWatcher(LogService log)
+    public LinuxClipboardWatcher(LogService log) : base(log)
     {
-        _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void Start()
+    protected override void OpenWatch()
     {
-        lock (_gate)
-        {
-            if (_started || _disposed) return;
-            _started = true;
-        }
-
-        // Wayland short-circuit: clipboard sync is X11-only.
-        var session = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
-        if (string.Equals(session, "wayland", StringComparison.OrdinalIgnoreCase))
-        {
-            _log.Warning("clipboard: Wayland session detected (XDG_SESSION_TYPE=wayland); clipboard sync disabled (X11 only in v1.3)");
-            return;
-        }
-
         // Use a dedicated X11 display; never share Avalonia's (Xlib is not thread-safe by default).
         X11Interop.XInitThreads(); // idempotent on repeat calls per X11ScreenCaptureService precedent
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
-        {
-            _log.Warning("clipboard: XOpenDisplay returned null; clipboard sync disabled");
-            return;
-        }
+            throw new DisplayUnavailableException(UnavailableReason.NoDisplay, "Failed to open the X11 display.");
 
         if (X11Interop.XFixesQueryExtension(_display, out _xfixesEventBase, out _) == 0)
-        {
-            _log.Warning("clipboard: XFixes extension unavailable; clipboard sync disabled");
-            X11Interop.XCloseDisplay(_display);
-            _display = IntPtr.Zero;
-            return;
-        }
+            throw new InvalidOperationException("The X server has no XFixes extension.");
         if (X11Interop.XFixesQueryVersion(_display, out var major, out _) == 0 || major < 2)
-        {
-            _log.Warning($"clipboard: XFixes version {major} unsupported (need >=2); clipboard sync disabled");
-            X11Interop.XCloseDisplay(_display);
-            _display = IntPtr.Zero;
-            return;
-        }
+            throw new InvalidOperationException($"XFixes version {major} is too old (need 2 or later).");
 
         var screen = X11Interop.XDefaultScreen(_display);
         var root = X11Interop.XRootWindow(_display, screen);
@@ -114,7 +79,7 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
         _eventThread = new Thread(EventLoop) { IsBackground = true, Name = "X11Clipboard" };
         _eventThread.Start();
 
-        _log.Info("clipboard: LinuxClipboardWatcher started (XFixes on CLIPBOARD)");
+        Log.Info("clipboard: LinuxClipboardWatcher started (XFixes on CLIPBOARD)");
     }
 
     private void EventLoop()
@@ -148,8 +113,11 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
         }
         catch (Exception ex)
         {
-            _log.Warning($"clipboard: X11 event loop terminated by exception: {ex.Message}");
+            ReportLost($"X11 event loop threw {ex.GetType().Name}: {ex.Message}");
+            return;
         }
+
+        if (!token.IsCancellationRequested) ReportLost("X11 event loop ended");
     }
 
     private void RequestClipboardContents()
@@ -190,7 +158,7 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
             var pending = bytesAfter.ToInt64();
             if (pending > 0)
             {
-                _log.Warning($"clipboard: selection truncated, bytesAfter={pending}; skipping (>2MB or INCR not implemented)");
+                Log.Warning($"clipboard: selection truncated, bytesAfter={pending}; skipping (>2MB or INCR not implemented)");
                 return;
             }
 
@@ -201,8 +169,7 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
             Marshal.Copy(prop, bytes, 0, (int)nItems);
             var text = Encoding.UTF8.GetString(bytes);
 
-            try { ClipboardChanged?.Invoke(text); }
-            catch (Exception ex) { _log.Warning($"clipboard: ClipboardChanged handler threw: {ex.Message}"); }
+            RaiseClipboardChanged(text);
         }
         finally
         {
@@ -210,14 +177,8 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
         }
     }
 
-    public void Stop()
+    protected override void CloseWatch()
     {
-        lock (_gate)
-        {
-            if (!_started || _disposed) return;
-            _started = false;
-        }
-
         try { _cts?.Cancel(); } catch { /* ignored */ }
 
         // Wake XNextEvent: send a ClientMessage to our own window. The bg thread observes
@@ -229,7 +190,7 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
             X11Interop.XFlush(_display);
         }
 
-        try { _eventThread?.Join(2000); } catch (Exception ex) { _log.Warning($"clipboard: thread join threw: {ex.Message}"); }
+        try { _eventThread?.Join(2000); } catch (Exception ex) { Log.Warning($"clipboard: thread join threw: {ex.Message}"); }
         _eventThread = null;
         _cts?.Dispose();
         _cts = null;
@@ -244,17 +205,5 @@ public sealed class LinuxClipboardWatcher : IClipboardWatcher
             X11Interop.XCloseDisplay(_display);
             _display = IntPtr.Zero;
         }
-    }
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-        try { Stop(); }
-        catch (Exception ex) { _log.Warning($"clipboard: Stop in Dispose threw: {ex.Message}"); }
-        _log.Info("clipboard: LinuxClipboardWatcher disposed");
     }
 }

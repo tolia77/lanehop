@@ -4,7 +4,6 @@ using System.Runtime.Versioning;
 using System.Threading;
 using Avalonia.Threading;
 using Desktop.Native;
-using Desktop.Services;
 
 namespace Desktop.Services.Clipboard.Platforms;
 
@@ -24,39 +23,25 @@ namespace Desktop.Services.Clipboard.Platforms;
 /// collecting/moving the marshalled function pointer.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsClipboardWatcher : IClipboardWatcher
+public sealed class WindowsClipboardWatcher : ClipboardWatcherBase
 {
     private const string ClassName = "ClipboardWatcherWindow";
-
-    private readonly LogService _log;
-    private readonly object _gate = new();
 
     private Win32ClipboardInterop.WndProcDelegate? _wndProc;
     private GCHandle _wndProcHandle;
     private IntPtr _hwnd;
     private ushort _classAtom;
     private IntPtr _hInstance;
-    private bool _started;
-    private bool _disposed;
 
-    public event Action<string>? ClipboardChanged;
-
-    public WindowsClipboardWatcher(LogService log)
+    public WindowsClipboardWatcher(LogService log) : base(log)
     {
-        _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void Start()
+    protected override void OpenWatch()
     {
-        lock (_gate)
-        {
-            if (_started || _disposed) return;
-            _started = true;
-        }
-
         // HWND creation must happen on a thread with a message pump. UI thread is the simplest source.
-        // Do NOT use InvokeAsync(...).Wait() because Start() is invoked from MainWindow.OnOpened
-        // (UI thread), which would self-deadlock if the dispatcher does not inline same-thread invokes.
+        // Do NOT use InvokeAsync(...).Wait() because Start() is invoked at app start
+        // (on the UI thread), which would self-deadlock if the dispatcher does not inline same-thread invokes.
         // Use CheckAccess + direct call when already on the UI thread; Dispatcher.UIThread.Invoke
         // (synchronous, cross-thread safe) otherwise.
         if (Dispatcher.UIThread.CheckAccess())
@@ -76,80 +61,47 @@ public sealed class WindowsClipboardWatcher : IClipboardWatcher
         _wndProc = OnWndProc;
         _wndProcHandle = GCHandle.Alloc(_wndProc); // prevent GC of the marshalled delegate
 
-        // Track partial-init success so a failure mid-setup unwinds GCHandle / class atom / HWND
-        // instead of leaking them. Without this, a process that retries Start() after a transient
-        // RegisterClassEx/CreateWindowEx/AddClipboardFormatListener failure leaks one window class
-        // registration per attempt; atom-table exhaustion follows.
-        bool success = false;
-        try
+        // A failure below leaves CloseWatch to release what was created so far.
+        var wc = new Win32ClipboardInterop.WNDCLASSEX
         {
-            var wc = new Win32ClipboardInterop.WNDCLASSEX
-            {
-                cbSize = (uint)Marshal.SizeOf<Win32ClipboardInterop.WNDCLASSEX>(),
-                style = 0,
-                lpfnWndProc = _wndProc,
-                cbClsExtra = 0,
-                cbWndExtra = 0,
-                hInstance = _hInstance,
-                hIcon = IntPtr.Zero,
-                hCursor = IntPtr.Zero,
-                hbrBackground = IntPtr.Zero,
-                lpszMenuName = null,
-                lpszClassName = ClassName,
-                hIconSm = IntPtr.Zero
-            };
-            _classAtom = Win32ClipboardInterop.RegisterClassEx(ref wc);
-            if (_classAtom == 0)
-            {
-                _log.Warning($"clipboard: RegisterClassEx failed errno={Marshal.GetLastWin32Error()}; clipboard sync disabled");
-                return;
-            }
+            cbSize = (uint)Marshal.SizeOf<Win32ClipboardInterop.WNDCLASSEX>(),
+            style = 0,
+            lpfnWndProc = _wndProc,
+            cbClsExtra = 0,
+            cbWndExtra = 0,
+            hInstance = _hInstance,
+            hIcon = IntPtr.Zero,
+            hCursor = IntPtr.Zero,
+            hbrBackground = IntPtr.Zero,
+            lpszMenuName = null,
+            lpszClassName = ClassName,
+            hIconSm = IntPtr.Zero
+        };
+        _classAtom = Win32ClipboardInterop.RegisterClassEx(ref wc);
+        if (_classAtom == 0) throw Failure("RegisterClassEx");
 
-            _hwnd = Win32ClipboardInterop.CreateWindowEx(
-                dwExStyle: 0,
-                lpClassName: ClassName,
-                lpWindowName: null,
-                dwStyle: 0,
-                x: 0, y: 0, nWidth: 0, nHeight: 0,
-                hWndParent: Win32ClipboardInterop.HWND_MESSAGE,
-                hMenu: IntPtr.Zero,
-                hInstance: _hInstance,
-                lpParam: IntPtr.Zero);
-            if (_hwnd == IntPtr.Zero)
-            {
-                _log.Warning($"clipboard: CreateWindowEx failed errno={Marshal.GetLastWin32Error()}; clipboard sync disabled");
-                return;
-            }
+        _hwnd = Win32ClipboardInterop.CreateWindowEx(
+            dwExStyle: 0,
+            lpClassName: ClassName,
+            lpWindowName: null,
+            dwStyle: 0,
+            x: 0, y: 0, nWidth: 0, nHeight: 0,
+            hWndParent: Win32ClipboardInterop.HWND_MESSAGE,
+            hMenu: IntPtr.Zero,
+            hInstance: _hInstance,
+            lpParam: IntPtr.Zero);
+        if (_hwnd == IntPtr.Zero) throw Failure("CreateWindowEx");
 
-            if (!Win32ClipboardInterop.AddClipboardFormatListener(_hwnd))
-            {
-                _log.Warning($"clipboard: AddClipboardFormatListener failed errno={Marshal.GetLastWin32Error()}; clipboard sync disabled");
-                return;
-            }
+        if (!Win32ClipboardInterop.AddClipboardFormatListener(_hwnd)) throw Failure("AddClipboardFormatListener");
 
-            success = true;
-            _log.Info("clipboard: WindowsClipboardWatcher started (HWND_MESSAGE)");
-        }
-        finally
-        {
-            if (!success)
-            {
-                if (_hwnd != IntPtr.Zero)
-                {
-                    Win32ClipboardInterop.DestroyWindow(_hwnd);
-                    _hwnd = IntPtr.Zero;
-                }
-                if (_classAtom != 0)
-                {
-                    Win32ClipboardInterop.UnregisterClass(ClassName, _hInstance);
-                    _classAtom = 0;
-                }
-                if (_wndProcHandle.IsAllocated) _wndProcHandle.Free();
-                _wndProc = null;
-                // Allow a future Start() retry: clear _started under the gate.
-                lock (_gate) { _started = false; }
-            }
-        }
+        Log.Info("clipboard: WindowsClipboardWatcher started (HWND_MESSAGE)");
+    }
+
+    // Reads the error code first: any other call may overwrite it.
+    private static InvalidOperationException Failure(string function)
+    {
+        var error = Marshal.GetLastWin32Error();
+        return new InvalidOperationException($"{function} failed errno={error}");
     }
 
     private IntPtr OnWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -180,11 +132,7 @@ public sealed class WindowsClipboardWatcher : IClipboardWatcher
                     try
                     {
                         var text = Marshal.PtrToStringUni(locked);
-                        if (text != null)
-                        {
-                            try { ClipboardChanged?.Invoke(text); }
-                            catch (Exception ex) { _log.Warning($"clipboard: ClipboardChanged handler threw: {ex.Message}"); }
-                        }
+                        if (text != null) RaiseClipboardChanged(text);
                     }
                     finally { Win32ClipboardInterop.GlobalUnlock(hData); }
                     return;
@@ -192,20 +140,14 @@ public sealed class WindowsClipboardWatcher : IClipboardWatcher
                 finally { Win32ClipboardInterop.CloseClipboard(); }
             }
 
-            _log.Debug($"clipboard: OpenClipboard attempt {attempt + 1} failed errno={Marshal.GetLastWin32Error()}");
+            Log.Debug($"clipboard: OpenClipboard attempt {attempt + 1} failed errno={Marshal.GetLastWin32Error()}");
             Thread.Sleep(10);
         }
-        _log.Warning("clipboard: OpenClipboard failed after 5 retries; skipping silently");
+        Log.Warning("clipboard: OpenClipboard failed after 5 retries; skipping silently");
     }
 
-    public void Stop()
+    protected override void CloseWatch()
     {
-        lock (_gate)
-        {
-            if (!_started || _disposed) return;
-            _started = false;
-        }
-
         // Dispatch teardown to UI thread, but avoid InvokeAsync(...).Wait() self-deadlock
         // when called from the UI thread itself.
         Action teardown = () =>
@@ -221,6 +163,9 @@ public sealed class WindowsClipboardWatcher : IClipboardWatcher
                 Win32ClipboardInterop.UnregisterClass(ClassName, _hInstance);
                 _classAtom = 0;
             }
+            // Only after the native window is gone, when no more callbacks are possible.
+            if (_wndProcHandle.IsAllocated) _wndProcHandle.Free();
+            _wndProc = null;
         };
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -231,20 +176,5 @@ public sealed class WindowsClipboardWatcher : IClipboardWatcher
         {
             Dispatcher.UIThread.Invoke(teardown);
         }
-    }
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-        try { Stop(); } catch (Exception ex) { _log.Warning($"clipboard: Stop in Dispose threw: {ex.Message}"); }
-
-        // Free GC handle AFTER native window is destroyed (no more callbacks possible).
-        if (_wndProcHandle.IsAllocated) _wndProcHandle.Free();
-        _wndProc = null;
-        _log.Info("clipboard: WindowsClipboardWatcher disposed");
     }
 }

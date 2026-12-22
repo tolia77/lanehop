@@ -106,16 +106,19 @@ export type AudioStatus = {
   reason?: string;
 };
 
-/** One part of the remote display. `reason` is only set when `state` is "unavailable". */
-export type DisplayPartStatus = {
+/**
+ * Whether one capability of the remote device works. `reason` is only set when `state` is
+ * "unavailable".
+ */
+export type CapabilityStatus = {
   state: "available" | "unavailable";
   reason?: string;
 };
 
 /** Whether the remote screen and input work, reported by the desktop as `webrtc.display_status`. */
 export type DisplayStatus = {
-  screen: DisplayPartStatus;
-  input: DisplayPartStatus;
+  screen: CapabilityStatus;
+  input: CapabilityStatus;
 };
 
 /** Operator-facing audio indicator (Phase 47, FR-017). Mute is shown separately, not as a state. */

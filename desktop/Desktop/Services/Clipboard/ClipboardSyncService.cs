@@ -127,6 +127,16 @@ public sealed class ClipboardSyncService
         return topLevel?.Clipboard;
     }
 
+    /// <summary>Whether the clipboard works on this device. While it does not, no text is sent or applied.</summary>
+    public CapabilityStatus Status => _watcher.Status;
+
+    /// <summary>Raised after <see cref="Status"/> changed, on any thread.</summary>
+    public event Action? StatusChanged
+    {
+        add => _watcher.StatusChanged += value;
+        remove => _watcher.StatusChanged -= value;
+    }
+
     // Channel lifecycle
 
     /// <summary>
@@ -211,6 +221,12 @@ public sealed class ClipboardSyncService
         Func<ClipboardRefusedEnvelope, Task>? sendRefused = null)
     {
         if (envelope is null) throw new ArgumentNullException(nameof(envelope));
+        // No refusal is sent: no refusal reason fits, and the browser knows from the status message.
+        if (!_watcher.Status.IsAvailable)
+        {
+            _log.Info($"clipboard: dropped set envelope, clipboard {_watcher.Status} originId={envelope.OriginId} seq={envelope.Seq}");
+            return;
+        }
         if (!Hex16.IsMatch(envelope.ContentHash))
         {
             _log.Warning("clipboard: dropped set envelope due to invalid contentHash hex16");
@@ -482,6 +498,7 @@ public sealed class ClipboardSyncService
 
     private async Task TryPushCurrentClipboardAsync()
     {
+        if (!_watcher.Status.IsAvailable) return;
         try
         {
             string? text;
@@ -512,6 +529,7 @@ public sealed class ClipboardSyncService
     private void OnLocalClipboardChanged(string text)
     {
         if (text is null) return;
+        if (!_watcher.Status.IsAvailable) return;
 
         // No-op without a channel (either real or test mock).
         if (_channelOriginId is null) return;

@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type React from "react";
 import { frontendLogger } from "src/utils/logger";
-import type { AudioStatus, DisplayPartStatus, DisplayStatus } from "src/pages/DeviceControl/types";
+import type { AudioStatus, CapabilityStatus, DisplayStatus } from "src/pages/DeviceControl/types";
 
 /**
  * Handles incoming WebRTC signaling messages (webrtc.answer, webrtc.ice_candidate).
@@ -15,6 +15,8 @@ interface UseWebRtcSignalingOptions {
   onAudioStatus?: (status: AudioStatus) => void;
   /** Receives whether the device's screen and input work (`webrtc.display_status`). */
   onDisplayStatus?: (status: DisplayStatus) => void;
+  /** Receives whether the device's clipboard works (`webrtc.clipboard_status`). */
+  onClipboardStatus?: (status: CapabilityStatus) => void;
 }
 
 const AUDIO_STATES: ReadonlyArray<AudioStatus["state"]> = ["off", "capturing", "unavailable"];
@@ -32,9 +34,10 @@ function parseAudioStatus(payload: Record<string, unknown>): AudioStatus {
   return { state: state as AudioStatus["state"] };
 }
 
-function parseDisplayPart(part: unknown): DisplayPartStatus | null {
-  if (!part || typeof part !== "object") return null;
-  const { state, reason } = part as Record<string, unknown>;
+/** Validates one capability status; null when unreadable. */
+function parseCapabilityStatus(value: unknown): CapabilityStatus | null {
+  if (!value || typeof value !== "object") return null;
+  const { state, reason } = value as Record<string, unknown>;
   if (state === "available") return { state };
   if (state === "unavailable") {
     return { state, reason: typeof reason === "string" ? reason : "error" };
@@ -44,8 +47,8 @@ function parseDisplayPart(part: unknown): DisplayPartStatus | null {
 
 /** Validates a `webrtc.display_status` payload; null when either part is unreadable. */
 function parseDisplayStatus(payload: Record<string, unknown>): DisplayStatus | null {
-  const screen = parseDisplayPart(payload.screen);
-  const input = parseDisplayPart(payload.input);
+  const screen = parseCapabilityStatus(payload.screen);
+  const input = parseCapabilityStatus(payload.input);
   return screen && input ? { screen, input } : null;
 }
 
@@ -60,12 +63,15 @@ export function useWebRtcSignaling({
   pcRef,
   onAudioStatus,
   onDisplayStatus,
+  onClipboardStatus,
 }: UseWebRtcSignalingOptions): UseWebRtcSignalingReturn {
   // Latest callback via ref so handleSignalingMessage can keep its stable identity.
   const onAudioStatusRef = useRef(onAudioStatus);
   onAudioStatusRef.current = onAudioStatus;
   const onDisplayStatusRef = useRef(onDisplayStatus);
   onDisplayStatusRef.current = onDisplayStatus;
+  const onClipboardStatusRef = useRef(onClipboardStatus);
+  onClipboardStatusRef.current = onClipboardStatus;
 
   // Remote ICE candidates can arrive BEFORE the remote description is set (the
   // desktop trickles a local candidate ~60ms before it sends the answer, and
@@ -99,6 +105,18 @@ export function useWebRtcSignaling({
           input: status.input.reason ?? status.input.state,
         });
         onDisplayStatusRef.current?.(status);
+        return;
+      }
+
+      // Session state as well: it arrives before the clipboard channel opens.
+      if (command === "webrtc.clipboard_status") {
+        const status = parseCapabilityStatus(payload);
+        if (!status) {
+          frontendLogger.log('warn', 'webrtc', 'clipboard_status_unreadable', {});
+          return;
+        }
+        frontendLogger.log('info', 'webrtc', 'clipboard_status', { state: status.reason ?? status.state });
+        onClipboardStatusRef.current?.(status);
         return;
       }
 

@@ -15,6 +15,7 @@ import {
   type UseClipboardSyncArgs,
 } from "./realtime/useClipboardSync";
 import type { ClipboardCapability } from "./useClipboardCapability";
+import { hashHex16 } from "src/pages/DeviceControl/services/clipboard/clipboardHash";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
 
 describe("useClipboardSync (module load)", () => {
@@ -74,6 +75,7 @@ interface Harness {
   args(overrides?: {
     caps?: ClipboardCapability;
     clipboardCtlOpen?: boolean;
+    desktopUnavailable?: boolean;
   }): UseClipboardSyncArgs;
 }
 
@@ -107,6 +109,7 @@ function makeHarness(opts: { originId?: string | null } = {}): Harness {
         lastRemoteApplyTimeRef: this.lastRemoteApplyTimeRef,
         clipboardCtlOpen: overrides.clipboardCtlOpen ?? true,
         caps: overrides.caps ?? FULL_CAPS,
+        desktopUnavailable: overrides.desktopUnavailable,
       };
     },
   };
@@ -382,5 +385,104 @@ describe("useClipboardSync", () => {
     const last = capsSends[capsSends.length - 1];
     expect(last.outboundEnabled).toBe(true);
     expect(last.inboundEnabled).toBe(true);
+  });
+
+  describe("while the desktop's clipboard is unavailable", () => {
+    const settle = async () => {
+      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const focus = () =>
+      act(async () => {
+        window.dispatchEvent(new FocusEvent("focus"));
+        await settle();
+      });
+    const sentSets = (h: Harness) =>
+      h.dc.send.mock.calls.filter((c) => JSON.parse(c[0] as string).kind === "set");
+    const receive = async (h: Harness, text: string) => {
+      const contentHash = await hashHex16(new TextEncoder().encode(text));
+      await act(async () => {
+        h.dc.dispatch(
+          JSON.stringify({ kind: "set", originId: "desk-1", content: text, contentHash, seq: 1, ts: 1 }),
+        );
+        await settle();
+      });
+    };
+    const render = (h: Harness, desktopUnavailable: boolean) =>
+      renderHook(
+        (props: { desktopUnavailable: boolean }) => useClipboardSync(h.args(props)),
+        { initialProps: { desktopUnavailable } },
+      );
+
+    let readText: ReturnType<typeof vi.fn>;
+    let writeText: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      readText = vi.fn().mockResolvedValue("from the browser");
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(globalThis.navigator, "clipboard", {
+        configurable: true,
+        value: { readText, writeText },
+      });
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    });
+
+    it("does not read or send, and resumes when it returns", async () => {
+      const h = makeHarness();
+      const { result, rerender } = render(h, true);
+
+      await focus();
+      expect(readText).not.toHaveBeenCalled();
+      expect(sentSets(h)).toHaveLength(0);
+      // lastSyncAt triggers the "sync is active" message.
+      expect(result.current.lastSyncAt).toBeNull();
+
+      rerender({ desktopUnavailable: false });
+      await focus();
+      expect(sentSets(h)).toHaveLength(1);
+      expect(result.current.lastSyncAt).not.toBeNull();
+    });
+
+    it("does not send text whose read was still waiting", async () => {
+      let finishRead: (text: string) => void = () => {};
+      readText.mockReturnValue(new Promise<string>((resolve) => (finishRead = resolve)));
+      const h = makeHarness();
+      const { rerender } = render(h, false);
+      await focus();
+      expect(readText).toHaveBeenCalledOnce();
+
+      rerender({ desktopUnavailable: true });
+      await act(async () => {
+        finishRead("from the browser");
+        await settle();
+      });
+
+      expect(sentSets(h)).toHaveLength(0);
+    });
+
+    it("does not apply received text", async () => {
+      const h = makeHarness();
+      const { result, rerender } = render(h, true);
+
+      await receive(h, "from the desktop");
+      expect(writeText).not.toHaveBeenCalled();
+      expect(result.current.lastSyncAt).toBeNull();
+
+      rerender({ desktopUnavailable: false });
+      await receive(h, "from the desktop");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("from the desktop");
+    });
+
+    it("does not retry an earlier failed apply", async () => {
+      const h = makeHarness();
+      const { rerender } = render(h, false);
+      writeText.mockRejectedValueOnce(new Error("no focus"));
+      await receive(h, "from the desktop");
+      writeText.mockClear();
+
+      rerender({ desktopUnavailable: true });
+      await focus();
+
+      expect(writeText).not.toHaveBeenCalled();
+    });
   });
 });

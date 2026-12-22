@@ -54,6 +54,11 @@ export interface UseClipboardSyncArgs {
    * keep type-checking.
    */
   caps?: ClipboardCapability;
+  /**
+   * True while the desktop reports that its clipboard does not work. Nothing is
+   * read, sent or applied then.
+   */
+  desktopUnavailable?: boolean;
 }
 
 const DEFAULT_CAPS: ClipboardCapability = {
@@ -78,6 +83,7 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
     caps = DEFAULT_CAPS,
+    desktopUnavailable = false,
   } = args;
 
   const [isPaused, setIsPaused] = useState(false);
@@ -126,6 +132,11 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
     text: string;
     hashBytes: Uint8Array;
   } | null>(null);
+
+  const desktopUnavailableRef = useRef(desktopUnavailable);
+  useEffect(() => {
+    desktopUnavailableRef.current = desktopUnavailable;
+  }, [desktopUnavailable]);
 
   // Keep refs in sync with state so async callbacks read live values.
   useEffect(() => {
@@ -182,6 +193,7 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
   // focus event.
   const maybeReadAndPush = useCallback(async () => {
     if (connectionState !== "connected") return;
+    if (desktopUnavailableRef.current) return;
     const dc = clipboardCtlRef.current;
     if (!dc || dc.readyState !== "open") return;
 
@@ -215,6 +227,9 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
       setStatus("permission-required");
       return;
     }
+
+    // The read may have waited on a permission prompt.
+    if (desktopUnavailableRef.current) return;
 
     const decision = await prepareOutbound(
       {
@@ -303,6 +318,7 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
     prevSentCapsRef.current = null;
 
     client.subscribe(async (env) => {
+      if (desktopUnavailableRef.current) return;
       const decision = await decideInbound(
         env,
         clipboardOriginIdRef.current,
@@ -434,7 +450,7 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
   // second failure does not poison subsequent outbound for this hash.
   const flushPendingInbound = useCallback(async () => {
     const pending = pendingInboundRef.current;
-    if (!pending) return;
+    if (!pending || desktopUnavailableRef.current) return;
     if (typeof navigator?.clipboard?.writeText !== "function") return;
     if (!document.hasFocus() || document.visibilityState !== "visible") return;
     loopGate.recordApplied(pending.hashBytes);

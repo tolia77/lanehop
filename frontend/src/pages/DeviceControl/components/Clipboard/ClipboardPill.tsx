@@ -9,6 +9,7 @@ import type {
   ClipboardCapabilitiesEnvelope,
   ClipboardRefusalReason,
 } from "src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated";
+import type { CapabilityStatus } from "src/pages/DeviceControl/types";
 import {
   PauseIcon,
   ArrowRightIcon,
@@ -21,6 +22,8 @@ import {
 
 export interface ClipboardPillProps {
   webRtcUp: boolean;
+  /** Whether the desktop's clipboard works; null when the desktop has not said. */
+  desktopStatus: CapabilityStatus | null;
   isPaused: boolean;
   togglePause: () => void;
   status: "idle" | "permission-required" | "unsupported" | "paused";
@@ -47,6 +50,7 @@ const PILL_BG: Record<PillState, string> = {
   "refused-too-large": "bg-warning",
   disabled: "bg-primary",
   disconnected: "bg-destructive/60",
+  unavailable: "bg-primary",
   "permission-required": "bg-destructive/60",
   "unsupported-browser": "bg-primary",
 };
@@ -60,6 +64,7 @@ const STATE_TO_LABEL_KEY: Record<PillState, string> = {
   "refused-too-large": "pill.state.refusedTooLarge",
   disabled: "pill.state.disabled",
   disconnected: "pill.state.disconnected",
+  unavailable: "pill.state.unavailable",
   "permission-required": "pill.state.permissionRequired",
   "unsupported-browser": "pill.state.unsupportedBrowser",
 };
@@ -87,6 +92,7 @@ function StateIcon({
     case "refused-too-large":
       return <WarningIcon className={className} />;
     case "disabled":
+    case "unavailable":
       return <SlashIcon className={className} />;
     case "disconnected":
       return <OfflineIcon className={className} />;
@@ -163,6 +169,7 @@ function ClipboardPill(props: ClipboardPillProps) {
     () =>
       selectPillState({
         webRtcUp: props.webRtcUp,
+        desktopStatus: props.desktopStatus,
         browserCaps: props.browserCaps,
         cachedDesktopCaps: props.cachedDesktopCaps,
         lastRefusal: props.lastRefusal,
@@ -173,6 +180,7 @@ function ClipboardPill(props: ClipboardPillProps) {
       }),
     [
       props.webRtcUp,
+      props.desktopStatus,
       props.browserCaps,
       props.cachedDesktopCaps,
       props.lastRefusal,
@@ -206,6 +214,7 @@ function ClipboardPill(props: ClipboardPillProps) {
 
   const bg = PILL_BG[result.state];
   const isPulsing = result.state === "pulsing";
+  const isUnavailable = result.state === "unavailable";
 
   // Prefer the freshness tooltip during pulsing/connected-idle (when a
   // recent sync exists); fall back to the static tooltipKey from
@@ -215,6 +224,8 @@ function ClipboardPill(props: ClipboardPillProps) {
     (isPulsing || result.state === "connected-idle") && freshness
       ? freshness
       : t(result.tooltipKey);
+
+  const label = t(STATE_TO_LABEL_KEY[result.state]);
 
   const className = [
     "mt-2 w-full rounded-md px-3 py-2 text-left text-body font-medium text-white transition-colors duration-150 hover:opacity-80",
@@ -229,9 +240,16 @@ function ClipboardPill(props: ClipboardPillProps) {
   return (
     <button
       type="button"
-      onClick={props.togglePause}
+      // Pausing would go unnoticed here and keep sync off once the clipboard returns.
+      // aria-disabled, not disabled: the tooltip and keyboard focus must keep working.
+      onClick={isUnavailable ? undefined : props.togglePause}
+      aria-disabled={isUnavailable || undefined}
       aria-pressed={props.isPaused}
       title={tooltip}
+      // The reason is the whole point of this state, so it belongs in the name too.
+      aria-label={
+        isUnavailable ? `${label}. ${tooltip}` : undefined
+      }
       className={className}
       // Re-mount on each lastSyncAt change so the one-shot pulse animation
       // re-fires for each successful sync. Static key when not pulsing keeps
@@ -240,7 +258,7 @@ function ClipboardPill(props: ClipboardPillProps) {
     >
       <span className="flex items-center gap-2">
         <StateIcon state={result.state} className="h-4 w-4" />
-        <span>{t(STATE_TO_LABEL_KEY[result.state])}</span>
+        <span>{label}</span>
       </span>
     </button>
   );

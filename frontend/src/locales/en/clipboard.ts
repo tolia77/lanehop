@@ -7,6 +7,7 @@ export const clipboard = {
       readOnly: "One-way sync",
       permissionRequired: "Allow clipboard",
       disconnected: "Disconnected",
+      unavailable: "Clipboard unavailable",
       disabled: "Disabled",
       refusedTooLarge: "Too large to sync",
       unsupportedBrowser: "Use Chrome or Edge",
@@ -23,6 +24,12 @@ export const clipboard = {
       readOnly: "Desktop allows only one direction",
       permissionRequired: "Click to grant clipboard permission",
       disconnected: "Reconnect to resume clipboard sync",
+      unavailable: {
+        unsupported_session:
+          "The device is running a Wayland session, and Wayland is not supported yet",
+        no_display: "No display was found on the device",
+        error: "Something went wrong with the clipboard on the device",
+      },
       disabled: "Desktop has clipboard sync turned off",
       refusedTooLarge: "Last copy was over 2 MB and was not sent",
       unsupportedBrowser: "This browser can't sync the clipboard",
