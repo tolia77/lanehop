@@ -175,11 +175,8 @@ public partial class MainViewModel : ViewModelBase
                 return;
             }
 
-            command = GetStringProperty(message, "command", "");
-            var id = GetIdProperty(message);
-            var payload = message.TryGetProperty("payload", out var payloadProp)
-                ? payloadProp.Clone()
-                : default;
+            request = ReadRequest(message);
+            command = request.Command;
 
             if (string.IsNullOrEmpty(command))
             {
@@ -193,13 +190,6 @@ public partial class MainViewModel : ViewModelBase
                 _ = Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(LogoutAsync);
                 return;
             }
-
-            request = new BaseRequest
-            {
-                Id = id,
-                Command = command,
-                Payload = payload
-            };
         }
         catch (Exception ex)
         {
@@ -275,6 +265,18 @@ public partial class MainViewModel : ViewModelBase
         IsConnected = false;
         LogoutRequested?.Invoke();
     }
+
+    /// <summary>
+    /// Copies a command envelope out of its JsonDocument, so it stays valid after the document
+    /// is disposed.
+    /// </summary>
+    internal static BaseRequest ReadRequest(JsonElement message) => new()
+    {
+        Id = GetIdProperty(message),
+        Command = GetStringProperty(message, "command", ""),
+        Payload = message.TryGetProperty("payload", out var payload) ? payload.Clone() : default,
+        Permissions = message.TryGetProperty("permissions", out var permissions) ? permissions.Clone() : default
+    };
 
     private static string GetStringProperty(JsonElement element, string propertyName, string defaultValue)
     {
