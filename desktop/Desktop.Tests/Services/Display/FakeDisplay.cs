@@ -28,15 +28,15 @@ internal sealed class DisposableKeyboard : IKeyboardService, IDisposable
 internal sealed class ChangingDisplay : IDisplayBackend
 {
     public string Name => "changing";
-    public DisplayPartStatus ScreenStatus { get; private set; } = DisplayPartStatus.Available;
-    public DisplayPartStatus InputStatus { get; private set; } = DisplayPartStatus.Available;
+    public CapabilityStatus ScreenStatus { get; private set; } = CapabilityStatus.Available;
+    public CapabilityStatus InputStatus { get; private set; } = CapabilityStatus.Available;
     public IScreenCaptureService? Screen => null;
     public IKeyboardService Keyboard { get; } = new FakeKeyboardService();
     public IMouseService Mouse { get; } = new FakeMouseService();
     public event Action? StatusChanged;
     public int Listeners => StatusChanged?.GetInvocationList().Length ?? 0;
 
-    public void Change(DisplayPartStatus? screen = null, DisplayPartStatus? input = null)
+    public void Change(CapabilityStatus? screen = null, CapabilityStatus? input = null)
     {
         ScreenStatus = screen ?? ScreenStatus;
         InputStatus = input ?? InputStatus;
@@ -48,11 +48,11 @@ internal sealed class ChangingDisplay : IDisplayBackend
 
 /// <summary>Candidate whose answers are scripted; counts how often it was opened.</summary>
 internal sealed class FakeProvider(
-    string name, DisplayPartStatus session, Func<LogService, IDisplayBackend>? open = null) : IDisplayBackendProvider
+    string name, CapabilityStatus session, Func<LogService, IDisplayBackend>? open = null) : IDisplayBackendProvider
 {
     public int OpenCalls { get; private set; }
     public string Name => name;
-    public DisplayPartStatus CheckSession() => session;
+    public CapabilityStatus CheckSession() => session;
 
     public IDisplayBackend Open(LogService log)
     {

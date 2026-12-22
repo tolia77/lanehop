@@ -14,8 +14,8 @@ public static class DisplayBackendSelector
     {
         // A candidate that suited the session but did not open explains more than one that never
         // applied, so its reason wins.
-        DisplayUnavailableReason? openFailure = null;
-        DisplayUnavailableReason? refusal = null;
+        UnavailableReason? openFailure = null;
+        UnavailableReason? refusal = null;
 
         foreach (var candidate in candidates)
         {
@@ -44,13 +44,13 @@ public static class DisplayBackendSelector
             catch (Exception ex)
             {
                 log.Error($"Display backend {candidate.Name}: failed", ex);
-                if (suitable) openFailure ??= DisplayUnavailableReason.Error;
-                else refusal ??= DisplayUnavailableReason.Error;
+                if (suitable) openFailure ??= UnavailableReason.Error;
+                else refusal ??= UnavailableReason.Error;
             }
         }
 
         var unavailable = new UnavailableDisplayBackend(
-            openFailure ?? refusal ?? DisplayUnavailableReason.UnsupportedSession);
+            openFailure ?? refusal ?? UnavailableReason.UnsupportedSession);
         log.Warning($"Display backend: {unavailable.Name}, screen {unavailable.ScreenStatus}, input {unavailable.InputStatus}");
         return unavailable;
     }

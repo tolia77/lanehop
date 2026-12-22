@@ -1,6 +1,7 @@
 using Desktop.Platform;
 using Desktop.Platform.Linux;
 using Desktop.Platform.Windows;
+using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Tests.Commands.Fakes;
 using Desktop.Tests.Services.Display;
@@ -32,7 +33,7 @@ public class DisplayBackendChoiceTests
         var provider = DisplayBackendCatalog.For(false, true, Env(type, display, wayland)).Should().ContainSingle().Subject;
 
         provider.Should().BeOfType<X11DisplayBackendProvider>();
-        provider.CheckSession().Should().Be(DisplayPartStatus.Available);
+        provider.CheckSession().Should().Be(CapabilityStatus.Available);
     }
 
     [Theory]
@@ -69,7 +70,7 @@ public class DisplayBackendChoiceTests
     [Fact]
     public void X11_display_that_cannot_be_opened_gives_no_display()
     {
-        static DisplayUnavailableException Closed() => new(DisplayUnavailableReason.NoDisplay, "cannot open");
+        static DisplayUnavailableException Closed() => new(UnavailableReason.NoDisplay, "cannot open");
         var provider = new X11DisplayBackendProvider(
             LinuxSessionKind.X11, _ => throw Closed(), _ => throw Closed(), _ => throw Closed());
 
@@ -87,7 +88,7 @@ public class DisplayBackendChoiceTests
         var provider = new X11DisplayBackendProvider(
             LinuxSessionKind.X11,
             _ => new FakeScreen(),
-            _ => throw new DisplayUnavailableException(DisplayUnavailableReason.Error, "no extension"),
+            _ => throw new DisplayUnavailableException(UnavailableReason.Error, "no extension"),
             _ => new FakeMouseService());
 
         var backend = DisplayBackendSelector.Select([provider], TestLog.Create());
@@ -104,7 +105,7 @@ public class DisplayBackendChoiceTests
         var provider = DisplayBackendCatalog.For(true, false, _ => null).Should().ContainSingle().Subject;
 
         provider.Should().BeOfType<WindowsDisplayBackendProvider>();
-        provider.CheckSession().Should().Be(DisplayPartStatus.Available);
+        provider.CheckSession().Should().Be(CapabilityStatus.Available);
     }
 
     [Fact]

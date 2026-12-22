@@ -71,7 +71,7 @@ internal sealed class DisplayStatusReporter : IDisposable
         }
     }
 
-    private static object ToWire(DisplayPartStatus status) => status.WireReason is { } reason
+    private static object ToWire(CapabilityStatus status) => status.WireReason is { } reason
         ? new { state = "unavailable", reason }
         : new { state = "available" };
 }

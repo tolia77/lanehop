@@ -37,7 +37,7 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
             throw new DisplayUnavailableException(
-                DisplayUnavailableReason.NoDisplay,
+                UnavailableReason.NoDisplay,
                 "Failed to open X11 display for screen capture. Ensure DISPLAY is set.");
 
         _screen = X11Interop.XDefaultScreen(_display);

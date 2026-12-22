@@ -1,3 +1,4 @@
+using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 using Desktop.Tests.Commands.Fakes;
@@ -8,7 +9,7 @@ namespace Desktop.Tests.Services.Display;
 public class DisplayBackendTests
 {
     private static readonly DisplayUnavailableException NoDisplay =
-        new(DisplayUnavailableReason.NoDisplay, "cannot open");
+        new(UnavailableReason.NoDisplay, "cannot open");
 
     [Fact]
     public void Every_part_open_is_available()
@@ -19,8 +20,8 @@ public class DisplayBackendTests
 
         var backend = DisplayBackend.Open("test", TestLog.Create(), () => screen, () => keyboard, () => mouse);
 
-        backend.ScreenStatus.Should().Be(DisplayPartStatus.Available);
-        backend.InputStatus.Should().Be(DisplayPartStatus.Available);
+        backend.ScreenStatus.Should().Be(CapabilityStatus.Available);
+        backend.InputStatus.Should().Be(CapabilityStatus.Available);
         backend.Screen.Should().BeSameAs(screen);
         backend.Keyboard.Should().BeSameAs(keyboard);
         backend.Mouse.Should().BeSameAs(mouse);
@@ -33,7 +34,7 @@ public class DisplayBackendTests
             () => throw new InvalidOperationException("boom"), () => new FakeKeyboardService(), () => new FakeMouseService());
 
         backend.Screen.Should().BeNull();
-        backend.ScreenStatus.Should().Be(DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        backend.ScreenStatus.Should().Be(CapabilityStatus.Unavailable(UnavailableReason.Error));
         backend.InputStatus.IsAvailable.Should().BeTrue();
     }
 
@@ -46,9 +47,9 @@ public class DisplayBackendTests
             () => new FakeScreen(), () => keyboard, () => throw NoDisplay);
 
         backend.ScreenStatus.IsAvailable.Should().BeTrue();
-        backend.InputStatus.Should().Be(DisplayPartStatus.Unavailable(DisplayUnavailableReason.NoDisplay));
+        backend.InputStatus.Should().Be(CapabilityStatus.Unavailable(UnavailableReason.NoDisplay));
         keyboard.Disposed.Should().BeTrue();
-        AssertRefuses(backend, DisplayUnavailableReason.NoDisplay);
+        AssertRefuses(backend, UnavailableReason.NoDisplay);
     }
 
     [Fact]
@@ -66,26 +67,26 @@ public class DisplayBackendTests
     [Fact]
     public void Unavailable_backend_has_no_screen_and_refuses_all_input()
     {
-        var backend = new UnavailableDisplayBackend(DisplayUnavailableReason.UnsupportedSession);
+        var backend = new UnavailableDisplayBackend(UnavailableReason.UnsupportedSession);
 
         backend.Screen.Should().BeNull();
         backend.ScreenStatus.WireReason.Should().Be("unsupported_session");
         backend.InputStatus.WireReason.Should().Be("unsupported_session");
-        AssertRefuses(backend, DisplayUnavailableReason.UnsupportedSession);
+        AssertRefuses(backend, UnavailableReason.UnsupportedSession);
     }
 
     [Theory]
-    [InlineData(DisplayUnavailableReason.UnsupportedSession, "unsupported_session")]
-    [InlineData(DisplayUnavailableReason.NoDisplay, "no_display")]
-    [InlineData(DisplayUnavailableReason.Error, "error")]
-    [InlineData(DisplayUnavailableReason.None, "error")]
-    public void Unavailable_status_always_has_a_wire_reason(DisplayUnavailableReason reason, string expected)
+    [InlineData(UnavailableReason.UnsupportedSession, "unsupported_session")]
+    [InlineData(UnavailableReason.NoDisplay, "no_display")]
+    [InlineData(UnavailableReason.Error, "error")]
+    [InlineData(UnavailableReason.None, "error")]
+    public void Unavailable_status_always_has_a_wire_reason(UnavailableReason reason, string expected)
     {
-        DisplayPartStatus.Unavailable(reason).WireReason.Should().Be(expected);
-        DisplayPartStatus.Available.WireReason.Should().BeNull();
+        CapabilityStatus.Unavailable(reason).WireReason.Should().Be(expected);
+        CapabilityStatus.Available.WireReason.Should().BeNull();
     }
 
-    private static void AssertRefuses(IDisplayBackend backend, DisplayUnavailableReason reason)
+    private static void AssertRefuses(IDisplayBackend backend, UnavailableReason reason)
     {
         IKeyboardService keyboard = backend.Keyboard;
         IMouseService mouse = backend.Mouse;

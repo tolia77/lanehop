@@ -34,7 +34,7 @@ public sealed class CommandDispatcherWithoutDisplayTests : IDisposable
         // Own log: its file watcher can log at any moment, and a test below counts lines.
         _allowlist = new AllowlistService(TestLog.Create(), allowlistPath);
 
-        var display = new UnavailableDisplayBackend(DisplayUnavailableReason.NoDisplay);
+        var display = new UnavailableDisplayBackend(UnavailableReason.NoDisplay);
         _dispatcher = new CommandDispatcher(
             new CommandJsonParser(), _log, s => { _sent.Add(s); return Task.CompletedTask; },
             new FakeTerminalService(), new ProcessService(_log), _power,

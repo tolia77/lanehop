@@ -25,7 +25,7 @@ internal sealed class WindowsDisplayBackendProvider : IDisplayBackendProvider
 
     public string Name => "windows";
 
-    public DisplayPartStatus CheckSession() => DisplayPartStatus.Available;
+    public CapabilityStatus CheckSession() => CapabilityStatus.Available;
 
     public IDisplayBackend Open(LogService log) => DisplayBackend.Open(
         Name,

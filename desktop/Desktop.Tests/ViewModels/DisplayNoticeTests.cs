@@ -44,7 +44,7 @@ public sealed class DisplayNoticeTests : IDisposable
     [Fact]
     public void An_unsupported_session_names_wayland()
     {
-        using var dashboard = Dashboard(new UnavailableDisplayBackend(DisplayUnavailableReason.UnsupportedSession));
+        using var dashboard = Dashboard(new UnavailableDisplayBackend(UnavailableReason.UnsupportedSession));
 
         dashboard.HasDisplayNotice.Should().BeTrue();
         dashboard.DisplayNoticeTitle.Should().Be("This screen can't be viewed or controlled remotely");
@@ -55,7 +55,7 @@ public sealed class DisplayNoticeTests : IDisposable
     public void Screen_alone_does_not_claim_control_is_lost()
     {
         var display = new ChangingDisplay();
-        display.Change(screen: DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        display.Change(screen: CapabilityStatus.Unavailable(UnavailableReason.Error));
         using var dashboard = Dashboard(display);
 
         dashboard.DisplayNoticeTitle.Should().Be("This screen can't be viewed remotely");
@@ -65,7 +65,7 @@ public sealed class DisplayNoticeTests : IDisposable
     public void Input_alone_gets_its_own_title()
     {
         var display = new ChangingDisplay();
-        display.Change(input: DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        display.Change(input: CapabilityStatus.Unavailable(UnavailableReason.Error));
         using var dashboard = Dashboard(display);
 
         dashboard.HasDisplayNotice.Should().BeTrue();
@@ -78,11 +78,11 @@ public sealed class DisplayNoticeTests : IDisposable
     {
         var texts = new[]
             {
-                DisplayUnavailableReason.UnsupportedSession,
-                DisplayUnavailableReason.NoDisplay,
-                DisplayUnavailableReason.Error,
+                UnavailableReason.UnsupportedSession,
+                UnavailableReason.NoDisplay,
+                UnavailableReason.Error,
             }
-            .Select(r => DisplayStatusText.Describe(DisplayPartStatus.Unavailable(r), DisplayPartStatus.Available)!.Value.Reason);
+            .Select(r => DisplayStatusText.Describe(CapabilityStatus.Unavailable(r), CapabilityStatus.Available)!.Value.Reason);
 
         texts.Should().OnlyHaveUniqueItems();
     }
@@ -95,11 +95,11 @@ public sealed class DisplayNoticeTests : IDisposable
         var changed = new List<string?>();
         dashboard.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-        display.Change(screen: DisplayPartStatus.Unavailable(DisplayUnavailableReason.NoDisplay));
+        display.Change(screen: CapabilityStatus.Unavailable(UnavailableReason.NoDisplay));
         dashboard.HasDisplayNotice.Should().BeTrue();
         changed.Should().Contain(nameof(DashboardViewModel.HasDisplayNotice));
 
-        display.Change(screen: DisplayPartStatus.Available);
+        display.Change(screen: CapabilityStatus.Available);
         dashboard.HasDisplayNotice.Should().BeFalse();
     }
 

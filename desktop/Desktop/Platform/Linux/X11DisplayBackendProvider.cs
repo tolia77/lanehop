@@ -28,11 +28,11 @@ internal sealed class X11DisplayBackendProvider : IDisplayBackendProvider
 
     public string Name => "x11";
 
-    public DisplayPartStatus CheckSession() => _session switch
+    public CapabilityStatus CheckSession() => _session switch
     {
-        LinuxSessionKind.X11 => DisplayPartStatus.Available,
-        LinuxSessionKind.NoDisplay => DisplayPartStatus.Unavailable(DisplayUnavailableReason.NoDisplay),
-        _ => DisplayPartStatus.Unavailable(DisplayUnavailableReason.UnsupportedSession),
+        LinuxSessionKind.X11 => CapabilityStatus.Available,
+        LinuxSessionKind.NoDisplay => CapabilityStatus.Unavailable(UnavailableReason.NoDisplay),
+        _ => CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession),
     };
 
     public IDisplayBackend Open(LogService log) => DisplayBackend.Open(

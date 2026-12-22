@@ -17,8 +17,8 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
     private const string NoScreen =
         """{"command":"webrtc.display_status","payload":{"screen":{"state":"unavailable","reason":"no_display"},"input":{"state":"available"}}}""";
 
-    private static readonly DisplayPartStatus NoDisplay =
-        DisplayPartStatus.Unavailable(DisplayUnavailableReason.NoDisplay);
+    private static readonly CapabilityStatus NoDisplay =
+        CapabilityStatus.Unavailable(UnavailableReason.NoDisplay);
 
     private sealed class OfferEnded : Exception;
 
@@ -72,7 +72,7 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
     [Fact]
     public async Task Input_can_be_the_only_unavailable_part()
     {
-        _display.Change(input: DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        _display.Change(input: CapabilityStatus.Unavailable(UnavailableReason.Error));
 
         await OfferAsync();
 
@@ -100,7 +100,7 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
         _events.Clear();
 
         _display.Change(screen: NoDisplay);
-        _display.Change(screen: DisplayPartStatus.Available);
+        _display.Change(screen: CapabilityStatus.Available);
 
         _events.Should().Equal(NoScreen, BothWork);
     }
@@ -143,7 +143,7 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
 
         _display.Change(screen: NoDisplay);
         _display.Change(input: NoDisplay);
-        _display.Change(screen: DisplayPartStatus.Available, input: DisplayPartStatus.Available);
+        _display.Change(screen: CapabilityStatus.Available, input: CapabilityStatus.Available);
         release.SetResult();
         await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
 

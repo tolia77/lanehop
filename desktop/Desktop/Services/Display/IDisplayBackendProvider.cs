@@ -7,7 +7,7 @@ public interface IDisplayBackendProvider
     string Name { get; }
 
     /// <summary>Whether this backend suits the current session. Must not open anything.</summary>
-    DisplayPartStatus CheckSession();
+    CapabilityStatus CheckSession();
 
     /// <summary>Opens the backend. Parts that fail to open are reported through its statuses.</summary>
     IDisplayBackend Open(LogService log);

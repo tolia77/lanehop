@@ -28,7 +28,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
             throw new DisplayUnavailableException(
-                DisplayUnavailableReason.NoDisplay,
+                UnavailableReason.NoDisplay,
                 "Failed to open X11 display for mouse service. Ensure DISPLAY is set.");
 
         _screen = X11Interop.XDefaultScreen(_display);

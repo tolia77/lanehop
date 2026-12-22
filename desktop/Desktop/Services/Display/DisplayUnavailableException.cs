@@ -8,10 +8,10 @@ namespace Desktop.Services.Display;
 /// </summary>
 public sealed class DisplayUnavailableException : InvalidOperationException
 {
-    public DisplayUnavailableException(DisplayUnavailableReason reason, string message) : base(message)
+    public DisplayUnavailableException(UnavailableReason reason, string message) : base(message)
     {
         Reason = reason;
     }
 
-    public DisplayUnavailableReason Reason { get; }
+    public UnavailableReason Reason { get; }
 }

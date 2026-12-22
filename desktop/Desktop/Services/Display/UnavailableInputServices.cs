@@ -3,7 +3,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Services.Display;
 
 /// <summary>Refuses every key press, so the sender gets an error instead of silence.</summary>
-internal sealed class UnavailableKeyboardService(DisplayPartStatus status) : IKeyboardService
+internal sealed class UnavailableKeyboardService(CapabilityStatus status) : IKeyboardService
 {
     public void KeyDown(ushort vk) => throw Refusal();
     public void KeyUp(ushort vk) => throw Refusal();
@@ -15,7 +15,7 @@ internal sealed class UnavailableKeyboardService(DisplayPartStatus status) : IKe
 }
 
 /// <summary>Refuses every mouse action, so the sender gets an error instead of silence.</summary>
-internal sealed class UnavailableMouseService(DisplayPartStatus status) : IMouseService
+internal sealed class UnavailableMouseService(CapabilityStatus status) : IMouseService
 {
     public void MoveTo(int x, int y) => throw Refusal();
     public void MouseDown(int button) => throw Refusal();

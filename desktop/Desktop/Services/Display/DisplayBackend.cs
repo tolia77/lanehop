@@ -15,10 +15,10 @@ public sealed class DisplayBackend : IDisplayBackend
         string name,
         LogService log,
         IScreenCaptureService? screen,
-        DisplayPartStatus screenStatus,
+        CapabilityStatus screenStatus,
         IKeyboardService keyboard,
         IMouseService mouse,
-        DisplayPartStatus inputStatus)
+        CapabilityStatus inputStatus)
     {
         Name = name;
         _log = log;
@@ -30,8 +30,8 @@ public sealed class DisplayBackend : IDisplayBackend
     }
 
     public string Name { get; }
-    public DisplayPartStatus ScreenStatus { get; }
-    public DisplayPartStatus InputStatus { get; }
+    public CapabilityStatus ScreenStatus { get; }
+    public CapabilityStatus InputStatus { get; }
 
     // The status is settled when the backend opens.
     public event Action? StatusChanged { add { } remove { } }
@@ -49,7 +49,7 @@ public sealed class DisplayBackend : IDisplayBackend
         Func<IMouseService> openMouse)
     {
         IScreenCaptureService? screen = null;
-        var screenStatus = DisplayPartStatus.Available;
+        var screenStatus = CapabilityStatus.Available;
         try
         {
             screen = openScreen();
@@ -61,7 +61,7 @@ public sealed class DisplayBackend : IDisplayBackend
 
         IKeyboardService? keyboard = null;
         IMouseService? mouse = null;
-        var inputStatus = DisplayPartStatus.Available;
+        var inputStatus = CapabilityStatus.Available;
         try
         {
             keyboard = openKeyboard();
@@ -85,10 +85,10 @@ public sealed class DisplayBackend : IDisplayBackend
         DisposePart(Mouse, Name, _log);
     }
 
-    private static DisplayPartStatus ReportFailure(string name, string part, Exception ex, LogService log)
+    private static CapabilityStatus ReportFailure(string name, string part, Exception ex, LogService log)
     {
-        var status = DisplayPartStatus.Unavailable(
-            (ex as DisplayUnavailableException)?.Reason ?? DisplayUnavailableReason.Error);
+        var status = CapabilityStatus.Unavailable(
+            (ex as DisplayUnavailableException)?.Reason ?? UnavailableReason.Error);
         log.Warning($"Display backend {name}: {part} {status}: {ex.GetType().Name}: {ex.Message}");
         return status;
     }

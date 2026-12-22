@@ -12,10 +12,10 @@ public interface IDisplayBackend : IDisposable
     /// <summary>Short identifier for logs.</summary>
     string Name { get; }
 
-    DisplayPartStatus ScreenStatus { get; }
+    CapabilityStatus ScreenStatus { get; }
 
     /// <summary>Status of <see cref="Keyboard"/> and <see cref="Mouse"/> together.</summary>
-    DisplayPartStatus InputStatus { get; }
+    CapabilityStatus InputStatus { get; }
 
     /// <summary>
     /// Raised after <see cref="ScreenStatus"/> or <see cref="InputStatus"/> changed, on any thread.
