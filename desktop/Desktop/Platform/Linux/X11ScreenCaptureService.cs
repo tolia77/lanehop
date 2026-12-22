@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Desktop.Native;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Platform.Linux;
@@ -35,7 +36,8 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
         X11Interop.XInitThreads();
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
-            throw new InvalidOperationException(
+            throw new DisplayUnavailableException(
+                DisplayUnavailableReason.NoDisplay,
                 "Failed to open X11 display for screen capture. Ensure DISPLAY is set.");
 
         _screen = X11Interop.XDefaultScreen(_display);

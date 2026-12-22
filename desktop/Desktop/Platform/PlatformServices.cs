@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Platform;
@@ -20,24 +21,6 @@ public static class PlatformServices
             services.AddSingleton<IAutoStartService, Windows.WindowsAutoStartService>();
             services.AddSingleton<IPowerService, Windows.WindowsPowerService>();
 
-            services.AddSingleton<IKeyboardService, Windows.WindowsKeyboardService>();
-            services.AddSingleton<IMouseService, Windows.WindowsMouseService>();
-            // Prefer DXGI Desktop Duplication (much faster than GDI on real hardware);
-            // fall back to GDI BitBlt if duplication is unavailable (common on VM /
-            // headless display adapters).
-            services.AddSingleton<IScreenCaptureService>(sp =>
-            {
-                var log = sp.GetRequiredService<LogService>();
-                try
-                {
-                    return new Windows.DxgiScreenCaptureService(log);
-                }
-                catch (Exception ex)
-                {
-                    log.Info($"DxgiScreenCapture unavailable ({ex.Message}); falling back to GDI capture");
-                    return new Windows.WindowsScreenCaptureService(log);
-                }
-            });
             // Phase 45: real WASAPI loopback capture. ServiceCollectionExtensions registers the
             // fake afterwards only when ENABLE_FAKE_AUDIO is set, which then overrides this (D-08).
             services.AddSingleton<IAudioCaptureService>(sp =>
@@ -50,9 +33,6 @@ public static class PlatformServices
             services.AddSingleton<IAutoStartService, Linux.LinuxAutoStartService>();
             services.AddSingleton<IPowerService, Linux.LinuxPowerService>();
 
-            services.AddSingleton<IKeyboardService, Linux.LinuxKeyboardService>();
-            services.AddSingleton<IMouseService, Linux.LinuxMouseService>();
-            services.AddSingleton<IScreenCaptureService, Linux.X11ScreenCaptureService>();
             // Phase 46: parec/pw-record subprocess capture of the default sink's monitor.
             // ServiceCollectionExtensions registers the fake afterwards only when ENABLE_FAKE_AUDIO
             // is set, which then overrides this (D-08).
@@ -64,5 +44,10 @@ public static class PlatformServices
             throw new PlatformNotSupportedException(
                 $"Platform not supported: {RuntimeInformation.OSDescription}");
         }
+
+        // Screen, keyboard and mouse are reachable only through the backend, so nothing can use
+        // one of them without its status.
+        services.AddSingleton<IDisplayBackend>(sp => DisplayBackendSelector.Select(
+            DisplayBackendCatalog.ForCurrentSystem(), sp.GetRequiredService<LogService>()));
     }
 }

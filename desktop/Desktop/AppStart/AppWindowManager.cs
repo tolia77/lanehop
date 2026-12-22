@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Desktop.Models;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.ViewModels;
 using Desktop.Views;
 using Desktop.WebSocket;
@@ -283,12 +284,12 @@ public class AppWindowManager : IDisposable
         {
             try
             {
-                var keyboard = _services.GetRequiredService<IKeyboardService>();
+                var display = _services.GetRequiredService<IDisplayBackend>();
                 var ws = _services.GetRequiredService<WebSocketClient>();
                 var capabilityData = new
                 {
                     action = "capability",
-                    xtest_available = keyboard.IsXtestAvailable
+                    xtest_available = display.Keyboard.IsXtestAvailable
                 };
                 var message = ActionCableProtocol.CreateChannelMessage(capabilityData);
                 await ws.SendAsync(message);
@@ -318,10 +319,13 @@ public class AppWindowManager : IDisposable
 
             try
             {
-                var inputTracker = _services.GetRequiredService<InputStateTracker>();
-                var keyboard = _services.GetRequiredService<IKeyboardService>();
-                var mouse = _services.GetRequiredService<IMouseService>();
-                inputTracker.ReleaseAll(keyboard, mouse);
+                // Refused input never pressed anything, so there is nothing to release.
+                var display = _services.GetRequiredService<IDisplayBackend>();
+                if (display.InputStatus.IsAvailable)
+                {
+                    var inputTracker = _services.GetRequiredService<InputStateTracker>();
+                    inputTracker.ReleaseAll(display.Keyboard, display.Mouse);
+                }
             }
             catch (Exception ex)
             {

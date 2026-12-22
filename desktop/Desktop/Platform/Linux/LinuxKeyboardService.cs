@@ -5,6 +5,7 @@ using System.Threading;
 using Desktop.Models;
 using Desktop.Native;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Platform.Linux;
@@ -30,7 +31,9 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
 
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to open X11 display for keyboard service. Ensure DISPLAY is set.");
+            throw new DisplayUnavailableException(
+                DisplayUnavailableReason.NoDisplay,
+                "Failed to open X11 display for keyboard service. Ensure DISPLAY is set.");
 
         _xtestAvailable = X11Interop.XTestQueryExtension(
             _display, out _, out _, out _, out _);

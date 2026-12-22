@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using Desktop.Native;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Platform.Linux;
@@ -26,7 +27,9 @@ internal class LinuxMouseService : IMouseService, IDisposable
 
         _display = X11Interop.XOpenDisplay(null);
         if (_display == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to open X11 display for mouse service. Ensure DISPLAY is set.");
+            throw new DisplayUnavailableException(
+                DisplayUnavailableReason.NoDisplay,
+                "Failed to open X11 display for mouse service. Ensure DISPLAY is set.");
 
         _screen = X11Interop.XDefaultScreen(_display);
     }

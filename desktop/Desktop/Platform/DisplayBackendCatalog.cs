@@ -1,0 +1,22 @@
+using System;
+using System.Collections.Generic;
+using Desktop.Platform.Linux;
+using Desktop.Platform.Windows;
+using Desktop.Services.Display;
+
+namespace Desktop.Platform;
+
+/// <summary>Lists each operating system's display backends in order of preference.</summary>
+internal static class DisplayBackendCatalog
+{
+    public static IReadOnlyList<IDisplayBackendProvider> ForCurrentSystem() =>
+        For(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), Environment.GetEnvironmentVariable);
+
+    internal static IReadOnlyList<IDisplayBackendProvider> For(
+        bool isWindows, bool isLinux, Func<string, string?> getEnvironmentVariable)
+    {
+        if (isWindows) return [new WindowsDisplayBackendProvider()];
+        if (isLinux) return [new X11DisplayBackendProvider(LinuxSession.Detect(getEnvironmentVariable))];
+        return [];
+    }
+}

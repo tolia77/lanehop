@@ -6,6 +6,7 @@ using Desktop.Models;
 using Desktop.Platform;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
+using Desktop.Services.Display;
 using Desktop.Services.Files;
 using Desktop.Services.Interfaces;
 using Desktop.ViewModels;
@@ -144,16 +145,14 @@ public static class ServiceCollectionExtensions
             var terminal = sp.GetRequiredService<ITerminalService>();
             var processService = sp.GetRequiredService<ProcessService>();
             var power = sp.GetRequiredService<IPowerService>();
-            var keyboard = sp.GetRequiredService<IKeyboardService>();
-            var mouse = sp.GetRequiredService<IMouseService>();
+            var display = sp.GetRequiredService<IDisplayBackend>();
             var inputTracker = sp.GetRequiredService<InputStateTracker>();
-            var screenCapture = sp.GetService<IScreenCaptureService>();
             var allowlist = sp.GetRequiredService<AllowlistService>();
             var clipboardSync = sp.GetRequiredService<ClipboardSyncService>();
             var turnCreds = sp.GetRequiredService<TurnCredentialsService>();
             var audioCapture = sp.GetService<IAudioCaptureService>();
 
-            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, keyboard, mouse, inputTracker, allowlist, screenCapture, clipboardSync, turnCreds.FetchAsync, audioCapture);
+            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture);
         });
 
         // Register ViewModels

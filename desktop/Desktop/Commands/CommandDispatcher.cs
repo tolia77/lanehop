@@ -11,6 +11,7 @@ using Desktop.Commands.WebRtc;
 using Desktop.Models;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
+using Desktop.Services.Display;
 using Desktop.Services.Files;
 using Desktop.Services.Files.FilesProtocol;
 using Desktop.Services.Interfaces;
@@ -299,6 +300,17 @@ public class CommandDispatcher : IDisposable
             {
                 var responsePayload = _jsonParser.SerializeSuccess(request.Id, result);
                 await SendResponseAsync(responsePayload);
+            }
+        }
+        catch (DisplayUnavailableException ex)
+        {
+            // Expected on a machine without a usable display, and can arrive with every mouse
+            // move: the summary line below is the only log entry.
+            outcome = "unavailable";
+            if (request.Id != null)
+            {
+                var errorResponse = _jsonParser.SerializeError(request.Id, ex.Message);
+                await SendResponseAsync(errorResponse);
             }
         }
         catch (Exception ex)
