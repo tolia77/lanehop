@@ -1,0 +1,154 @@
+using Desktop.Commands;
+using Desktop.Models;
+using Desktop.Services;
+using Desktop.Services.Clipboard;
+using Desktop.Services.Display;
+using Desktop.Services.Files;
+using Desktop.Services.Interfaces;
+using Desktop.Tests.Commands.Fakes;
+using Desktop.Tests.Services.Display;
+using Desktop.ViewModels;
+using Desktop.WebSocket;
+using FluentAssertions;
+
+namespace Desktop.Tests.ViewModels;
+
+/// <summary>The dashboard says why the screen or input is unavailable, and nothing when both work.</summary>
+public sealed class DisplayNoticeTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
+    private readonly LogService _log = TestLog.Create();
+    private readonly FakeSystemInfo _systemInfo = new();
+    private readonly AuthService _auth;
+
+    public DisplayNoticeTests()
+    {
+        _auth = new AuthService(new ApiClient("http://localhost", _log), new NoTokens(), _log, _systemInfo);
+    }
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private DashboardViewModel Dashboard(IDisplayBackend display) =>
+        new(_systemInfo, _auth, _log, display, runOnUiThread: action => action());
+
+    [Fact]
+    public void No_card_when_both_parts_work()
+    {
+        using var dashboard = Dashboard(new ChangingDisplay());
+
+        dashboard.HasDisplayNotice.Should().BeFalse();
+        dashboard.DisplayNoticeTitle.Should().BeNull();
+        dashboard.DisplayNoticeReason.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_unsupported_session_names_wayland()
+    {
+        using var dashboard = Dashboard(new UnavailableDisplayBackend(DisplayUnavailableReason.UnsupportedSession));
+
+        dashboard.HasDisplayNotice.Should().BeTrue();
+        dashboard.DisplayNoticeTitle.Should().Be("This screen can't be viewed or controlled remotely");
+        dashboard.DisplayNoticeReason.Should().Contain("Wayland is not supported yet");
+    }
+
+    [Fact]
+    public void Screen_alone_does_not_claim_control_is_lost()
+    {
+        var display = new ChangingDisplay();
+        display.Change(screen: DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        using var dashboard = Dashboard(display);
+
+        dashboard.DisplayNoticeTitle.Should().Be("This screen can't be viewed remotely");
+    }
+
+    [Fact]
+    public void Input_alone_gets_its_own_title()
+    {
+        var display = new ChangingDisplay();
+        display.Change(input: DisplayPartStatus.Unavailable(DisplayUnavailableReason.Error));
+        using var dashboard = Dashboard(display);
+
+        dashboard.HasDisplayNotice.Should().BeTrue();
+        dashboard.DisplayNoticeTitle.Should().Contain("mouse and keyboard").And.NotContain("screen");
+        dashboard.DisplayNoticeReason.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Each_reason_has_its_own_text()
+    {
+        var texts = new[]
+            {
+                DisplayUnavailableReason.UnsupportedSession,
+                DisplayUnavailableReason.NoDisplay,
+                DisplayUnavailableReason.Error,
+            }
+            .Select(r => DisplayStatusText.Describe(DisplayPartStatus.Unavailable(r), DisplayPartStatus.Available)!.Value.Reason);
+
+        texts.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void The_card_follows_changes()
+    {
+        var display = new ChangingDisplay();
+        using var dashboard = Dashboard(display);
+        var changed = new List<string?>();
+        dashboard.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        display.Change(screen: DisplayPartStatus.Unavailable(DisplayUnavailableReason.NoDisplay));
+        dashboard.HasDisplayNotice.Should().BeTrue();
+        changed.Should().Contain(nameof(DashboardViewModel.HasDisplayNotice));
+
+        display.Change(screen: DisplayPartStatus.Available);
+        dashboard.HasDisplayNotice.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Tearing_down_the_main_view_model_stops_listening()
+    {
+        var display = new ChangingDisplay();
+        using var allowlist = new AllowlistService(_log, Path.Combine(_dir, "allowlist.json"));
+        using var webSocket = new WebSocketClient(
+            _log, "ws://localhost", () => Task.FromResult<string?>(null), () => Task.FromResult(false));
+        using var dispatcher = new CommandDispatcher(
+            new CommandJsonParser(), _log, _ => Task.CompletedTask, new FakeTerminalService(),
+            new ProcessService(_log), new FakePowerService(), display.Keyboard, display.Mouse,
+            new InputStateTracker(_log), allowlist);
+        var main = new MainViewModel(
+            _auth, _log, webSocket, dispatcher, Dashboard(display),
+            new SettingsViewModel(new NoAutoStart(), _auth, _log, allowlist,
+                new ClipboardSettingsStore(Path.Combine(_dir, "clipboard.json"))),
+            new LogsViewModel(_log));
+        display.Listeners.Should().Be(1);
+
+        main.DetachWebSocketHandlers();
+
+        display.Listeners.Should().Be(0);
+    }
+
+    private sealed class FakeSystemInfo : ISystemInfoService
+    {
+        public string GetPlatformName() => "linux";
+        public string GetPlatformVersion() => "1";
+        public string GetMachineName() => "machine";
+        public string GetLocalIpAddress() => "127.0.0.1";
+    }
+
+    private sealed class NoAutoStart : IAutoStartService
+    {
+        public bool IsEnabled() => false;
+        public void Enable() { }
+        public void Disable() { }
+    }
+
+    private sealed class NoTokens : ITokenStorageService
+    {
+        public void Save(TokenData data) { }
+        public TokenData? Load() => null;
+        public void Clear() { }
+        public string? GetAccessToken() => null;
+        public string? GetRefreshToken() => null;
+        public string? GetDeviceId() => null;
+        public string? GetUserId() => null;
+    }
+}

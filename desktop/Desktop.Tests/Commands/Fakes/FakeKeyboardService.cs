@@ -14,8 +14,6 @@ public class FakeKeyboardService : IKeyboardService
     public List<(ushort vk, int holdMs)> PressCalls { get; } = new();
     public List<string> TypeTextCalls { get; } = new();
 
-    public bool IsXtestAvailable => true;
-
     public void KeyDown(ushort vk) => KeyDownCalls.Add(vk);
 
     public void KeyUp(ushort vk) => KeyUpCalls.Add(vk);

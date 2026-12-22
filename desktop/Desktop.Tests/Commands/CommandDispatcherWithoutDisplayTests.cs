@@ -1,4 +1,5 @@
-// Same FFmpeg constraint as CommandDispatcherTests: never dispatch "webrtc.offer" here.
+// Same FFmpeg constraint as CommandDispatcherTests: "webrtc.offer" is dispatched only because the
+// ICE server fetch below fails, which ends it before FFmpeg is needed.
 
 using System.Text.Json;
 using Desktop.Commands;
@@ -37,7 +38,8 @@ public sealed class CommandDispatcherWithoutDisplayTests : IDisposable
         _dispatcher = new CommandDispatcher(
             new CommandJsonParser(), _log, s => { _sent.Add(s); return Task.CompletedTask; },
             new FakeTerminalService(), new ProcessService(_log), _power,
-            display.Keyboard, display.Mouse, new InputStateTracker(_log), _allowlist, display.Screen);
+            display.Keyboard, display.Mouse, new InputStateTracker(_log), _allowlist, display.Screen,
+            fetchIceServers: () => throw new InvalidOperationException("stop the offer here"), display: display);
     }
 
     public void Dispose()
@@ -100,6 +102,18 @@ public sealed class CommandDispatcherWithoutDisplayTests : IDisposable
 
         response.GetProperty("status").GetString().Should().Be("error");
         response.GetProperty("error").GetString().Should().Contain("no_display");
+    }
+
+    [Fact]
+    public async Task An_offer_reports_the_display_status_to_the_browser()
+    {
+        await _dispatcher.HandleRequestAsync(new CommandJsonParser().ParseRequest(
+            """{"command":"webrtc.offer","payload":{"sdp":"v=0"}}"""));
+
+        using var envelope = JsonDocument.Parse(_sent.Should().ContainSingle().Subject);
+        envelope.RootElement.GetProperty("command").GetString().Should().Be("message");
+        envelope.RootElement.GetProperty("data").GetString().Should().Be(
+            """{"command":"webrtc.display_status","payload":{"screen":{"state":"unavailable","reason":"no_display"},"input":{"state":"unavailable","reason":"no_display"}}}""");
     }
 
     [Fact]

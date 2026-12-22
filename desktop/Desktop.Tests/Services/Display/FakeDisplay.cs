@@ -14,15 +14,36 @@ internal sealed class FakeScreen : IScreenCaptureService
     public void Dispose() => Disposed = true;
 }
 
-internal sealed class DisposableKeyboard(bool inputExtension = true) : IKeyboardService, IDisposable
+internal sealed class DisposableKeyboard : IKeyboardService, IDisposable
 {
     public bool Disposed { get; private set; }
-    public bool IsXtestAvailable => inputExtension;
     public void KeyDown(ushort vk) { }
     public void KeyUp(ushort vk) { }
     public void Press(ushort vk, int holdMs = 30) { }
     public void TypeText(string text) { }
     public void Dispose() => Disposed = true;
+}
+
+/// <summary>Backend whose statuses the test changes while it is in use.</summary>
+internal sealed class ChangingDisplay : IDisplayBackend
+{
+    public string Name => "changing";
+    public DisplayPartStatus ScreenStatus { get; private set; } = DisplayPartStatus.Available;
+    public DisplayPartStatus InputStatus { get; private set; } = DisplayPartStatus.Available;
+    public IScreenCaptureService? Screen => null;
+    public IKeyboardService Keyboard { get; } = new FakeKeyboardService();
+    public IMouseService Mouse { get; } = new FakeMouseService();
+    public event Action? StatusChanged;
+    public int Listeners => StatusChanged?.GetInvocationList().Length ?? 0;
+
+    public void Change(DisplayPartStatus? screen = null, DisplayPartStatus? input = null)
+    {
+        ScreenStatus = screen ?? ScreenStatus;
+        InputStatus = input ?? InputStatus;
+        StatusChanged?.Invoke();
+    }
+
+    public void Dispose() { }
 }
 
 /// <summary>Candidate whose answers are scripted; counts how often it was opened.</summary>

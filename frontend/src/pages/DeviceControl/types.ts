@@ -74,6 +74,8 @@ export interface MainContentProps {
   connectionState: WebRtcConnectionState;
   hasReceivedFrame: boolean;
   retryWebRtc: () => void;
+  /** Whether the device's screen and input work; null when the desktop has not said. */
+  displayStatus?: DisplayStatus | null;
   streamStats?: StreamStats | null;
   showStats?: boolean;
   scalingMode?: ScalingMode;
@@ -102,6 +104,18 @@ export interface MainContentProps {
 export type AudioStatus = {
   state: "off" | "capturing" | "unavailable";
   reason?: string;
+};
+
+/** One part of the remote display. `reason` is only set when `state` is "unavailable". */
+export type DisplayPartStatus = {
+  state: "available" | "unavailable";
+  reason?: string;
+};
+
+/** Whether the remote screen and input work, reported by the desktop as `webrtc.display_status`. */
+export type DisplayStatus = {
+  screen: DisplayPartStatus;
+  input: DisplayPartStatus;
 };
 
 /** Operator-facing audio indicator (Phase 47, FR-017). Mute is shown separately, not as a state. */

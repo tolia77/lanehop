@@ -39,18 +39,8 @@ internal sealed class X11DisplayBackendProvider : IDisplayBackendProvider
         Name,
         log,
         () => _openScreen(log),
-        () => RequireInputExtension(_openKeyboard(log)),
+        () => _openKeyboard(log),
         () => _openMouse(log));
-
-    // Keyboard and mouse both go through XTEST, and without it X11 drops their events silently.
-    private static IKeyboardService RequireInputExtension(IKeyboardService keyboard)
-    {
-        if (keyboard.IsXtestAvailable) return keyboard;
-
-        (keyboard as IDisposable)?.Dispose();
-        throw new DisplayUnavailableException(
-            DisplayUnavailableReason.Error, "The X server has no XTEST extension.");
-    }
 
     private static IScreenCaptureService OpenScreen(LogService log) =>
         OperatingSystem.IsLinux() ? new X11ScreenCaptureService(log) : throw new PlatformNotSupportedException();

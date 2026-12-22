@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.ViewModels;
@@ -17,6 +18,8 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
     private readonly ISystemInfoService _systemInfo;
     private readonly AuthService _auth;
     private readonly LogService _log;
+    private readonly IDisplayBackend _display;
+    private readonly Action<Action> _runOnUiThread;
 
     private DateTime? _connectedSince;
     private Timer? _uptimeTimer;
@@ -42,11 +45,29 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _uptimeText = "0m";
 
-    public DashboardViewModel(ISystemInfoService systemInfo, AuthService auth, LogService log)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDisplayNotice))]
+    private string? _displayNoticeTitle;
+
+    [ObservableProperty]
+    private string? _displayNoticeReason;
+
+    /// <summary>Whether to show the card saying why the screen or input is unavailable.</summary>
+    public bool HasDisplayNotice => DisplayNoticeTitle != null;
+
+    /// <remarks><paramref name="runOnUiThread"/> is a test seam; production leaves it out.</remarks>
+    public DashboardViewModel(
+        ISystemInfoService systemInfo,
+        AuthService auth,
+        LogService log,
+        IDisplayBackend display,
+        Action<Action>? runOnUiThread = null)
     {
         _systemInfo = systemInfo ?? throw new ArgumentNullException(nameof(systemInfo));
         _auth = auth ?? throw new ArgumentNullException(nameof(auth));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _display = display ?? throw new ArgumentNullException(nameof(display));
+        _runOnUiThread = runOnUiThread ?? (action => Dispatcher.UIThread.Post(action));
 
         // Initialize device identity. Platform name on the wire is lowercase
         // canonical ("linux"/"windows"); capitalise only for the user-facing label.
@@ -59,6 +80,18 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
         // Initialize user email from auth (may be null if restored from tokens)
         var email = _auth.GetUserEmail();
         UserEmail = !string.IsNullOrWhiteSpace(email) ? email : "Session active";
+
+        _display.StatusChanged += OnDisplayStatusChanged;
+        UpdateDisplayNotice();
+    }
+
+    private void OnDisplayStatusChanged() => _runOnUiThread(UpdateDisplayNotice);
+
+    private void UpdateDisplayNotice()
+    {
+        var notice = DisplayStatusText.Describe(_display.ScreenStatus, _display.InputStatus);
+        DisplayNoticeReason = notice?.Reason;
+        DisplayNoticeTitle = notice?.Title;
     }
 
     /// <summary>
@@ -124,6 +157,8 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        // The backend is a singleton and would keep this transient view model alive.
+        _display.StatusChanged -= OnDisplayStatusChanged;
         _uptimeTimer?.Dispose();
         _uptimeTimer = null;
     }

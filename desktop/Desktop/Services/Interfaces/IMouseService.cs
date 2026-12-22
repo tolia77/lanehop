@@ -2,7 +2,6 @@ namespace Desktop.Services.Interfaces;
 
 /// <summary>
 /// Mouse input abstraction for platform-specific implementations.
-/// Windows: Win32 SetCursorPos + mouse_event. Linux: X11 XTEST extension.
 /// </summary>
 public interface IMouseService
 {

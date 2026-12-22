@@ -213,6 +213,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     clipboardCtlOpen,
     audioStatus,
     resetAudioStatus,
+    displayStatus,
   } = useWebRtc({ sendMessage: webRtcSend });
 
   // Operator audio (Phase 47): toggle, volume/mute, indicator, reconnect
@@ -726,6 +727,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
             connectionState={connectionState}
             hasReceivedFrame={hasReceivedFrame}
             retryWebRtc={retryWebRtc}
+            displayStatus={displayStatus}
             streamStats={streamStats}
             showStats={false}
             scalingMode="fit"
@@ -856,6 +858,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
           connectionState={connectionState}
           hasReceivedFrame={hasReceivedFrame}
           retryWebRtc={retryWebRtc}
+          displayStatus={displayStatus}
           streamStats={streamStats}
           showStats={showStats}
           scalingMode={scalingMode}

@@ -5,8 +5,6 @@ namespace Desktop.Services.Display;
 /// <summary>Refuses every key press, so the sender gets an error instead of silence.</summary>
 internal sealed class UnavailableKeyboardService(DisplayPartStatus status) : IKeyboardService
 {
-    public bool IsXtestAvailable => false;
-
     public void KeyDown(ushort vk) => throw Refusal();
     public void KeyUp(ushort vk) => throw Refusal();
     public void Press(ushort vk, int holdMs = 30) => throw Refusal();

@@ -1,3 +1,4 @@
+using System;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Services.Display;
@@ -17,6 +18,10 @@ public sealed class UnavailableDisplayBackend : IDisplayBackend
     public string Name => "unavailable";
     public DisplayPartStatus ScreenStatus { get; }
     public DisplayPartStatus InputStatus { get; }
+
+    // The status is settled when the backend opens.
+    public event Action? StatusChanged { add { } remove { } }
+
     public IScreenCaptureService? Screen => null;
     public IKeyboardService Keyboard { get; }
     public IMouseService Mouse { get; }

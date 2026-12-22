@@ -193,7 +193,6 @@ public class AppWindowManager : IDisposable
             webSocket.ConnectionStatusChanged -= OnWebSocketConnectionChanged;
             webSocket.ConnectionStatusChanged -= OnWebSocketDisconnectCleanup;
             webSocket.StatusMessage -= OnWebSocketStatusMessage;
-            webSocket.SubscriptionConfirmed -= OnSubscriptionConfirmed;
 
             // Detach the outgoing view model's own socket handlers too. The auth-failure
             // path reaches HandleLogout without going through MainViewModel.LogoutAsync,
@@ -241,7 +240,6 @@ public class AppWindowManager : IDisposable
         webSocket.ConnectionStatusChanged += OnWebSocketConnectionChanged;
         webSocket.ConnectionStatusChanged += OnWebSocketDisconnectCleanup;
         webSocket.StatusMessage += OnWebSocketStatusMessage;
-        webSocket.SubscriptionConfirmed += OnSubscriptionConfirmed;
 
         _desktop.MainWindow = window;
         window.Show();
@@ -261,7 +259,6 @@ public class AppWindowManager : IDisposable
         webSocket.ConnectionStatusChanged += OnWebSocketConnectionChanged;
         webSocket.ConnectionStatusChanged += OnWebSocketDisconnectCleanup;
         webSocket.StatusMessage += OnWebSocketStatusMessage;
-        webSocket.SubscriptionConfirmed += OnSubscriptionConfirmed;
 
         _desktop.MainWindow = window;
 
@@ -273,32 +270,6 @@ public class AppWindowManager : IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             UpdateTrayStatus(isConnected: connected, isConnecting: false);
-        });
-    }
-
-    // Sent only after the CommandChannel subscription is confirmed. Sending on raw
-    // connect raced ahead of the subscribe handshake and was dropped by the server.
-    private void OnSubscriptionConfirmed()
-    {
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var display = _services.GetRequiredService<IDisplayBackend>();
-                var ws = _services.GetRequiredService<WebSocketClient>();
-                var capabilityData = new
-                {
-                    action = "capability",
-                    xtest_available = display.Keyboard.IsXtestAvailable
-                };
-                var message = ActionCableProtocol.CreateChannelMessage(capabilityData);
-                await ws.SendAsync(message);
-            }
-            catch (Exception ex)
-            {
-                var log = _services.GetRequiredService<LogService>();
-                log.Warning($"Failed to send XTEST capability: {ex.Message}");
-            }
         });
     }
 

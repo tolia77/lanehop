@@ -98,6 +98,5 @@ public class DisplayBackendTests
 
         foreach (var call in calls)
             call.Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(reason);
-        keyboard.IsXtestAvailable.Should().BeFalse();
     }
 }

@@ -368,4 +368,45 @@ describe("useWebRtcSignaling", () => {
       expect(stub.addIceCandidate).not.toHaveBeenCalled();
     });
   });
+
+  // ---------------------------------------------------------------------
+  // webrtc.display_status
+  // ---------------------------------------------------------------------
+  it.each([
+    [
+      "both parts",
+      { screen: { state: "available" }, input: { state: "unavailable", reason: "no_display" } },
+      { screen: { state: "available" }, input: { state: "unavailable", reason: "no_display" } },
+    ],
+    [
+      "a missing reason",
+      { screen: { state: "unavailable" }, input: { state: "available" } },
+      { screen: { state: "unavailable", reason: "error" }, input: { state: "available" } },
+    ],
+  ])("passes on display status with %s, without a peer connection", (_name, payload, expected) => {
+    const onDisplayStatus = vi.fn();
+    const { result } = renderHook(() =>
+      useWebRtcSignaling({ pcRef: { current: null }, onDisplayStatus }),
+    );
+
+    act(() => result.current.handleSignalingMessage("webrtc.display_status", payload));
+
+    expect(onDisplayStatus).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it.each([
+    ["empty", {}],
+    ["half", { screen: { state: "available" } }],
+    ["unknown state", { screen: { state: "dim" }, input: { state: "available" } }],
+    ["wrong types", { screen: "available", input: null }],
+  ])("ignores an unreadable display status: %s", (_name, payload) => {
+    const onDisplayStatus = vi.fn();
+    const { result } = renderHook(() =>
+      useWebRtcSignaling({ pcRef: { current: null }, onDisplayStatus }),
+    );
+
+    act(() => result.current.handleSignalingMessage("webrtc.display_status", payload));
+
+    expect(onDisplayStatus).not.toHaveBeenCalled();
+  });
 });

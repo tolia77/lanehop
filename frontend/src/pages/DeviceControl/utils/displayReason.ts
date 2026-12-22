@@ -1,0 +1,9 @@
+/** Reasons with their own text under `stream.*Unavailable.reason`. */
+const KNOWN_REASONS = ["unsupported_session", "no_display", "error"] as const;
+
+export type DisplayReasonKey = (typeof KNOWN_REASONS)[number];
+
+/** Translation key for a reason sent by the desktop; a missing or unknown one gets the general text. */
+export function displayReasonKey(reason: string | undefined): DisplayReasonKey {
+  return KNOWN_REASONS.find((known) => known === reason) ?? "error";
+}

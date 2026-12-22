@@ -233,7 +233,8 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Detach every handler this view model attached to the singleton WebSocketClient.
+    /// Detach every handler this view model attached to the singleton WebSocketClient, and
+    /// dispose the dashboard, which listens to the singleton display backend.
     /// MUST be called before dropping a MainViewModel, on EVERY teardown path.
     ///
     /// WebSocketClient is a DI singleton while MainViewModel is transient, so a handler
@@ -249,6 +250,7 @@ public partial class MainViewModel : ViewModelBase
         _webSocket.ConnectionStatusChanged -= OnConnectionStatusChanged;
         _webSocket.StatusMessage -= OnStatusMessage;
         _webSocket.MessageReceived -= OnMessageReceived;
+        _dashboardViewModel.Dispose();
     }
 
     [RelayCommand]

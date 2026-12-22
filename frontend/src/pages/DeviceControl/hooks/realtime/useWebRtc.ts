@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type React from "react";
-import type { AudioStatus } from "src/pages/DeviceControl/types";
+import type { AudioStatus, DisplayStatus } from "src/pages/DeviceControl/types";
 import { FilesChannelClient } from "src/pages/DeviceControl/services/files/FilesChannelClient";
 import { FilesDataChannel } from "src/pages/DeviceControl/services/files/FilesDataChannel";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
@@ -47,6 +47,12 @@ export interface UseWebRtcReturn {
    * the result of the new one (Phase 47 R47-10).
    */
   resetAudioStatus: () => void;
+  /**
+   * Whether the device's screen and input work, from `webrtc.display_status`.
+   * Null until the desktop reports it (older ones never do) and after the stream
+   * is stopped.
+   */
+  displayStatus: DisplayStatus | null;
   // --- Signaling (useWebRtcSignaling) ---
   handleSignalingMessage: (
     command: string,
@@ -102,15 +108,21 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
   });
 
   const [audioStatus, setAudioStatus] = useState<AudioStatus>(AUDIO_OFF);
+  const [displayStatus, setDisplayStatus] = useState<DisplayStatus | null>(null);
 
   // Signaling handler; shares the same pcRef as usePeerConnection.
-  const signaling = useWebRtcSignaling({ pcRef: peer.pcRef, onAudioStatus: setAudioStatus });
+  const signaling = useWebRtcSignaling({
+    pcRef: peer.pcRef,
+    onAudioStatus: setAudioStatus,
+    onDisplayStatus: setDisplayStatus,
+  });
 
   // Leaving the stream ends the audio session too (the desktop also clears it on webrtc.stop).
   const { stopWebRtc: stopPeer } = peer;
   const stopWebRtc = useCallback(() => {
     stopPeer();
     setAudioStatus(AUDIO_OFF);
+    setDisplayStatus(null);
   }, [stopPeer]);
 
   const resetAudioStatus = useCallback(() => setAudioStatus(AUDIO_OFF), []);
@@ -130,6 +142,7 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     desktopStatsRef: peer.desktopStatsRef,
     audioStatus,
     resetAudioStatus,
+    displayStatus,
     // --- Signaling (useWebRtcSignaling) ---
     handleSignalingMessage: signaling.handleSignalingMessage,
     // --- Data channels — files + clipboard (useDataChannels) ---

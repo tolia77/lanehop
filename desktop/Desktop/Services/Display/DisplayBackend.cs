@@ -32,6 +32,10 @@ public sealed class DisplayBackend : IDisplayBackend
     public string Name { get; }
     public DisplayPartStatus ScreenStatus { get; }
     public DisplayPartStatus InputStatus { get; }
+
+    // The status is settled when the backend opens.
+    public event Action? StatusChanged { add { } remove { } }
+
     public IScreenCaptureService? Screen { get; }
     public IKeyboardService Keyboard { get; }
     public IMouseService Mouse { get; }

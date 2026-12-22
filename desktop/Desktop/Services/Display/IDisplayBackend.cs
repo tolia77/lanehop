@@ -17,6 +17,11 @@ public interface IDisplayBackend : IDisposable
     /// <summary>Status of <see cref="Keyboard"/> and <see cref="Mouse"/> together.</summary>
     DisplayPartStatus InputStatus { get; }
 
+    /// <summary>
+    /// Raised after <see cref="ScreenStatus"/> or <see cref="InputStatus"/> changed, on any thread.
+    /// </summary>
+    event Action? StatusChanged;
+
     /// <summary>Null unless <see cref="ScreenStatus"/> is available.</summary>
     IScreenCaptureService? Screen { get; }
 

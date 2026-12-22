@@ -20,7 +20,6 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
 {
     private readonly LogService _log;
     private readonly IntPtr _display;
-    private readonly bool _xtestAvailable;
 
     /// <summary>Lazily-resolved spare keycode for typeText remapping. -1 = not yet scanned, 0 = none free.</summary>
     private int _spareKeycode = -1;
@@ -35,25 +34,17 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
                 DisplayUnavailableReason.NoDisplay,
                 "Failed to open X11 display for keyboard service. Ensure DISPLAY is set.");
 
-        _xtestAvailable = X11Interop.XTestQueryExtension(
-            _display, out _, out _, out _, out _);
-
-        if (!_xtestAvailable)
+        // Keyboard and mouse both go through XTEST, and without it X11 drops their events silently.
+        if (!X11Interop.XTestQueryExtension(_display, out _, out _, out _, out _))
         {
-            _log.Warning("LinuxKeyboardService: XTEST extension not available. Keyboard simulation disabled.");
-        }
-        else
-        {
-            _log.Info("LinuxKeyboardService: XTEST extension available.");
+            X11Interop.XCloseDisplay(_display);
+            throw new DisplayUnavailableException(
+                DisplayUnavailableReason.Error, "The X server has no XTEST extension.");
         }
     }
 
-    public bool IsXtestAvailable => _xtestAvailable;
-
     public void KeyDown(ushort vk)
     {
-        if (!_xtestAvailable) return;
-
         if (!VkToKeysymMap.TryGetKeysym(vk, out var keysym))
         {
             _log.Warning($"LinuxKeyboardService: Unmapped VK code: 0x{vk:X2}");
@@ -73,8 +64,6 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
 
     public void KeyUp(ushort vk)
     {
-        if (!_xtestAvailable) return;
-
         if (!VkToKeysymMap.TryGetKeysym(vk, out var keysym))
         {
             _log.Warning($"LinuxKeyboardService: Unmapped VK code: 0x{vk:X2}");
@@ -101,7 +90,7 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
 
     public void TypeText(string text)
     {
-        if (!_xtestAvailable || string.IsNullOrEmpty(text)) return;
+        if (string.IsNullOrEmpty(text)) return;
 
         // Layout-independent Unicode entry (xdotool approach): temporarily bind each
         // codepoint's keysym to a spare keycode and fake a press/release. Going through

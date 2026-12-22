@@ -83,9 +83,12 @@ public class DisplayBackendChoiceTests
     [Fact]
     public void X11_without_the_test_extension_keeps_the_screen_and_refuses_input()
     {
-        var keyboard = new DisposableKeyboard(inputExtension: false);
+        // What LinuxKeyboardService does without the extension.
         var provider = new X11DisplayBackendProvider(
-            LinuxSessionKind.X11, _ => new FakeScreen(), _ => keyboard, _ => new FakeMouseService());
+            LinuxSessionKind.X11,
+            _ => new FakeScreen(),
+            _ => throw new DisplayUnavailableException(DisplayUnavailableReason.Error, "no extension"),
+            _ => new FakeMouseService());
 
         var backend = DisplayBackendSelector.Select([provider], TestLog.Create());
 
@@ -93,7 +96,6 @@ public class DisplayBackendChoiceTests
         backend.ScreenStatus.IsAvailable.Should().BeTrue();
         backend.InputStatus.WireReason.Should().Be("error");
         backend.Invoking(b => b.Mouse.MoveTo(1, 1)).Should().Throw<DisplayUnavailableException>();
-        keyboard.Disposed.Should().BeTrue();
     }
 
     [Fact]

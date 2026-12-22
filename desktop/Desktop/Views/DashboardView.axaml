@@ -29,6 +29,23 @@
                 </StackPanel>
             </Border>
 
+            <!-- Shown only while the screen or input is unavailable -->
+            <Border Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource StatusConnectingBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="20"
+                    IsVisible="{Binding HasDisplayNotice}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding DisplayNoticeTitle}"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DisplayNoticeReason}"
+                               Foreground="{DynamicResource SubtleTextBrush}"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
             <!-- Device Identity card -->
             <Border Background="{DynamicResource CardBackgroundBrush}"
                     BorderBrush="{DynamicResource CardBorderBrush}"

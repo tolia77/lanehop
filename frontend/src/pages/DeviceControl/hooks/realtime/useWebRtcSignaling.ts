@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type React from "react";
 import { frontendLogger } from "src/utils/logger";
-import type { AudioStatus } from "src/pages/DeviceControl/types";
+import type { AudioStatus, DisplayPartStatus, DisplayStatus } from "src/pages/DeviceControl/types";
 
 /**
  * Handles incoming WebRTC signaling messages (webrtc.answer, webrtc.ice_candidate).
@@ -13,6 +13,8 @@ interface UseWebRtcSignalingOptions {
   pcRef: React.RefObject<RTCPeerConnection | null>;
   /** Receives desktop audio capture status (`webrtc.audio_status`). */
   onAudioStatus?: (status: AudioStatus) => void;
+  /** Receives whether the device's screen and input work (`webrtc.display_status`). */
+  onDisplayStatus?: (status: DisplayStatus) => void;
 }
 
 const AUDIO_STATES: ReadonlyArray<AudioStatus["state"]> = ["off", "capturing", "unavailable"];
@@ -30,6 +32,23 @@ function parseAudioStatus(payload: Record<string, unknown>): AudioStatus {
   return { state: state as AudioStatus["state"] };
 }
 
+function parseDisplayPart(part: unknown): DisplayPartStatus | null {
+  if (!part || typeof part !== "object") return null;
+  const { state, reason } = part as Record<string, unknown>;
+  if (state === "available") return { state };
+  if (state === "unavailable") {
+    return { state, reason: typeof reason === "string" ? reason : "error" };
+  }
+  return null;
+}
+
+/** Validates a `webrtc.display_status` payload; null when either part is unreadable. */
+function parseDisplayStatus(payload: Record<string, unknown>): DisplayStatus | null {
+  const screen = parseDisplayPart(payload.screen);
+  const input = parseDisplayPart(payload.input);
+  return screen && input ? { screen, input } : null;
+}
+
 export interface UseWebRtcSignalingReturn {
   handleSignalingMessage: (
     command: string,
@@ -40,10 +59,13 @@ export interface UseWebRtcSignalingReturn {
 export function useWebRtcSignaling({
   pcRef,
   onAudioStatus,
+  onDisplayStatus,
 }: UseWebRtcSignalingOptions): UseWebRtcSignalingReturn {
   // Latest callback via ref so handleSignalingMessage can keep its stable identity.
   const onAudioStatusRef = useRef(onAudioStatus);
   onAudioStatusRef.current = onAudioStatus;
+  const onDisplayStatusRef = useRef(onDisplayStatus);
+  onDisplayStatusRef.current = onDisplayStatus;
 
   // Remote ICE candidates can arrive BEFORE the remote description is set (the
   // desktop trickles a local candidate ~60ms before it sends the answer, and
@@ -62,6 +84,21 @@ export function useWebRtcSignaling({
         const status = parseAudioStatus(payload);
         frontendLogger.log('info', 'webrtc', 'audio_status', { state: status.state, reason: status.reason });
         onAudioStatusRef.current?.(status);
+        return;
+      }
+
+      // Also session state: it is sent before the answer and must survive a failed connection.
+      if (command === "webrtc.display_status") {
+        const status = parseDisplayStatus(payload);
+        if (!status) {
+          frontendLogger.log('warn', 'webrtc', 'display_status_unreadable', {});
+          return;
+        }
+        frontendLogger.log('info', 'webrtc', 'display_status', {
+          screen: status.screen.reason ?? status.screen.state,
+          input: status.input.reason ?? status.input.state,
+        });
+        onDisplayStatusRef.current?.(status);
         return;
       }
 

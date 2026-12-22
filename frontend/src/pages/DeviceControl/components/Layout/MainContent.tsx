@@ -11,6 +11,8 @@ import {
 import { mapToVirtualKey } from "src/pages/DeviceControl/utils/keyboard";
 import ManualControls from "src/pages/DeviceControl/components/Manual/ManualControls";
 import StreamStatsOverlay from "src/pages/DeviceControl/components/Stream/StreamStatsOverlay";
+import InputUnavailableNotice from "src/pages/DeviceControl/components/Stream/InputUnavailableNotice";
+import ScreenUnavailableNotice from "src/pages/DeviceControl/components/Stream/ScreenUnavailableNotice";
 import Splitter from "src/pages/DeviceControl/components/FileManager/Splitter";
 import { useTouchGestures } from "src/pages/DeviceControl/hooks/useTouchGestures";
 import { useVirtualCursor } from "src/pages/DeviceControl/hooks/useVirtualCursor";
@@ -36,6 +38,7 @@ const MainContent: React.FC<
   connectionState,
   hasReceivedFrame,
   retryWebRtc,
+  displayStatus,
   streamStats,
   showStats,
   scalingMode = "fit",
@@ -321,6 +324,9 @@ const MainContent: React.FC<
     [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse],
   );
 
+  const screenUnavailable = displayStatus?.screen.state === "unavailable";
+  const inputUnavailable = displayStatus?.input.state === "unavailable";
+
   // Render the video stream with interactive overlay
   const renderVideoStream = (showOverlay: boolean) => {
     // aspectRatio is computed from the live video dimensions, so it is the
@@ -329,7 +335,9 @@ const MainContent: React.FC<
       videoRef?.current?.videoWidth && videoRef?.current?.videoHeight
         ? `${videoRef.current.videoWidth}/${videoRef.current.videoHeight}`
         : "16/9";
-    const pixelPerfect = scalingMode === "1:1";
+    // At 1:1 the video can be larger than the frame and stick out from under the
+    // screen notice.
+    const pixelPerfect = scalingMode === "1:1" && !screenUnavailable;
     return (
       <div
         ref={videoContainerRef}
@@ -375,9 +383,16 @@ const MainContent: React.FC<
   // Fills the stage in both dimensions; the video fits inside via object-contain
   // (see renderVideoStream), so the picture scales to whichever dimension binds.
   const streamFrame = (children: React.ReactNode) => (
-    <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+    <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
       {children}
     </div>
+  );
+
+  const screenNotice = screenUnavailable && (
+    <ScreenUnavailableNotice
+      reason={displayStatus.screen.reason}
+      inputUnavailable={inputUnavailable}
+    />
   );
 
   // Render stream content based on connection state
@@ -428,7 +443,21 @@ const MainContent: React.FC<
     }
 
     if (connectionState === "connected") {
-      return streamFrame(renderVideoStream(!isMobile));
+      // The notice covers the video instead of replacing it: a remounted <video>
+      // stays black until the next frame, and a still screen sends none.
+      return streamFrame(
+        <>
+          {renderVideoStream(!isMobile && !screenUnavailable)}
+          {screenNotice && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0a0d18]">
+              {screenNotice}
+            </div>
+          )}
+          {inputUnavailable && !screenUnavailable && (
+            <InputUnavailableNotice reason={displayStatus.input.reason} />
+          )}
+        </>,
+      );
     }
 
     if (connectionState === "reconnecting") {
@@ -476,6 +505,7 @@ const MainContent: React.FC<
             <span className="mb-4 block text-lg font-medium">
               {t("stream.failed")}
             </span>
+            {screenNotice && <div className="mb-4">{screenNotice}</div>}
             <button
               onClick={retryWebRtc}
               className="bg-primary rounded-md px-4 py-2 text-body font-medium text-white transition-colors duration-150 hover:bg-primary-hover"
@@ -508,8 +538,9 @@ const MainContent: React.FC<
         {/* Stream content — the single <video> lives here via renderStreamContent */}
         {renderStreamContent()}
         {/* Gesture overlay: only active when stream is live; idle/failed states must
-            remain tappable so "Start stream" and "Retry" CTAs are reachable */}
-        {connectionState === "connected" && (
+            remain tappable so "Start stream" and "Retry" CTAs are reachable. Without
+            a picture there is nothing to point at. */}
+        {connectionState === "connected" && !screenUnavailable && (
           <div
             className="overlay absolute inset-0 z-10 bg-transparent outline-none"
             style={{ touchAction: "none" }}
@@ -522,7 +553,7 @@ const MainContent: React.FC<
           />
         )}
         {/* Virtual cursor overlay — z-20 sibling, positioned by direct DOM mutation */}
-        <VirtualCursorOverlay cursorRef={cursorRef} />
+        {!screenUnavailable && <VirtualCursorOverlay cursorRef={cursorRef} />}
       </div>
     );
   }

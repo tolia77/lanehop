@@ -54,8 +54,6 @@ internal class WindowsKeyboardService : IKeyboardService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public bool IsXtestAvailable => true;
-
     public void KeyDown(ushort vk)
     {
         uint flags = 0;

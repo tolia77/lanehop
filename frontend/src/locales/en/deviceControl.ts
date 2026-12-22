@@ -163,6 +163,25 @@ export const deviceControl = {
     reconnecting: "Reconnecting...",
     failed: "Connection failed",
     retryConnection: "Retry Connection",
+    screenUnavailable: {
+      title: "This device's screen can't be viewed",
+      titleWithInput: "This device's screen can't be viewed or controlled",
+      reason: {
+        unsupported_session:
+          "It is running a Wayland session, and Wayland is not supported yet.",
+        no_display: "No display was found on the device.",
+        error: "Something went wrong with the screen on the device.",
+      },
+    },
+    inputUnavailable: {
+      title: "Mouse and keyboard control doesn't work on this device",
+      reason: {
+        unsupported_session:
+          "It is running a Wayland session, and Wayland is not supported yet.",
+        no_display: "No display was found on the device.",
+        error: "Something went wrong with mouse and keyboard control on the device.",
+      },
+    },
   },
   mobile: {
     toolbar: {

@@ -87,7 +87,8 @@ export function useDeviceSocket(
       if (
         cmd === "webrtc.answer" ||
         cmd === "webrtc.ice_candidate" ||
-        cmd === "webrtc.audio_status"
+        cmd === "webrtc.audio_status" ||
+        cmd === "webrtc.display_status"
       ) {
         onSignalingRef.current(cmd, payload);
         return;
