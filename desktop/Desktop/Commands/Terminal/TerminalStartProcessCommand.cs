@@ -6,7 +6,7 @@ namespace Desktop.Commands.Terminal;
 
 /// <summary>
 /// Handles terminal.startProcess command. Launches a new process
-/// and returns its PID (-1 on failure).
+/// and returns its PID (-1 when the file opened without a new process).
 /// </summary>
 internal sealed class TerminalStartProcessCommand : IAppCommand
 {

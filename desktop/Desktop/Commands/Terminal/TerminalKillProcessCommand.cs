@@ -21,7 +21,7 @@ internal sealed class TerminalKillProcessCommand : IAppCommand
 
     public Task<object?> ExecuteAsync()
     {
-        var result = _service.KillProcess(_args.Pid, _args.Force);
-        return Task.FromResult<object?>(new { success = result });
+        _service.KillProcess(_args.Pid, _args.Force);
+        return Task.FromResult<object?>(new { success = true });
     }
 }

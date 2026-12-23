@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using Desktop.Models;
@@ -55,25 +56,26 @@ public class ProcessService
     /// <summary>
     /// Kills a process by PID. When force is true, kills the entire process tree.
     /// </summary>
-    public bool KillProcess(int pid, bool force = false)
+    /// <exception cref="InvalidOperationException">The kill failed; the message is fit for the user.</exception>
+    public void KillProcess(int pid, bool force = false)
     {
         _log.Info($"ProcessService.KillProcess called: pid={pid}, force={force}");
         try
         {
             var process = Process.GetProcessById(pid);
             process.Kill(entireProcessTree: force);
-            return true;
         }
         catch (Exception ex)
         {
-            _log.Error($"ProcessService.KillProcess failed: pid={pid}", ex);
-            return false;
+            throw new InvalidOperationException($"Could not kill process {pid}: {Reason(ex)}", ex);
         }
     }
 
     /// <summary>
-    /// Starts a new process and returns its PID. Returns -1 on failure.
+    /// Starts a new process and returns its PID, or -1 when the system opened the file
+    /// without a new process, e.g. a document in a program that already runs.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The start failed; the message is fit for the user.</exception>
     public int StartProcess(string fileName, string arguments = "", bool redirectOutput = false)
     {
         _log.Info($"ProcessService.StartProcess called: fileName={fileName}, arguments={arguments}, redirectOutput={redirectOutput}");
@@ -100,10 +102,18 @@ public class ProcessService
         }
         catch (Exception ex)
         {
-            _log.Error($"ProcessService.StartProcess failed: {fileName}", ex);
-            return -1;
+            throw new InvalidOperationException($"Could not start {fileName}: {Reason(ex)}", ex);
         }
     }
+
+    /// <summary>
+    /// The system's own text for its error code: Process.Start wraps it in a long message with the
+    /// working directory.
+    /// </summary>
+    private static string Reason(Exception ex) =>
+        ex is Win32Exception { NativeErrorCode: not 0 } native
+            ? new Win32Exception(native.NativeErrorCode).Message
+            : ex.Message;
 
     // Safe Field Accessors
 
