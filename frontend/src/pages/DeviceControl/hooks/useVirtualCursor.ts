@@ -71,6 +71,7 @@ export function accumulate(
  *   const cursor = useVirtualCursor({ addAction, disabled });
  *   cursor.begin(e.clientX, e.clientY);      // on pointerdown
  *   cursor.move(e.clientX, e.clientY, rect, nW, nH);  // on pointermove
+ *   cursor.flush();                          // before a button or scroll
  *   cursor.end();                            // on pointerup / pointercancel
  *   cursor.resize(nW, nH);                   // on the video's resize
  *   cursor.getPos();                         // read current absolute position
@@ -151,14 +152,19 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     // Schedule one rAF-coalesced send (identical pattern to MainContent 122-139).
     pendingMoveRef.current = { x: Math.round(nextPos.x), y: Math.round(nextPos.y) };
     if (moveRafRef.current == null) {
-      moveRafRef.current = requestAnimationFrame(() => {
-        moveRafRef.current = null;
-        const p = pendingMoveRef.current;
-        pendingMoveRef.current = null;
-        if (p && !disabled) {
-          addAction({ type: "mouse.move", payload: { X: p.x, Y: p.y } });
-        }
-      });
+      moveRafRef.current = requestAnimationFrame(flush);
+    }
+  }
+
+  /** Send a move still waiting for its frame. Call before a button or scroll, which carry no position. */
+  function flush(): void {
+    if (moveRafRef.current == null) return;
+    cancelAnimationFrame(moveRafRef.current);
+    moveRafRef.current = null;
+    const p = pendingMoveRef.current;
+    pendingMoveRef.current = null;
+    if (p && !disabled) {
+      addAction({ type: "mouse.move", payload: { X: p.x, Y: p.y } });
     }
   }
 
@@ -198,5 +204,5 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     prevRef.current = null;
   }
 
-  return { begin, move, end, getPos, resize, reset };
+  return { begin, move, flush, end, getPos, resize, reset };
 }

@@ -163,6 +163,18 @@ const MainContent: React.FC<
   const hasMouse = !!permissions?.access_mouse;
   const hasKeyboard = !!permissions?.access_keyboard;
 
+  // Buttons and the wheel carry no position, so a move still waiting for its frame has to go first.
+  const flushMove = useCallback(() => {
+    if (moveRafRef.current == null) return;
+    cancelAnimationFrame(moveRafRef.current);
+    moveRafRef.current = null;
+    const p = pendingMoveRef.current;
+    pendingMoveRef.current = null;
+    if (p && typeof addAction === "function" && !disabled) {
+      addAction({ type: "mouse.move", payload: { X: p.x, Y: p.y } });
+    }
+  }, [addAction, disabled]);
+
   const handlePointerEvent = useCallback(
     (e: React.PointerEvent, name: string) => {
       if (activeMode !== "interactive") return;
@@ -197,11 +209,13 @@ const MainContent: React.FC<
               x: Math.round(coords.x),
               y: Math.round(coords.y),
             };
+            flushMove();
             addAction({
               type: "mouse.down",
               payload: { Button: mapButtonToBackend(btn) },
             });
           } else if (name === "pointerup") {
+            flushMove();
             addAction({
               type: "mouse.up",
               payload: { Button: mapButtonToBackend(btn) },
@@ -213,17 +227,7 @@ const MainContent: React.FC<
             lastCoordsRef.current = { x: curX, y: curY };
             pendingMoveRef.current = { x: curX, y: curY };
             if (moveRafRef.current == null) {
-              moveRafRef.current = requestAnimationFrame(() => {
-                moveRafRef.current = null;
-                const p = pendingMoveRef.current;
-                pendingMoveRef.current = null;
-                if (p && typeof addAction === "function" && !disabled) {
-                  addAction({
-                    type: "mouse.move",
-                    payload: { X: p.x, Y: p.y },
-                  });
-                }
-              });
+              moveRafRef.current = requestAnimationFrame(flushMove);
             }
           }
         } catch (err) {
@@ -231,7 +235,7 @@ const MainContent: React.FC<
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse],
+    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove],
   );
 
   // Drop a move still waiting to be sent when the input layer goes away. A layout effect, so
@@ -383,13 +387,14 @@ const MainContent: React.FC<
       });
       if (typeof addAction === "function" && !disabled && clicks !== 0) {
         try {
+          flushMove();
           addAction({ type: "mouse.scroll", payload: { Clicks: clicks } });
         } catch (err) {
           console.warn("Failed to send mouse.scroll", err);
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse],
+    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove],
   );
 
   // Render the video stream with interactive overlay

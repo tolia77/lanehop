@@ -216,9 +216,10 @@ export function useTouchGestures({
   const emit = useCallback(
     (action: CommandAction) => {
       if (disabled || typeof addAction !== "function") return;
+      cursor?.flush();
       addAction(action);
     },
-    [addAction, disabled],
+    [addAction, disabled, cursor],
   );
 
   const emitLeftDown = useCallback(
@@ -253,12 +254,13 @@ export function useTouchGestures({
           if (delta === 0 || disabled || typeof addAction !== "function") return;
           const clicks = clicksFromDelta(delta);
           if (clicks !== 0) {
+            cursor?.flush();
             addAction({ type: "mouse.scroll", payload: { Clicks: clicks } });
           }
         });
       }
     },
-    [addAction, disabled],
+    [addAction, disabled, cursor],
   );
 
   // Long-press arm: fires after LONG_PRESS_MS if still 1 pointer and < 8px move

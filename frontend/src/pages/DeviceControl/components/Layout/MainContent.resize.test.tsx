@@ -214,3 +214,39 @@ describe("touch cursor", () => {
     expect(moves()).toEqual([]);
   });
 });
+
+describe("a click right after a move", () => {
+  const types = () => addAction.mock.calls.map(([action]) => action.type);
+  const at = { pointerId: 1, button: 0, clientX: 240, clientY: 270 };
+
+  it("sends the waiting move before the button and the wheel, once", async () => {
+    show();
+    fireEvent.pointerMove(layer(), at);
+    fireEvent.pointerDown(layer(), { ...at, buttons: 1 });
+    expect(types()).toEqual(["mouse.move", "mouse.down"]);
+    expect(moves()).toEqual([[480, 540]]);
+
+    fireEvent.pointerMove(layer(), { ...at, clientX: 480, buttons: 1 });
+    fireEvent.pointerUp(layer(), at);
+    expect(types().slice(2)).toEqual(["mouse.move", "mouse.up"]);
+
+    fireEvent.pointerMove(layer(), at);
+    fireEvent.wheel(layer(), { clientX: 240, clientY: 270, deltaY: 200 });
+    await nextFrame();
+    expect(types().slice(4)).toEqual(["mouse.move", "mouse.scroll"]);
+  });
+
+  it("does the same when a held touch drag is let go", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      show({ isMobile: true });
+      fireEvent.pointerDown(layer(), { ...at, buttons: 1 });
+      act(() => vi.advanceTimersByTime(2000));
+      fireEvent.pointerMove(layer(), { ...at, clientX: 340, buttons: 1 });
+      fireEvent.pointerUp(layer(), { ...at, clientX: 340 });
+      expect(types()).toEqual(["mouse.down", "mouse.move", "mouse.up"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
