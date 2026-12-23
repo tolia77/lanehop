@@ -29,6 +29,7 @@ public class AppWindowManager : IDisposable
     private NativeMenuItem? _statusMenuItem;
     private MainWindow? _mainWindow;
     private MainViewModel? _mainViewModel;
+    private Task<bool> _trayFound = Task.FromResult(false);
     private DateTime _lastTrayClick = DateTime.MinValue;
     private const int DoubleClickThresholdMs = 500;
 
@@ -43,6 +44,7 @@ public class AppWindowManager : IDisposable
     public void Start(bool startMinimized)
     {
         SetupTrayIcon();
+        _trayFound = _services.GetRequiredService<ITrayAvailability>().WaitForTrayAsync();
 
         var auth = _services.GetRequiredService<AuthService>();
         var logService = _services.GetRequiredService<LogService>();
@@ -248,7 +250,7 @@ public class AppWindowManager : IDisposable
     private void ShowMainWindow()
     {
         var vm = _services.GetRequiredService<MainViewModel>();
-        var window = new MainWindow { DataContext = vm };
+        var window = new MainWindow { DataContext = vm, HasTray = HasTray };
 
         _mainWindow = window;
         _mainViewModel = vm;
@@ -267,7 +269,7 @@ public class AppWindowManager : IDisposable
     private void CreateMainWindowHidden()
     {
         var vm = _services.GetRequiredService<MainViewModel>();
-        var window = new MainWindow { DataContext = vm };
+        var window = new MainWindow { DataContext = vm, HasTray = HasTray };
 
         _mainWindow = window;
         _mainViewModel = vm;
@@ -290,10 +292,13 @@ public class AppWindowManager : IDisposable
         _ = MinimiseToTaskbarWithoutTrayAsync(window);
     }
 
+    /// <summary>False while still looking: the taskbar is always reachable, a missing tray is not.</summary>
+    private bool HasTray() => _trayFound is { IsCompletedSuccessfully: true, Result: true };
+
     /// <summary>Without a tray icon nothing could open a hidden window, so it goes to the taskbar.</summary>
     private async Task MinimiseToTaskbarWithoutTrayAsync(MainWindow window)
     {
-        if (await _services.GetRequiredService<ITrayAvailability>().WaitForTrayAsync()) return;
+        if (await _trayFound) return;
 
         Dispatcher.UIThread.Post(() =>
         {

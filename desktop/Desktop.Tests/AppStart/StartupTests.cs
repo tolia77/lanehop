@@ -228,6 +228,49 @@ public sealed class StartupTests : IDisposable
         });
     }
 
+    [Fact]
+    public async Task Closing_the_window_hides_it_to_the_tray()
+    {
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        {
+            lifetime.MainWindow!.Close();
+
+            lifetime.MainWindow.IsVisible.Should().BeFalse();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_the_window_keeps_it_in_the_taskbar_without_a_known_tray(bool stillLooking)
+    {
+        _tray = stillLooking ? new TaskCompletionSource<bool>().Task : Task.FromResult(false);
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        {
+            lifetime.MainWindow!.Close();
+
+            lifetime.MainWindow.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.WindowState.Should().Be(WindowState.Minimized);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Closing_the_window_hides_it_once_a_late_tray_appears()
+    {
+        var tray = new TaskCompletionSource<bool>();
+        _tray = tray.Task;
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        {
+            tray.SetResult(true);
+            lifetime.MainWindow!.Close();
+
+            lifetime.MainWindow.IsVisible.Should().BeFalse();
+            return Task.CompletedTask;
+        });
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 2)]
