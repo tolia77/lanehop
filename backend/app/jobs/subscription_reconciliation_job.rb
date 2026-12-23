@@ -36,6 +36,9 @@
 #     resources are deleted.
 #   - Every pass is scoped to the expected state, so re-runs are naturally
 #     idempotent (already-expired / already-emailed rows fall out of scope).
+#   - Active and past-due rows are unsubscribed at LiqPay before they expire: an
+#     expired row ignores renewals, so later charges would go unnoticed.  If that
+#     fails, the row keeps its state and plan and the next run tries again.
 #   - Past-due age is measured from the subscription_events clock anchor written
 #     by mark_past_due! — no extra DB column is required.
 class SubscriptionReconciliationJob < ApplicationJob
@@ -127,6 +130,8 @@ class SubscriptionReconciliationJob < ApplicationJob
       .where("period_end < ?", GRACE_WINDOW.ago)
       .where(scheduled_plan_id: nil)
       .find_each do |sub|
+        next unless charges_stopped?(sub)
+
         from = sub.state
 
         sub.expire!
@@ -164,6 +169,8 @@ class SubscriptionReconciliationJob < ApplicationJob
     Subscription
       .where(id: aged_ids, state: :past_due)
       .find_each do |sub|
+        next unless charges_stopped?(sub)
+
         sub.expire!
         sub.user.update!(plan_id: Plan.free.id)
 
@@ -179,6 +186,17 @@ class SubscriptionReconciliationJob < ApplicationJob
       end
 
     Rails.logger.info "[SubscriptionReconciliation] expired #{count} aged past-due subscriptions" if count.positive?
+  end
+
+  # Unsubscribes a paid row at LiqPay; comp rows have nothing to stop.  Returns
+  # false on failure instead of raising, so one row cannot stop the sweep.
+  # KeyError means the LiqPay keys are not configured.
+  def charges_stopped?(sub)
+    LiqPayClient.new.unsubscribe(sub.liqpay_order_id) if sub.liqpay_token.present?
+    true
+  rescue Faraday::Error, KeyError => e
+    Rails.logger.error "[SubscriptionReconciliation] subscription #{sub.id} not expired, LiqPay unsubscribe failed: #{e.class}: #{e.message}"
+    false
   end
 
   # Pass 4: send dunning emails

@@ -115,14 +115,19 @@ class ProcessLiqPayCallback
     append_event(sub, "payment_failed")
   end
 
-  # unsubscribed → cancelled in all cases.
+  # unsubscribed → cancelled, unless already expired.
   #
   # CRITICAL: DO NOT write user.plan_id in either branch.
   #   - upgrading branch: the new subscription's subscribe-success callback sets the new plan.
   #   - active branch:    the current plan is kept until the period-end reconciliation job
   #                       reverts to Free when the period expires.
   # Touching user.plan_id here would cause a mid-upgrade Free flash or premature plan loss.
+  #
+  # An expired row stays expired: the reconciliation job unsubscribes before it
+  # expires a row, so this callback can arrive afterwards.
   def handle_unsubscribe(sub)
+    return if sub.expired?
+
     sub.cancel!
     append_event(sub, "cancelled")
   end

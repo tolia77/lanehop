@@ -45,6 +45,7 @@ RSpec.describe CancelSubscriptionService, type: :service do
       expect_any_instance_of(LiqPayClient)
         .to receive(:api_call)
         .with("unsubscribe", "order_id" => paid_sub.liqpay_order_id)
+        .and_return({ "result" => "ok" })
 
       described_class.call(paid_sub, immediate: false)
     end
@@ -53,12 +54,13 @@ RSpec.describe CancelSubscriptionService, type: :service do
       expect_any_instance_of(LiqPayClient)
         .to receive(:api_call)
         .with("unsubscribe", "order_id" => paid_sub.liqpay_order_id)
+        .and_return({ "result" => "ok" })
 
       described_class.call(paid_sub, immediate: true)
     end
 
     it "transitions the subscription to cancelled after a successful LiqPay call" do
-      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return(true)
+      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "result" => "ok" })
 
       described_class.call(paid_sub, immediate: false)
 
@@ -66,7 +68,7 @@ RSpec.describe CancelSubscriptionService, type: :service do
     end
 
     it "transitions the subscription to cancelled after a successful LiqPay call (immediate: true)" do
-      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return(true)
+      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "result" => "ok" })
 
       described_class.call(paid_sub, immediate: true)
 
@@ -107,6 +109,15 @@ RSpec.describe CancelSubscriptionService, type: :service do
       }.to raise_error(Faraday::Error, /connection failed/)
     end
 
+    it "raises and leaves the subscription active when LiqPay refuses to unsubscribe" do
+      allow_any_instance_of(LiqPayClient)
+        .to receive(:api_call)
+        .and_return({ "status" => "error", "err_code" => "err_access" })
+
+      expect { described_class.call(paid_sub) }.to raise_error(Faraday::Error)
+      expect(paid_sub.reload.state).to eq("active")
+    end
+
     it "does NOT run cancel! when LiqPay raises (error propagates before cancel!)" do
       allow_any_instance_of(LiqPayClient)
         .to receive(:api_call)
@@ -129,7 +140,7 @@ RSpec.describe CancelSubscriptionService, type: :service do
 
   describe "cancel! always runs after a successful or skipped unsubscribe" do
     it "cancel! runs after a successful LiqPay unsubscribe" do
-      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return(true)
+      allow_any_instance_of(LiqPayClient).to receive(:api_call).and_return({ "result" => "ok" })
 
       expect(paid_sub).to receive(:cancel!).and_call_original
 

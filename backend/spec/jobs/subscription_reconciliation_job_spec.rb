@@ -23,7 +23,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     p = plan || pro_plan
     user = create(:user, plan: p)
     sub  = create(:subscription, *traits, user: user, plan: p)
-    [user, sub]
+    [ user, sub ]
   end
 
   # Build a past_due clock-anchor event (the event mark_past_due! writes).
@@ -121,7 +121,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "Pass 2: expire_lapsed_active" do
     it "expires an active sub whose period_end is beyond the grace window" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       # Force period_end outside grace window
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
@@ -132,7 +132,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "leaves an active sub inside the grace window untouched" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       Subscription.where(id: sub.id).update_all(period_end: 12.hours.ago)
 
       described_class.new.perform
@@ -142,7 +142,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "appends an expired event with reason grace_window_elapsed" do
-      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
       described_class.new.perform
@@ -157,7 +157,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "Pass 3: expire_aged_past_due" do
     it "expires a past_due sub whose past_due event is older than 7 days" do
-      user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       past_due_event_for(sub, created_at: 8.days.ago)
 
       described_class.new.perform
@@ -167,7 +167,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "leaves a past_due sub whose past_due event is only 2 days old untouched" do
-      user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       past_due_event_for(sub, created_at: 2.days.ago)
 
       described_class.new.perform
@@ -177,7 +177,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "appends an expired event with reason 7_day_past_due_grace_elapsed" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       past_due_event_for(sub, created_at: 8.days.ago)
 
       described_class.new.perform
@@ -188,12 +188,92 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does not expire a past_due sub with no past_due event (clock not yet anchored)" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       # deliberately add no past_due clock event
 
       described_class.new.perform
 
       expect(sub.reload.state).to eq("past_due")
+    end
+  end
+
+  describe "unsubscribing from LiqPay before expiry" do
+    before do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("LIQPAY_PUBLIC_KEY").and_return("test_pub")
+      allow(ENV).to receive(:fetch).with("LIQPAY_PRIVATE_KEY").and_return("test_priv")
+    end
+
+    def lapsed_sub(state, token: "tok_test")
+      user, sub = subscribed_user_with([ state ], plan: pro_plan)
+      sub.update!(liqpay_order_id: SecureRandom.uuid, liqpay_token: token, period_end: 48.hours.ago)
+      past_due_event_for(sub, created_at: 8.days.ago) if state == :past_due
+      [ user, sub ]
+    end
+
+    # Answers each unsubscribe by order_id and returns the list of orders asked for.
+    def stub_liqpay(failing: {})
+      requested = []
+      stub_request(:post, LiqPayClient::LIQPAY_API_URL).to_return do |request|
+        data  = URI.decode_www_form(request.body).to_h.fetch("data")
+        order = JSON.parse(Base64.strict_decode64(data)).fetch("order_id")
+        requested << order
+        raise failing[order] if failing[order].is_a?(Class)
+
+        { status: 200, body: (failing[order] || { "result" => "ok", "status" => "unsubscribed" }).to_json }
+      end
+      requested
+    end
+
+    %i[active past_due].each do |state|
+      it "unsubscribes a lapsed paid #{state} sub and expires it" do
+        user, sub = lapsed_sub(state)
+        requested = stub_liqpay
+
+        described_class.new.perform
+
+        expect(requested).to eq([ sub.liqpay_order_id ])
+        expect(sub.reload.state).to eq("expired")
+        expect(user.reload.plan.name).to eq("free")
+      end
+
+      [ Faraday::ConnectionFailed, { "status" => "error", "err_code" => "err_access" } ].each do |failure|
+        it "keeps a #{state} sub on #{failure} but still expires the others" do
+          user, sub = lapsed_sub(state)
+          _other_user, other = lapsed_sub(state)
+          stub_liqpay(failing: { sub.liqpay_order_id => failure })
+
+          described_class.new.perform
+
+          expect(sub.reload.state).to eq(state.to_s)
+          expect(user.reload.plan.name).to eq("pro")
+          expect(sub.subscription_events.where(event_type: "expired")).to be_empty
+          expect(other.reload.state).to eq("expired")
+        end
+      end
+    end
+
+    it "retries on the next run" do
+      _user, sub = lapsed_sub(:active)
+      stub_liqpay(failing: { sub.liqpay_order_id => Faraday::ConnectionFailed })
+      described_class.new.perform
+      expect(sub.reload.state).to eq("active")
+      stub_liqpay
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+    end
+
+    it "still runs the other passes when LiqPay keys are missing" do
+      _user, sub = lapsed_sub(:active)
+      _comp_user, comp = lapsed_sub(:active, token: nil)
+      allow(ENV).to receive(:fetch).with("LIQPAY_PUBLIC_KEY").and_raise(KeyError)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("active")
+      expect(comp.reload.state).to eq("expired")
     end
   end
 
@@ -203,7 +283,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     before { ActionMailer::Base.delivery_method = :test }
 
     it "enqueues a payment_failure email and writes a dunning_email_failure event when no prior failure event" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       # No dunning events yet
 
       expect {
@@ -215,7 +295,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "enqueues a payment_reminder when the failure event is >= 3 days old and no reminder yet" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       dunning_event_for(sub,
                         event_type: described_class::DUNNING_FAILURE_EVENT,
                         created_at: 4.days.ago)
@@ -229,7 +309,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does NOT enqueue any mail when the failure event is only 1 hour old" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       dunning_event_for(sub,
                         event_type: described_class::DUNNING_FAILURE_EVENT,
                         created_at: 1.hour.ago)
@@ -240,7 +320,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does NOT send a duplicate failure email when one already exists" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       dunning_event_for(sub,
                         event_type: described_class::DUNNING_FAILURE_EVENT,
                         created_at: 1.hour.ago)
@@ -253,7 +333,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does NOT send a duplicate reminder when one already exists" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
       dunning_event_for(sub,
                         event_type: described_class::DUNNING_FAILURE_EVENT,
                         created_at: 4.days.ago)
@@ -280,7 +360,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "idempotency" do
     it "processes lapsed active rows on first run and zero on second run" do
-      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
       first_result  = described_class.new.perform
@@ -294,7 +374,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "sends dunning email once and does not double-send on repeated runs" do
-      _user, sub = subscribed_user_with([:past_due], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :past_due ], plan: pro_plan)
 
       described_class.new.perform
       described_class.new.perform
@@ -309,7 +389,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "non-destructive revert to Free" do
     it "expires the subscription but does NOT delete the user's devices" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       device = create(:device, user: user)
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
@@ -321,7 +401,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does not delete the user record itself" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
       described_class.new.perform
@@ -354,7 +434,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does NOT delete an aged active sub (only :pending is in scope)" do
-      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       Subscription.where(id: sub.id).update_all(created_at: 48.hours.ago)
 
       described_class.new.perform
@@ -367,7 +447,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "Pass 6: sweep_stale_upgrading" do
     it "cancels an :upgrading row whose updated_at is beyond the grace window" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.mark_upgrading!
       Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
 
@@ -377,7 +457,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does NOT revert user.plan_id to Free (paid time preserved)" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.mark_upgrading!
       Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
 
@@ -389,7 +469,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "appends a cancelled_from_upgrading event with reason upgrading_grace_window_elapsed" do
-      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.mark_upgrading!
       Subscription.where(id: sub.id).update_all(updated_at: 48.hours.ago)
 
@@ -403,7 +483,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "leaves a recent :upgrading row (inside grace window) untouched" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.mark_upgrading!
       Subscription.where(id: sub.id).update_all(updated_at: 1.hour.ago)
 
@@ -418,7 +498,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
 
   describe "Pass 7: expire_lapsed_cancelled" do
     it "expires a lapsed :cancelled row with no live replacement and reverts user to Free" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.cancel!
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
@@ -429,7 +509,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "writes an expired event with reason cancelled_period_end_elapsed and reverted_to_free: true when no replacement" do
-      _user, sub = subscribed_user_with([:active], plan: pro_plan)
+      _user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.cancel!
       Subscription.where(id: sub.id).update_all(period_end: 48.hours.ago)
 
@@ -474,7 +554,7 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
 
     it "does not expire a :cancelled row whose period_end is still in the future" do
-      user, sub = subscribed_user_with([:active], plan: pro_plan)
+      user, sub = subscribed_user_with([ :active ], plan: pro_plan)
       sub.cancel!
       # period_end is 1.month.from_now (set by the :active trait) — well inside window
 

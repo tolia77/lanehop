@@ -12,6 +12,13 @@ RSpec.describe "Users API", type: :request do
     JWTUtils.encode_access(payload)
   end
 
+  def with_liqpay_keys
+    allow(ENV).to receive(:fetch).and_call_original
+    allow(ENV).to receive(:fetch).with("LIQPAY_PUBLIC_KEY").and_return("test_pub")
+    allow(ENV).to receive(:fetch).with("LIQPAY_PRIVATE_KEY").and_return("test_priv")
+    allow(ENV).to receive(:fetch).with("LIQPAY_SANDBOX", "0").and_return("0")
+  end
+
   describe 'GET /users' do
     context 'as admin' do
       let(:access_token) { issue_token_for(admin) }
@@ -195,6 +202,62 @@ RSpec.describe "Users API", type: :request do
         expect(response).to have_http_status(:no_content)
         expect(DeviceShare.exists?(share.id)).to be(false)
         expect(Device.exists?(share.device_id)).to be(true)
+      end
+
+      context 'with a paid subscription' do
+        let!(:paid_sub) do
+          create(:subscription, :active, user: user, liqpay_order_id: SecureRandom.uuid, liqpay_token: 'tok_test')
+        end
+
+        before { with_liqpay_keys }
+
+        %i[active past_due upgrading].each do |state|
+          it "unsubscribes from LiqPay before deleting when #{state}" do
+            paid_sub.update!(state: state)
+            expect_any_instance_of(LiqPayClient).to receive(:api_call)
+              .with('unsubscribe', 'order_id' => paid_sub.liqpay_order_id) do
+                expect(User.exists?(user.id)).to be(true)
+                { 'status' => 'ok' }
+              end
+
+            delete "/users/#{user.id}", headers: headers
+
+            expect(response).to have_http_status(:no_content)
+            expect(User.exists?(user.id)).to be(false)
+            expect(Subscription.exists?(paid_sub.id)).to be(false)
+          end
+        end
+
+        it 'does not unsubscribe again when already cancelled' do
+          paid_sub.cancel!
+          expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+
+          delete "/users/#{user.id}", headers: headers
+
+          expect(response).to have_http_status(:no_content)
+          expect(User.exists?(user.id)).to be(false)
+        end
+
+        it 'returns 502 and keeps the user when LiqPay is unreachable' do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::ConnectionFailed, 'down')
+
+          delete "/users/#{user.id}", headers: headers
+
+          expect(response).to have_http_status(:bad_gateway)
+          expect_error_envelope(code: 'upstream_unavailable')
+          expect(User.exists?(user.id)).to be(true)
+          expect(paid_sub.reload.state).to eq('active')
+        end
+      end
+
+      it 'deletes a user with an unpaid subscription without calling LiqPay' do
+        create(:subscription, :active, user: user, liqpay_token: nil)
+        expect_any_instance_of(LiqPayClient).not_to receive(:api_call)
+
+        delete "/users/#{user.id}", headers: headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(User.exists?(user.id)).to be(false)
       end
     end
 

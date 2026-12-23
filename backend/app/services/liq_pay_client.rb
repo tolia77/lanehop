@@ -22,6 +22,15 @@ class LiqPayClient
   OPEN_TIMEOUT_S = 10
   READ_TIMEOUT_S = 30
 
+  # Unsubscribe refusals meaning there is no subscription left to charge.
+  # LiqPay does not document what an already unsubscribed order returns; these
+  # are the closest codes on its errors page.
+  NOT_SUBSCRIBED_CODES = %w[payment_not_found payment_not_subscribed].freeze
+
+  # LiqPay answered but did not unsubscribe. A Faraday::Error so that callers
+  # handle it the same way as an unreachable LiqPay.
+  class UnsubscribeError < Faraday::Error; end
+
   def initialize
     @public_key  = ENV.fetch("LIQPAY_PUBLIC_KEY")
     @private_key = ENV.fetch("LIQPAY_PRIVATE_KEY")
@@ -73,6 +82,19 @@ class LiqPayClient
   rescue Faraday::Error => e
     Rails.logger.error "[LiqPay] api_call(#{action}) error: #{e.class}: #{e.message}"
     raise
+  end
+
+  # Stops recurring charges for an order. LiqPay reports refusals in the body of
+  # a normal response, so a call that did not raise may still have failed.
+  # Raises Faraday::Error (UnsubscribeError for a refusal) unless charges stopped.
+  def unsubscribe(order_id)
+    response = api_call("unsubscribe", "order_id" => order_id)
+    refused  = response["result"] == "error" || %w[error failure].include?(response["status"])
+    return response if !refused || NOT_SUBSCRIBED_CODES.include?(response["err_code"])
+
+    raise UnsubscribeError, "refused for order_id #{order_id}: #{response['err_code'] || 'no err_code'}"
+  rescue JSON::ParserError
+    raise UnsubscribeError, "unreadable response for order_id #{order_id}"
   end
 
   private

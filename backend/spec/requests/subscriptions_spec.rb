@@ -463,6 +463,17 @@ RSpec.describe "/subscriptions", type: :request do
       end
 
       context "when LiqPay unsubscribe fails during upgrade" do
+        it "returns 502 and changes nothing when LiqPay refuses" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call)
+            .and_return({ "status" => "error", "err_code" => "err_access" })
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(response).to have_http_status(:bad_gateway)
+          expect(active_sub.reload.state).to eq("active")
+          expect(user.subscriptions.where(state: :pending)).to be_empty
+        end
+
         it "returns 502 bad_gateway" do
           allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
           headers = auth_for(user)
@@ -542,6 +553,16 @@ RSpec.describe "/subscriptions", type: :request do
       end
 
       context "when LiqPay unsubscribe fails during downgrade" do
+        it "returns 502 and changes nothing when LiqPay refuses" do
+          allow_any_instance_of(LiqPayClient).to receive(:api_call)
+            .and_return({ "status" => "error", "err_code" => "err_access" })
+          headers = auth_for(user)
+          post upgrade_downgrade_subscriptions_path, params: { plan_id: target_plan.id },
+               headers: headers, as: :json
+          expect(response).to have_http_status(:bad_gateway)
+          expect(active_sub.reload.scheduled_plan).to be_nil
+        end
+
         it "returns 502 bad_gateway" do
           allow_any_instance_of(LiqPayClient).to receive(:api_call).and_raise(Faraday::Error)
           headers = auth_for(user)

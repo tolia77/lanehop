@@ -12,7 +12,7 @@
 #                     so no grace window applies. The service itself is stateless about
 #                     grace — the caller controls what happens after.
 #
-# Raises Faraday::Error if LiqPay call fails (caller decides how to render the error).
+# Raises Faraday::Error if the LiqPay call fails or is refused (caller decides how to render the error).
 class CancelSubscriptionService
   def self.call(subscription, immediate: false)
     new(subscription, immediate: immediate).call
@@ -25,7 +25,7 @@ class CancelSubscriptionService
 
   def call
     if @subscription.liqpay_token.present?
-      LiqPayClient.new.api_call("unsubscribe", "order_id" => @subscription.liqpay_order_id)
+      LiqPayClient.new.unsubscribe(@subscription.liqpay_order_id)
     end
     # Faraday::Error propagates to caller uninhibited — caller renders 502.
 
