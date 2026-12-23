@@ -1,8 +1,8 @@
 class UsersController < ApplicationController
   before_action :authenticate_user!
-  before_action :set_user, only: [:show, :update, :destroy]
-  before_action :authorize_admin!, only: [:index, :create, :destroy]
-  before_action :authorize_access!, only: [:show, :update]
+  before_action :set_user, only: [ :show, :update, :destroy ]
+  before_action :authorize_admin!, only: [ :index, :create, :destroy ]
+  before_action :authorize_access!, only: [ :show, :update ]
 
   # GET /users
   # Admin only
@@ -42,11 +42,21 @@ class UsersController < ApplicationController
   # DELETE /users/:id
   # Admin only
   def destroy
+    # Deleting the rows does not stop LiqPay's recurring charges. Not wrapped in
+    # a transaction: an unsubscribe cannot be rolled back, so each cancelled row
+    # must stay cancelled if a later step fails.
+    @user.subscriptions.where(state: %i[active past_due upgrading]).find_each do |subscription|
+      CancelSubscriptionService.call(subscription, immediate: true)
+    end
+
     if @user.destroy
       head :no_content
     else
       render_error("validation_failed", "Failed to delete user", status: :unprocessable_entity)
     end
+  rescue Faraday::Error => e
+    Rails.logger.error "[Users] LiqPay unsubscribe failed during deletion: #{e.class}: #{e.message}"
+    render_error("upstream_unavailable", "LiqPay unreachable", status: :bad_gateway)
   end
 
   private
@@ -81,4 +91,3 @@ class UsersController < ApplicationController
     params.require(:user).permit(:username, :email, :password)
   end
 end
-
