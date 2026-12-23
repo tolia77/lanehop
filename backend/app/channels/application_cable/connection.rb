@@ -4,6 +4,21 @@ module ApplicationCable
   class Connection < ActionCable::Connection::Base
     identified_by :current_user, :client_type, :current_device, :target_device
 
+    def initialize(...)
+      super
+      @receive_order = Concurrent::SerializedExecution.new
+    end
+
+    # Rails handles messages on several threads at once, so a mouse.up could overtake the mouse.down
+    # sent just before it. This handles one message of this connection at a time, in order.
+    # An action must therefore never wait for another message on the same connection, and a slow one
+    # holds up the rest: closing the scenarios panel during a run delays input for up to a second.
+    def receive(websocket_message)
+      @receive_order.post(worker_pool.executor) do
+        worker_pool.invoke(self, :dispatch_websocket_message, websocket_message, connection: self)
+      end
+    end
+
     def connect
       Rails.logger.info "[Cable] connect started"
 
