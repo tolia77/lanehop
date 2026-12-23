@@ -18,16 +18,21 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Marks this window for actual closure. Without calling this,
-    /// the X button will hide the window to the system tray instead.
+    /// the X button hides the window to the system tray, or minimises it to the taskbar when
+    /// <see cref="HasTray"/> says there is no tray to open it from.
     /// </summary>
     public void RequestQuit() => _isQuitting = true;
+
+    /// <summary>Whether a tray icon can bring a hidden window back. Asked on each close.</summary>
+    public Func<bool> HasTray { get; init; } = () => false;
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (!_isQuitting)
         {
             e.Cancel = true;
-            Hide();
+            if (HasTray()) Hide();
+            else WindowState = WindowState.Minimized;
         }
         base.OnClosing(e);
     }

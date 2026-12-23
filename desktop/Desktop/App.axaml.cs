@@ -17,6 +17,9 @@ namespace Desktop;
 public partial class App : Application
 {
     public static IServiceProvider Services { get; private set; } = null!;
+    /// <summary>Tells this copy when another launch asks for its window. Null in the XAML previewer.</summary>
+    public ISingleInstance? SingleInstance { get; init; }
+
     private AppWindowManager? _windowManager;
     private int _audioShutdownDone;
 
@@ -114,6 +117,7 @@ public partial class App : Application
             
             var startMinimized = desktop.Args?.Contains("--minimized") ?? false;
             _windowManager.Start(startMinimized);
+            SingleInstance?.OnActivationRequested(_windowManager.BringToFront);
         }
 
         base.OnFrameworkInitializationCompleted();

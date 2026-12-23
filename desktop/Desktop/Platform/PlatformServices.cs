@@ -13,6 +13,20 @@ namespace Desktop.Platform;
 /// </summary>
 public static class PlatformServices
 {
+    /// <summary>Apart from <see cref="Register"/>: it decides whether the rest is created at all.</summary>
+    public static ISingleInstance CreateSingleInstance(LogService log)
+    {
+        if (OperatingSystem.IsWindows()) return new Windows.WindowsSingleInstance(log);
+        if (OperatingSystem.IsLinux())
+        {
+            return new Linux.LinuxSingleInstance(log, Linux.LinuxSingleInstance.DirectoryFor(
+                Environment.GetEnvironmentVariable,
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        }
+
+        throw new PlatformNotSupportedException($"Platform not supported: {RuntimeInformation.OSDescription}");
+    }
+
     public static void Register(IServiceCollection services)
     {
         if (OperatingSystem.IsWindows())

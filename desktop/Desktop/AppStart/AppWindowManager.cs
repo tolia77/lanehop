@@ -29,6 +29,7 @@ public class AppWindowManager : IDisposable
     private NativeMenuItem? _statusMenuItem;
     private MainWindow? _mainWindow;
     private MainViewModel? _mainViewModel;
+    private Task<bool> _trayFound = Task.FromResult(false);
     private DateTime _lastTrayClick = DateTime.MinValue;
     private const int DoubleClickThresholdMs = 500;
 
@@ -43,6 +44,7 @@ public class AppWindowManager : IDisposable
     public void Start(bool startMinimized)
     {
         SetupTrayIcon();
+        _trayFound = _services.GetRequiredService<ITrayAvailability>().WaitForTrayAsync();
 
         var auth = _services.GetRequiredService<AuthService>();
         var logService = _services.GetRequiredService<LogService>();
@@ -140,13 +142,31 @@ public class AppWindowManager : IDisposable
         }
     }
 
+    /// <summary>
+    /// Shows whichever window the app is on, for a second launch. Safe to call from any thread.
+    /// </summary>
+    public void BringToFront() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_mainWindow != null)
+            RestoreMainWindow();
+        else if (_desktop.MainWindow is LoginWindow { IsVisible: true } login)
+            Restore(login);
+        else
+            // Closing the sign-in window leaves the app running without any window.
+            ShowLoginWindow();
+    });
+
     private void RestoreMainWindow()
     {
-        if (_mainWindow == null) return;
+        if (_mainWindow != null) Restore(_mainWindow);
+    }
 
-        _mainWindow.Show();
-        _mainWindow.WindowState = WindowState.Normal;
-        _mainWindow.Activate();
+    private static void Restore(Window window)
+    {
+        window.Show();
+        // A maximised window stays maximised.
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
     }
 
     private void QuitApplication()
@@ -248,7 +268,7 @@ public class AppWindowManager : IDisposable
     private void ShowMainWindow()
     {
         var vm = _services.GetRequiredService<MainViewModel>();
-        var window = new MainWindow { DataContext = vm };
+        var window = new MainWindow { DataContext = vm, HasTray = HasTray };
 
         _mainWindow = window;
         _mainViewModel = vm;
@@ -267,7 +287,7 @@ public class AppWindowManager : IDisposable
     private void CreateMainWindowHidden()
     {
         var vm = _services.GetRequiredService<MainViewModel>();
-        var window = new MainWindow { DataContext = vm };
+        var window = new MainWindow { DataContext = vm, HasTray = HasTray };
 
         _mainWindow = window;
         _mainViewModel = vm;
@@ -290,10 +310,13 @@ public class AppWindowManager : IDisposable
         _ = MinimiseToTaskbarWithoutTrayAsync(window);
     }
 
+    /// <summary>False while still looking: the taskbar is always reachable, a missing tray is not.</summary>
+    private bool HasTray() => _trayFound is { IsCompletedSuccessfully: true, Result: true };
+
     /// <summary>Without a tray icon nothing could open a hidden window, so it goes to the taskbar.</summary>
     private async Task MinimiseToTaskbarWithoutTrayAsync(MainWindow window)
     {
-        if (await _services.GetRequiredService<ITrayAvailability>().WaitForTrayAsync()) return;
+        if (await _trayFound) return;
 
         Dispatcher.UIThread.Post(() =>
         {
