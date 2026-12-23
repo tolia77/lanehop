@@ -109,7 +109,7 @@ function makeHarness(opts: { originId?: string | null } = {}): Harness {
         lastRemoteApplyTimeRef: this.lastRemoteApplyTimeRef,
         clipboardCtlOpen: overrides.clipboardCtlOpen ?? true,
         caps: overrides.caps ?? FULL_CAPS,
-        desktopUnavailable: overrides.desktopUnavailable,
+        desktopUnavailable: overrides.desktopUnavailable ?? false,
       };
     },
   };

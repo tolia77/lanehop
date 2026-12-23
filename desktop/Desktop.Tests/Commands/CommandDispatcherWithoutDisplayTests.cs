@@ -38,8 +38,8 @@ public sealed class CommandDispatcherWithoutDisplayTests : IDisposable
         _dispatcher = new CommandDispatcher(
             new CommandJsonParser(), _log, s => { _sent.Add(s); return Task.CompletedTask; },
             new FakeTerminalService(), new ProcessService(_log), _power,
-            display.Keyboard, display.Mouse, new InputStateTracker(_log), _allowlist, display.Screen,
-            fetchIceServers: () => throw new InvalidOperationException("stop the offer here"), display: display);
+            display.Keyboard, display.Mouse, new InputStateTracker(_log), _allowlist, display, display.Screen,
+            fetchIceServers: () => throw new InvalidOperationException("stop the offer here"));
     }
 
     public void Dispose()

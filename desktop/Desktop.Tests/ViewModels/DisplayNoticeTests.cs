@@ -113,7 +113,7 @@ public sealed class DisplayNoticeTests : IDisposable
         using var dispatcher = new CommandDispatcher(
             new CommandJsonParser(), _log, _ => Task.CompletedTask, new FakeTerminalService(),
             new ProcessService(_log), new FakePowerService(), display.Keyboard, display.Mouse,
-            new InputStateTracker(_log), allowlist);
+            new InputStateTracker(_log), allowlist, new ChangingDisplay());
         var main = new MainViewModel(
             _auth, _log, webSocket, dispatcher, Dashboard(display),
             new SettingsViewModel(new NoAutoStart(), _auth, _log, allowlist,

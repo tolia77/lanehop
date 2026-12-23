@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Desktop.Services;
+using Desktop.Tests.Services.Display;
 
 namespace Desktop.Tests.Services.Audio;
 
@@ -10,7 +11,7 @@ public class AudioVideoIsolationTests
     {
         var cap = new TestAudioCapture { ThrowOnStart = true, ThrowOnStop = true };
         var log = new CapturedLog();
-        var s = new WebRtcService(log.Log, _ => Task.CompletedTask, audioCapture: cap);
+        var s = new WebRtcService(log.Log, _ => Task.CompletedTask, new ChangingDisplay(), audioCapture: cap);
         return (s, cap, log);
     }
 

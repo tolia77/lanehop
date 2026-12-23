@@ -148,7 +148,7 @@ public static class ServiceCollectionExtensions
             var turnCreds = sp.GetRequiredService<TurnCredentialsService>();
             var audioCapture = sp.GetService<IAudioCaptureService>();
 
-            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture, display);
+            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture);
         });
 
         // Register ViewModels

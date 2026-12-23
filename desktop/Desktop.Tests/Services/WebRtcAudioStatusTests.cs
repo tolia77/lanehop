@@ -3,6 +3,7 @@ using FluentAssertions;
 using Desktop.Services;
 using Desktop.Services.Audio;
 using Desktop.Services.Interfaces;
+using Desktop.Tests.Services.Display;
 
 namespace Desktop.Tests.Services;
 
@@ -67,7 +68,7 @@ public class WebRtcAudioStatusTests
     }
 
     private static WebRtcService Build(Recorder r, IAudioCaptureService? capture) =>
-        new(new LogService("error"), r.Send, audioCapture: capture);
+        new(new LogService("error"), r.Send, new ChangingDisplay(), audioCapture: capture);
 
     [Fact]
     public void Enabling_with_a_working_source_reports_capturing()

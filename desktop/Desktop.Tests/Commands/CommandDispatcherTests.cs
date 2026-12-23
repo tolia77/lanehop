@@ -22,6 +22,7 @@ using Desktop.Services;
 using Desktop.Services.Files;
 using Desktop.Services.Interfaces;
 using Desktop.Tests.Commands.Fakes;
+using Desktop.Tests.Services.Display;
 
 namespace Desktop.Tests.Commands;
 
@@ -82,6 +83,7 @@ public class CommandDispatcherTests
             mouse: mouse,
             inputTracker: inputTracker,
             allowlist: allowlist,
+            display: new ChangingDisplay(),
             screenCapture: null,   // FFmpeg avoidance — see file header
             clipboardSync: null,
             fetchIceServers: null,

@@ -58,7 +58,7 @@ export interface UseClipboardSyncArgs {
    * True while the desktop reports that its clipboard does not work. Nothing is
    * read, sent or applied then.
    */
-  desktopUnavailable?: boolean;
+  desktopUnavailable: boolean;
 }
 
 const DEFAULT_CAPS: ClipboardCapability = {
@@ -83,7 +83,7 @@ export function useClipboardSync(args: UseClipboardSyncArgs): UseClipboardSync {
     lastRemoteApplyTimeRef,
     clipboardCtlOpen,
     caps = DEFAULT_CAPS,
-    desktopUnavailable = false,
+    desktopUnavailable,
   } = args;
 
   const [isPaused, setIsPaused] = useState(false);

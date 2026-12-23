@@ -75,7 +75,7 @@ export interface MainContentProps {
   hasReceivedFrame: boolean;
   retryWebRtc: () => void;
   /** Whether the device's screen and input work; null when the desktop has not said. */
-  displayStatus?: DisplayStatus | null;
+  displayStatus: DisplayStatus | null;
   streamStats?: StreamStats | null;
   showStats?: boolean;
   scalingMode?: ScalingMode;

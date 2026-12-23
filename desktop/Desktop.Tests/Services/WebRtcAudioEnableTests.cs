@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Desktop.Services;
+using Desktop.Tests.Services.Display;
 
 namespace Desktop.Tests.Services;
 
@@ -17,6 +18,7 @@ public class WebRtcAudioEnableTests
         var service = new WebRtcService(
             new LogService("error"),
             _ => Task.CompletedTask,
+            new ChangingDisplay(),
             audioCapture: fake);
         return (service, fake);
     }

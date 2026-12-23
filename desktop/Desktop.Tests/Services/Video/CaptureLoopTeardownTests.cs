@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Desktop.Services;
 using Desktop.Services.Interfaces;
+using Desktop.Tests.Services.Display;
 using SIPSorcery.Net;
 
 namespace Desktop.Tests.Services.Video;
@@ -33,7 +34,7 @@ public class CaptureLoopTeardownTests
     {
         var capture = new BlockingCapture();
         capture.Release.Set();
-        var service = new WebRtcService(new LogService("error"), _ => Task.CompletedTask, screenCapture: capture);
+        var service = new WebRtcService(new LogService("error"), _ => Task.CompletedTask, new ChangingDisplay(), screenCapture: capture);
         using var dropped = new RTCPeerConnection(null);
 
         service.StartCaptureLoop(dropped);
@@ -46,7 +47,7 @@ public class CaptureLoopTeardownTests
     public async Task Stop_waits_for_the_current_frame_after_the_peer_closed_first()
     {
         var capture = new BlockingCapture();
-        var service = new WebRtcService(new LogService("error"), _ => Task.CompletedTask, screenCapture: capture);
+        var service = new WebRtcService(new LogService("error"), _ => Task.CompletedTask, new ChangingDisplay(), screenCapture: capture);
         service.StartCaptureLoop();
         capture.InFrame.Wait(5000).Should().BeTrue("the loop must be inside a frame");
 

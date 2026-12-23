@@ -33,12 +33,12 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
         _service = new WebRtcService(
             TestLog.Create(),
             message => _send(message),
+            _display,
             fetchIceServers: () =>
             {
                 Record("ice");
                 throw new OfferEnded();
-            },
-            display: _display);
+            });
     }
 
     public void Dispose() => _service.Dispose();
@@ -147,8 +147,8 @@ public sealed class WebRtcDisplayStatusTests : IDisposable
         release.SetResult();
         await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _events.First().Should().Be(NoScreen);
-        _events.Last().Should().Be(BothWork);
+        // The later messages wait for the first one, and only then read the status.
+        _events.Should().Equal(NoScreen, BothWork, BothWork);
     }
 
     [Fact]

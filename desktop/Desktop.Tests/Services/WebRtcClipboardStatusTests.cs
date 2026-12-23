@@ -33,7 +33,9 @@ public sealed class WebRtcClipboardStatusTests : IDisposable
         var log = TestLog.Create();
         _service = new WebRtcService(
             log,
-            message => _send(message),
+            // The display status goes out with every offer and has its own tests.
+            message => message.Contains("webrtc.display_status") ? Task.CompletedTask : _send(message),
+            new ChangingDisplay(),
             clipboardSync: new ClipboardSyncService(
                 _watcher, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(_settingsPath), log),
             fetchIceServers: () =>

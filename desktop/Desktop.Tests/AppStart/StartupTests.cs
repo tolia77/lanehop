@@ -86,7 +86,8 @@ public sealed class StartupTests : IDisposable
         services.AddSingleton(sp => new CommandDispatcher(
             new CommandJsonParser(), _log, _ => Task.CompletedTask, sp.GetRequiredService<ITerminalService>(),
             new ProcessService(_log), new FakePowerService(), new FakeKeyboardService(), new FakeMouseService(),
-            sp.GetRequiredService<InputStateTracker>(), sp.GetRequiredService<AllowlistService>()));
+            sp.GetRequiredService<InputStateTracker>(), sp.GetRequiredService<AllowlistService>(),
+            sp.GetRequiredService<IDisplayBackend>()));
         services.AddTransient<LoginViewModel>();
         services.AddTransient(sp => new DashboardViewModel(
             sp.GetRequiredService<ISystemInfoService>(), sp.GetRequiredService<AuthService>(), _log,
@@ -128,6 +129,11 @@ public sealed class StartupTests : IDisposable
 
     private static NativeMenuItem TrayItem(string header) =>
         TrayIcon.GetIcons(Application.Current!)![^1].Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == header);
+
+    /// <summary>Raises an event of the app's own classes, which only they can do.</summary>
+    private static void Raise<T>(T source, string eventName, params object[] args) =>
+        ((Delegate)typeof(T).GetField(eventName, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source)!)
+        .DynamicInvoke(args);
 
     private static ClipboardSetEnvelope Received(string text) => new()
     {
@@ -198,6 +204,42 @@ public sealed class StartupTests : IDisposable
 
             lifetime.MainWindow.IsVisible.Should().BeTrue();
             lifetime.MainWindow.WindowState.Should().Be(WindowState.Minimized);
+        });
+    }
+
+    [Fact]
+    public async Task Signing_out_while_looking_for_a_tray_leaves_only_the_sign_in_window()
+    {
+        var tray = new TaskCompletionSource<bool>();
+        _tray = tray.Task;
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            var main = lifetime.MainWindow.Should().BeOfType<MainWindow>().Subject;
+            Raise((MainViewModel)main.DataContext!, nameof(MainViewModel.LogoutRequested));
+
+            tray.SetResult(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            lifetime.Windows.Where(w => w.IsVisible).Should().ContainSingle().Which.Should().BeOfType<LoginWindow>();
+        });
+    }
+
+    [Fact]
+    public async Task Losing_the_connection_releases_held_keys_and_buttons()
+    {
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (services, _) =>
+        {
+            var tracker = services.GetRequiredService<InputStateTracker>();
+            tracker.OnKeyDown(0x10);
+            tracker.OnKeyDown(0x41);
+            tracker.OnMouseDown(0);
+
+            Raise(services.GetRequiredService<WebSocketClient>(), nameof(WebSocketClient.ConnectionStatusChanged), false);
+
+            var display = services.GetRequiredService<IDisplayBackend>();
+            ((FakeKeyboardService)display.Keyboard).KeyUpCalls.Should().BeEquivalentTo(new ushort[] { 0x10, 0x41 });
+            ((FakeMouseService)display.Mouse).MouseUpCalls.Should().Equal(0);
+            return Task.CompletedTask;
         });
     }
 
@@ -353,10 +395,7 @@ public sealed class StartupTests : IDisposable
             watcher.Status.IsAvailable.Should().Be(!firstOpenFails);
 
             // What LoginViewModel does once the server accepts the password.
-            var succeeded = (Action)typeof(LoginViewModel)
-                .GetField(nameof(LoginViewModel.LoginSucceeded), BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(login.DataContext)!;
-            succeeded();
+            Raise((LoginViewModel)login.DataContext!, nameof(LoginViewModel.LoginSucceeded));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
             lifetime.MainWindow.Should().BeOfType<MainWindow>().Which.IsVisible.Should().BeTrue();

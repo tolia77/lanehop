@@ -63,7 +63,7 @@ public sealed class WebRtcService : IDisposable
     // Audio lives in its own controller (Phase 48, D-11) with its own lock: audio code
     // never acquires _captureLock, and video code never touches the audio lock.
     private readonly AudioStreamController _audio;
-    private readonly CapabilityStatusReporter? _displayStatus;
+    private readonly CapabilityStatusReporter _displayStatus;
     private readonly CapabilityStatusReporter? _clipboardStatus;
     // Audio and video share the connection-state handler and teardown; each step is guarded so
     // a failure on one side can never skip the other's cleanup (Phase 48, R48-02). Rate-limited
@@ -159,17 +159,18 @@ public sealed class WebRtcService : IDisposable
     public WebRtcService(
         LogService log,
         Func<string, Task> sendSignal,
+        IDisplayBackend display,
         IScreenCaptureService? screenCapture = null,
         FileOperationsService? fileOps = null,
         Func<IReadOnlyDictionary<string, Func<JsonElement, Task<object?>>>>? filesCommandHandlersFactory = null,
         TransferRegistry? transferRegistry = null,
         ClipboardSyncService? clipboardSync = null,
         Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
-        IAudioCaptureService? audioCapture = null,
-        IDisplayBackend? display = null)
+        IAudioCaptureService? audioCapture = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sendSignal = sendSignal ?? throw new ArgumentNullException(nameof(sendSignal));
+        ArgumentNullException.ThrowIfNull(display);
         _screenCapture = screenCapture;
         _fileOps = fileOps;
         _fetchIceServers = fetchIceServers;
@@ -181,7 +182,7 @@ public sealed class WebRtcService : IDisposable
         _clipboardSync = clipboardSync;
         _audio = new AudioStreamController(audioCapture, _log, _sendSignal);
         _stepLog = new RateLimitedLog(_log);
-        _displayStatus = display is null ? null : CapabilityStatusReporter.ForDisplay(display, _log, _sendSignal);
+        _displayStatus = CapabilityStatusReporter.ForDisplay(display, _log, _sendSignal);
         _clipboardStatus = clipboardSync is null
             ? null
             : CapabilityStatusReporter.ForClipboard(clipboardSync, _log, _sendSignal);
@@ -288,7 +289,7 @@ public sealed class WebRtcService : IDisposable
 
         // Before the slow part, so the browser can explain a missing picture even if the
         // connection then fails, and knows about the clipboard before its channel opens.
-        if (_displayStatus is not null) await _displayStatus.OnConnectionRequestedAsync();
+        await _displayStatus.OnConnectionRequestedAsync();
         if (_clipboardStatus is not null) await _clipboardStatus.OnConnectionRequestedAsync();
 
         // Fetch ephemeral ICE servers (Cloudflare TURN + STUN) from the backend.
@@ -559,7 +560,7 @@ public sealed class WebRtcService : IDisposable
     public void Stop()
     {
         _log.Info("WebRtcService: stop requested");
-        _displayStatus?.OnConnectionStopped();
+        _displayStatus.OnConnectionStopped();
         _clipboardStatus?.OnConnectionStopped();
         StopCaptureLoop(wait: true);
         // D-07 landmine: webrtc.stop means the operator left the session, so the
@@ -1062,7 +1063,7 @@ public sealed class WebRtcService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _log.Info("WebRtcService: disposing");
-        _displayStatus?.Dispose();
+        _displayStatus.Dispose();
         _clipboardStatus?.Dispose();
         // D-07: dispose is a hard exit path just like Stop() -- the remembered
         // enable flag must not survive it.
