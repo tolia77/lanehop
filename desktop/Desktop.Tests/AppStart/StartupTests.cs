@@ -57,6 +57,7 @@ public sealed class StartupTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
     private readonly LogService _log = TestLog.Create();
     private Task<bool> _tray = Task.FromResult(true);
+    private Action? _launchAgain;
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
@@ -112,6 +113,7 @@ public sealed class StartupTests : IDisposable
             Exception? failure = null;
 
             manager.Start(startMinimized);
+            _launchAgain = manager.BringToFront;
             Dispatcher.UIThread.Post(async () =>
             {
                 try { await check(services, lifetime); }
@@ -268,6 +270,71 @@ public sealed class StartupTests : IDisposable
 
             lifetime.MainWindow.IsVisible.Should().BeFalse();
             return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>A second launch, as the running copy sees it: a call from another thread.</summary>
+    private async Task LaunchAgainAsync()
+    {
+        await Task.Run(_launchAgain!);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+    }
+
+    [Fact]
+    public async Task A_second_launch_opens_a_hidden_window()
+    {
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            await LaunchAgainAsync();
+
+            lifetime.MainWindow!.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.IsActive.Should().BeTrue();
+        });
+    }
+
+    [Theory]
+    [InlineData(WindowState.Minimized, WindowState.Normal)]
+    [InlineData(WindowState.Maximized, WindowState.Maximized)]
+    public async Task A_second_launch_restores_only_a_minimised_window(WindowState before, WindowState after)
+    {
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            lifetime.MainWindow!.WindowState = before;
+
+            await LaunchAgainAsync();
+
+            lifetime.MainWindow.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.WindowState.Should().Be(after);
+        });
+    }
+
+    [Fact]
+    public async Task A_second_launch_uses_the_open_sign_in_window()
+    {
+        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            var login = lifetime.MainWindow!;
+            login.WindowState = WindowState.Minimized;
+
+            await LaunchAgainAsync();
+
+            lifetime.MainWindow.Should().BeSameAs(login);
+            login.WindowState.Should().Be(WindowState.Normal);
+        });
+    }
+
+    [Fact]
+    public async Task A_second_launch_opens_a_new_sign_in_window_after_it_was_closed()
+    {
+        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            var closed = lifetime.MainWindow!;
+            closed.Close();
+
+            await LaunchAgainAsync();
+
+            lifetime.MainWindow.Should().NotBeSameAs(closed)
+                .And.Subject.Should().BeOfType<LoginWindow>().Which.IsVisible.Should().BeTrue();
         });
     }
 

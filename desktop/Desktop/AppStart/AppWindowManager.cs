@@ -142,13 +142,31 @@ public class AppWindowManager : IDisposable
         }
     }
 
+    /// <summary>
+    /// Shows whichever window the app is on, for a second launch. Safe to call from any thread.
+    /// </summary>
+    public void BringToFront() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_mainWindow != null)
+            RestoreMainWindow();
+        else if (_desktop.MainWindow is LoginWindow { IsVisible: true } login)
+            Restore(login);
+        else
+            // Closing the sign-in window leaves the app running without any window.
+            ShowLoginWindow();
+    });
+
     private void RestoreMainWindow()
     {
-        if (_mainWindow == null) return;
+        if (_mainWindow != null) Restore(_mainWindow);
+    }
 
-        _mainWindow.Show();
-        _mainWindow.WindowState = WindowState.Normal;
-        _mainWindow.Activate();
+    private static void Restore(Window window)
+    {
+        window.Show();
+        // A maximised window stays maximised.
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
     }
 
     private void QuitApplication()
