@@ -80,6 +80,40 @@ public sealed class WebRtcClipboardStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task An_offer_restarts_a_watch_that_is_off_before_reporting()
+    {
+        _watcher.Change(CapabilityStatus.Unavailable(UnavailableReason.Error));
+        _watcher.StartOutcome = CapabilityStatus.Available;
+
+        await OfferAsync();
+
+        _watcher.StartCalls.Should().Be(1);
+        _events.Should().Equal(Works, "ice");
+    }
+
+    [Fact]
+    public async Task An_offer_leaves_a_working_watch_alone()
+    {
+        await OfferAsync();
+
+        _watcher.StartCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_restart_is_reported_and_the_offer_goes_on(bool throws)
+    {
+        _watcher.Change(CapabilityStatus.Unavailable(UnavailableReason.Error));
+        if (throws) _watcher.StartFailure = new InvalidOperationException("broken");
+
+        await OfferAsync();
+
+        _watcher.StartCalls.Should().Be(1);
+        _events.Should().Equal(Failed, "ice");
+    }
+
+    [Fact]
     public async Task A_failed_send_does_not_stop_the_offer()
     {
         _send = _ => throw new IOException("socket closed");

@@ -95,6 +95,72 @@ public class ClipboardWatcherBaseTests
     }
 
     [Fact]
+    public void A_lost_watch_is_closed_and_opened_again_by_the_next_start()
+    {
+        var watcher = new ScriptedWatcher();
+        watcher.Start();
+        watcher.Lose();
+        watcher.Closed.Should().Be(0, "the watcher's own thread reports the loss and cannot wait for itself");
+        var changes = Changes(watcher);
+        var closedBeforeOpening = 0;
+        watcher.Open = w => closedBeforeOpening = w.Closed;
+
+        watcher.Start();
+        watcher.Start();
+
+        closedBeforeOpening.Should().Be(1);
+        watcher.Opened.Should().Be(2);
+        watcher.Closed.Should().Be(1);
+        changes.Should().Equal(CapabilityStatus.Available);
+    }
+
+    [Fact]
+    public void A_lost_watch_that_cannot_reopen_says_why_and_can_be_tried_again()
+    {
+        var watcher = new ScriptedWatcher();
+        watcher.Start();
+        watcher.Lose();
+
+        watcher.Open = _ => throw new DisplayUnavailableException(UnavailableReason.NoDisplay, "closed");
+        watcher.Start();
+        watcher.Status.WireReason.Should().Be("no_display");
+
+        watcher.Open = null;
+        watcher.Start();
+        watcher.Status.IsAvailable.Should().BeTrue();
+    }
+
+    /// <summary>Two starts can meet: a sign-in on the UI thread and a browser connecting.</summary>
+    [Fact]
+    public void A_start_during_another_start_does_nothing()
+    {
+        // Lost while still opening, so only the start in progress holds the second one back.
+        var watcher = new ScriptedWatcher(w => { w.Lose(); if (w.Opened == 1) w.Start(); });
+
+        watcher.Start();
+
+        watcher.Opened.Should().Be(1);
+        watcher.Closed.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_watcher_disposed_while_starting_closes_what_it_opened()
+    {
+        var closedDuringOpening = -1;
+        var watcher = new ScriptedWatcher(w =>
+        {
+            w.Dispose();
+            closedDuringOpening = w.Closed;
+        });
+
+        watcher.Start();
+
+        closedDuringOpening.Should().Be(0);
+        watcher.Closed.Should().Be(1);
+        watcher.Status.IsAvailable.Should().BeFalse();
+    }
+
+    [Fact]
     public void Dispose_closes_once_and_prevents_a_new_start()
     {
         var watcher = new ScriptedWatcher();

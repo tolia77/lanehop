@@ -290,6 +290,8 @@ public sealed class WebRtcService : IDisposable
         // Before the slow part, so the browser can explain a missing picture even if the
         // connection then fails, and knows about the clipboard before its channel opens.
         await _displayStatus.OnConnectionRequestedAsync();
+        // Somebody is about to need the clipboard, so a failed or lost watch gets another chance.
+        _clipboardSync?.RetryWatching();
         if (_clipboardStatus is not null) await _clipboardStatus.OnConnectionRequestedAsync();
 
         // Fetch ephemeral ICE servers (Cloudflare TURN + STUN) from the backend.

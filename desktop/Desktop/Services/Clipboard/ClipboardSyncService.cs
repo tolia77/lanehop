@@ -137,6 +137,19 @@ public sealed class ClipboardSyncService
         remove => _watcher.StatusChanged -= value;
     }
 
+    /// <summary>
+    /// Tries to watch the clipboard again if it is not being watched. Never throws;
+    /// <see cref="Status"/> has the outcome. May wait for the UI thread, so never call it while
+    /// the UI thread waits for the caller.
+    /// </summary>
+    public void RetryWatching()
+    {
+        if (Status.IsAvailable) return;
+
+        try { _watcher.Start(); }
+        catch (Exception ex) { _log.Warning($"clipboard: watching could not be retried: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
     // Channel lifecycle
 
     /// <summary>

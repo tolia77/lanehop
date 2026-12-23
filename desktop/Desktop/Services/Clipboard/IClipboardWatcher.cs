@@ -25,8 +25,9 @@ public interface IClipboardWatcher : IDisposable
     event Action<string>? ClipboardChanged;
 
     /// <summary>
-    /// Begins watching. Call from the UI thread. Does nothing when already started. Never throws
-    /// because watching cannot start: <see cref="Status"/> says why.
+    /// Begins watching, or begins again after an earlier start failed or the watch ended by itself.
+    /// Does nothing while watching. May be called from any thread, and may wait for the UI thread.
+    /// Never throws because watching cannot start: <see cref="Status"/> says why.
     /// </summary>
     void Start();
 

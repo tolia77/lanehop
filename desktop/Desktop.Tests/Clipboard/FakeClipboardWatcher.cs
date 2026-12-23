@@ -11,13 +11,16 @@ internal sealed class FakeClipboardWatcher : IClipboardWatcher
     public event Action<string>? ClipboardChanged;
 
     public int StartCalls { get; private set; }
-    public Exception? StartFailure { get; init; }
+    public Exception? StartFailure { get; set; }
+    /// <summary>What a start changes the status to; nothing when null.</summary>
+    public CapabilityStatus? StartOutcome { get; set; }
     public int StatusListeners => StatusChanged?.GetInvocationList().Length ?? 0;
 
     public void Start()
     {
         StartCalls++;
         if (StartFailure is not null) throw StartFailure;
+        if (StartOutcome is { } outcome) Change(outcome);
     }
 
     public void Stop() { }
