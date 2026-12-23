@@ -18,6 +18,7 @@ namespace Desktop.Platform.Windows;
 internal class WindowsMouseService : IMouseService
 {
     private readonly LogService _log;
+    private readonly PointerPlacement _placement = new(() => WindowsPrimaryMonitor.Read()?.Area);
 
     // mouse_event flag constants
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
@@ -33,20 +34,25 @@ internal class WindowsMouseService : IMouseService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void MoveTo(int x, int y, PictureSize? picture)
+    public void MoveTo(int x, int y, PictureSize? picture) => Place(_placement.Move(x, y, picture));
+
+    private void Place((int X, int Y) position)
     {
-        var monitor = WindowsPrimaryMonitor.Read()?.Area
-            ?? throw new DisplayUnavailableException(UnavailableReason.Error, "Windows did not report its primary monitor.");
-        var (toX, toY) = monitor.FromPicture(x, y, picture);
-        if (!SetCursorPos(toX, toY))
+        if (!SetCursorPos(position.X, position.Y))
         {
             int err = Marshal.GetLastWin32Error();
-            _log.Warning($"WindowsMouseService: SetCursorPos failed. Win32Error={err}, x={toX}, y={toY}");
+            _log.Warning($"WindowsMouseService: SetCursorPos failed. Win32Error={err}, x={position.X}, y={position.Y}");
         }
+    }
+
+    private void FollowMonitor()
+    {
+        if (_placement.Refresh() is { } moved) Place(moved);
     }
 
     public void MouseDown(int button)
     {
+        FollowMonitor();
         var flag = MapButtonToDownFlag(button);
         mouse_event(flag, 0, 0, 0, UIntPtr.Zero);
     }
@@ -59,6 +65,7 @@ internal class WindowsMouseService : IMouseService
 
     public void Scroll(int clicks)
     {
+        FollowMonitor();
         mouse_event(MOUSEEVENTF_WHEEL, 0, 0, clicks * 120, UIntPtr.Zero);
     }
 

@@ -21,7 +21,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
     private readonly LogService _log;
     private readonly IntPtr _display;
     private readonly int _screen;
-    private readonly X11PrimaryMonitor _primaryMonitor;
+    private readonly PointerPlacement _placement;
 
     public LinuxMouseService(LogService log)
     {
@@ -35,7 +35,8 @@ internal class LinuxMouseService : IMouseService, IDisposable
 
         X11ErrorGuard.Watch(_display);
         _screen = X11Interop.XDefaultScreen(_display);
-        _primaryMonitor = new X11PrimaryMonitor(log, _display, X11Interop.XRootWindow(_display, _screen));
+        var primaryMonitor = new X11PrimaryMonitor(log, _display, X11Interop.XRootWindow(_display, _screen));
+        _placement = new PointerPlacement(primaryMonitor.Read);
     }
 
     /// <summary>
@@ -53,15 +54,21 @@ internal class LinuxMouseService : IMouseService, IDisposable
 
     public void MoveTo(int x, int y, PictureSize? picture)
     {
-        var monitor = _primaryMonitor.Read()
-            ?? throw new DisplayUnavailableException(UnavailableReason.Error, "The X server did not report its screen size.");
-        var (toX, toY) = monitor.FromPicture(x, y, picture);
-        X11Interop.XTestFakeMotionEvent(_display, _screen, toX, toY, 0);
+        Place(_placement.Move(x, y, picture));
         X11Interop.XFlush(_display);
+    }
+
+    private void Place((int X, int Y) position) =>
+        X11Interop.XTestFakeMotionEvent(_display, _screen, position.X, position.Y, 0);
+
+    private void FollowMonitor()
+    {
+        if (_placement.Refresh() is { } moved) Place(moved);
     }
 
     public void MouseDown(int button)
     {
+        FollowMonitor();
         var x11Button = MapButton(button);
         X11Interop.XTestFakeButtonEvent(_display, x11Button, true, 0);
         X11Interop.XFlush(_display);
@@ -77,6 +84,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
     public void Scroll(int clicks)
     {
         if (clicks == 0) return;
+        FollowMonitor();
 
         // X11 scroll: button 4 = scroll up, button 5 = scroll down
         // Each scroll unit requires a press+release pair
