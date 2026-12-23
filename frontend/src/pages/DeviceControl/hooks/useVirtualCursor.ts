@@ -72,6 +72,7 @@ export function accumulate(
  *   cursor.begin(e.clientX, e.clientY);      // on pointerdown
  *   cursor.move(e.clientX, e.clientY, rect, nW, nH);  // on pointermove
  *   cursor.end();                            // on pointerup / pointercancel
+ *   cursor.resize(nW, nH);                   // on the video's resize
  *   cursor.getPos();                         // read current absolute position
  */
 export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) {
@@ -79,15 +80,15 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
   // Initialized lazily to {nW/2, nH/2} on first begin() call or can be reset.
   const posRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
+  // Size of the picture posRef is measured in; null until the position is seeded.
+  const sizeRef = useRef<{ nW: number; nH: number } | null>(null);
+
   // Previous pointer client position (null when finger is not down).
   const prevRef = useRef<{ x: number; y: number } | null>(null);
 
   // rAF coalescing mirrors MainContent's pendingMoveRef/moveRafRef pattern.
   const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
   const moveRafRef = useRef<number | null>(null);
-
-  // Track whether pos has been seeded (so we can init to center on first begin).
-  const seededRef = useRef(false);
 
   // Cancel any pending rAF on unmount and whenever `disabled` changes (mirrors MainContent).
   // A layout effect, so that no frame runs in between.
@@ -101,11 +102,23 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     [disabled],
   );
 
+  /** Keep the cursor on the same visible point when the picture has another size now. */
+  function rescale(nW: number, nH: number): void {
+    const size = sizeRef.current;
+    if (size && size.nW > 0 && size.nH > 0) {
+      posRef.current = {
+        x: (posRef.current.x * nW) / size.nW,
+        y: (posRef.current.y * nH) / size.nH,
+      };
+    }
+    sizeRef.current = { nW, nH };
+  }
+
   /** Call on pointerdown: set the starting reference point. */
   function begin(clientX: number, clientY: number, nW?: number, nH?: number): void {
-    if (!seededRef.current && nW != null && nH != null) {
+    if (!sizeRef.current && nW != null && nH != null) {
       posRef.current = { x: nW / 2, y: nH / 2 };
-      seededRef.current = true;
+      sizeRef.current = { nW, nH };
     }
     prevRef.current = { x: clientX, y: clientY };
   }
@@ -122,6 +135,7 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     nH: number,
   ): void {
     if (!prevRef.current) return;
+    rescale(nW, nH);
     const { nextPos, nextPrev } = accumulate(
       posRef.current,
       prevRef.current,
@@ -159,14 +173,30 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
   }
 
   /**
-   * Reset the cursor to remote center. Call when the remote dimensions change
-   * or when reconnecting.
+   * Call when the picture has a new size: keeps the cursor on the same visible point and sends
+   * its position again, because a tap clicks without a move. Does nothing before the first touch.
+   * Pass `send: false` while input is not allowed, and call again once it is.
+   */
+  function resize(nW: number, nH: number, send = true): void {
+    if (!sizeRef.current) return;
+    rescale(nW, nH);
+    // A move still waiting to be sent is in pixels of the old picture.
+    if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
+    moveRafRef.current = null;
+    pendingMoveRef.current = null;
+    if (disabled || !send) return;
+    const { x, y } = posRef.current;
+    addAction({ type: "mouse.move", payload: { X: Math.round(x), Y: Math.round(y) } });
+  }
+
+  /**
+   * Reset the cursor to remote center, for example when reconnecting.
    */
   function reset(nW: number, nH: number): void {
     posRef.current = { x: nW / 2, y: nH / 2 };
-    seededRef.current = true;
+    sizeRef.current = { nW, nH };
     prevRef.current = null;
   }
 
-  return { begin, move, end, getPos, reset };
+  return { begin, move, end, getPos, resize, reset };
 }

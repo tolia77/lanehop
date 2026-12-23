@@ -1,4 +1,4 @@
-import { useRef, useCallback, useLayoutEffect } from "react";
+import { useRef, useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MainContentProps } from "src/pages/DeviceControl/types";
 import { computeRealImageCoords } from "src/pages/DeviceControl/utils/coords";
@@ -101,30 +101,33 @@ const MainContent: React.FC<
     [touchHandlers],
   );
 
+  const drawTouchCursor = useCallback(() => {
+    if (cursorRef.current) {
+      const rect = getRect();
+      const intrinsic = getIntrinsic();
+      if (rect && intrinsic) {
+        const pos = cursor.getPos();
+        // Convert from intrinsic remote px back to CSS px for the overlay.
+        const scale = Math.min(rect.width / intrinsic.nW, rect.height / intrinsic.nH);
+        // The video is centered inside videoContainerRef (object-contain).
+        const displayW = intrinsic.nW * scale;
+        const displayH = intrinsic.nH * scale;
+        const offsetX = (rect.width - displayW) / 2;
+        const offsetY = (rect.height - displayH) / 2;
+        const cssX = offsetX + pos.x * scale;
+        const cssY = offsetY + pos.y * scale;
+        cursorRef.current.style.transform = `translate(${cssX}px, ${cssY}px) translate(-50%, -50%)`;
+      }
+    }
+  }, [cursor, getRect, getIntrinsic]);
+
   const mobilePtrMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       touchHandlers.onPointerMove(e);
       // After the hook has accumulated the new position, update the DOM cursor.
-      // cursor.getPos() returns the post-accumulate position.
-      if (cursorRef.current) {
-        const rect = getRect();
-        const intrinsic = getIntrinsic();
-        if (rect && intrinsic) {
-          const pos = cursor.getPos();
-          // Convert from intrinsic remote px back to CSS px for the overlay.
-          const scale = Math.min(rect.width / intrinsic.nW, rect.height / intrinsic.nH);
-          // The video is centered inside videoContainerRef (object-contain).
-          const displayW = intrinsic.nW * scale;
-          const displayH = intrinsic.nH * scale;
-          const offsetX = (rect.width - displayW) / 2;
-          const offsetY = (rect.height - displayH) / 2;
-          const cssX = offsetX + pos.x * scale;
-          const cssY = offsetY + pos.y * scale;
-          cursorRef.current.style.transform = `translate(${cssX}px, ${cssY}px) translate(-50%, -50%)`;
-        }
-      }
+      drawTouchCursor();
     },
-    [touchHandlers, cursor, getRect, getIntrinsic],
+    [touchHandlers, drawTouchCursor],
   );
 
   const lastCoordsRef = useRef<{ x: number; y: number } | null>(null);
@@ -132,6 +135,12 @@ const MainContent: React.FC<
   // frame (~60Hz) so fast mouse motion stays smooth without flooding the wire.
   const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
   const moveRafRef = useRef<number | null>(null);
+  // Where the mouse was last seen over the stream's frame. Recorded on the frame, because the input
+  // layer goes away while input is not possible. A removed frame no longer says where the mouse is.
+  const hoverRef = useRef<{ clientX: number; clientY: number; frame: Element } | null>(null);
+  const recordHover = useCallback((e: React.PointerEvent) => {
+    hoverRef.current = { clientX: e.clientX, clientY: e.clientY, frame: e.currentTarget };
+  }, []);
 
   const getRealCoordsFromClient = useCallback(
     (clientX: number, clientY: number) => {
@@ -234,6 +243,56 @@ const MainContent: React.FC<
     },
     [canPoint],
   );
+
+  // The remote screen changed its size. The video reports it by itself, so this counter only
+  // makes React render the new size and then run the effect below.
+  const [videoResizes, setVideoResizes] = useState(0);
+  const handledResizesRef = useRef(0);
+
+  // The same visible point is another remote position now, and a click carries no position: send
+  // the new one, or the next click lands in the wrong place when the pointer has not moved.
+  // A layout effect: the picture's frame already has its new shape, and no click came in between.
+  useLayoutEffect(() => {
+    if (handledResizesRef.current === videoResizes) return;
+
+    // A move still waiting to be sent is in pixels of the old picture.
+    if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
+    moveRafRef.current = null;
+    pendingMoveRef.current = null;
+
+    const intrinsic = getIntrinsic();
+    if (!intrinsic) return;
+    const allowed =
+      connectionState === "connected" &&
+      (isMobile || activeMode === "interactive") &&
+      hasMouse &&
+      !disabled &&
+      canPoint;
+    if (isMobile) {
+      cursor.resize(intrinsic.nW, intrinsic.nH, allowed);
+      drawTouchCursor();
+    }
+    // Stays unhandled until input is allowed: the render that allows it runs this again.
+    if (!allowed) return;
+    handledResizesRef.current = videoResizes;
+    if (isMobile) return;
+
+    const hover = hoverRef.current;
+    const rect = getRect();
+    if (!hover?.frame.isConnected || !rect) return;
+    const overPicture =
+      hover.clientX >= rect.left &&
+      hover.clientX <= rect.right &&
+      hover.clientY >= rect.top &&
+      hover.clientY <= rect.bottom;
+    if (!overPicture) return;
+    const coords = getRealCoordsFromClient(hover.clientX, hover.clientY);
+    if (!coords) return;
+    addAction({
+      type: "mouse.move",
+      payload: { X: Math.round(coords.x), Y: Math.round(coords.y) },
+    });
+  });
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -355,6 +414,7 @@ const MainContent: React.FC<
           autoPlay
           playsInline
           muted
+          onResize={() => setVideoResizes((n) => n + 1)}
           className={`pointer-events-none z-[1] bg-black ${pixelPerfect ? "static h-auto w-auto object-none" : "absolute inset-0 h-full w-full object-contain"}`}
         />
         <StreamStatsOverlay stats={streamStats ?? null} visible={!!showStats} />
@@ -602,6 +662,11 @@ const MainContent: React.FC<
                 ? "flex h-full w-full items-stretch justify-center overflow-auto bg-[#0a0d18] p-2"
                 : "flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#0a0d18] p-2"
             }
+            onPointerDown={recordHover}
+            onPointerMove={recordHover}
+            onPointerLeave={() => {
+              hoverRef.current = null;
+            }}
           >
             {renderStreamContent()}
           </div>

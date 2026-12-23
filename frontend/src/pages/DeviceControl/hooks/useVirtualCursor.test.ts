@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { accumulate } from "./useVirtualCursor";
+import { renderHook } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { accumulate, useVirtualCursor } from "./useVirtualCursor";
 
 const rect = (w: number, h: number) =>
   ({
@@ -119,5 +120,43 @@ describe("accumulate (useVirtualCursor pure helper)", () => {
     expect(nextPos.y).toBe(300);
     expect(nextPrev.x).toBe(20);
     expect(nextPrev.y).toBe(20);
+  });
+});
+
+describe("useVirtualCursor resize", () => {
+  const setup = (disabled = false) => {
+    const addAction = vi.fn();
+    const { result } = renderHook(() => useVirtualCursor({ addAction, disabled }));
+    result.current.begin(0, 0, 1920, 1080);
+    return { cursor: result.current, addAction };
+  };
+
+  it("keeps the visible point and sends it", () => {
+    const { cursor, addAction } = setup();
+
+    cursor.resize(1280, 720);
+
+    expect(cursor.getPos()).toEqual({ x: 640, y: 360 });
+    expect(addAction).toHaveBeenCalledExactlyOnceWith({
+      type: "mouse.move",
+      payload: { X: 640, Y: 360 },
+    });
+  });
+
+  it("rescales without sending while disabled", () => {
+    const { cursor, addAction } = setup(true);
+
+    cursor.resize(1280, 720);
+
+    expect(cursor.getPos()).toEqual({ x: 640, y: 360 });
+    expect(addAction).not.toHaveBeenCalled();
+  });
+
+  it("continues a drag that meets the new size first", () => {
+    const { cursor } = setup();
+
+    cursor.move(10, 0, rect(1280, 720), 1280, 720);
+
+    expect(cursor.getPos()).toEqual({ x: 650, y: 360 });
   });
 });
