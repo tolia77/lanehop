@@ -56,6 +56,7 @@ public sealed class StartupTests : IDisposable
 
     private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
     private readonly LogService _log = TestLog.Create();
+    private Task<bool> _tray = Task.FromResult(true);
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
@@ -70,6 +71,7 @@ public sealed class StartupTests : IDisposable
         services.AddSingleton<ITokenStorageService>(new Tokens(signedIn));
         services.AddSingleton<ISystemInfoService, FakeSystemInfo>();
         services.AddSingleton<IAutoStartService, NoAutoStart>();
+        services.AddSingleton<ITrayAvailability>(new Tray(_tray));
         services.AddSingleton<ITerminalService, FakeTerminalService>();
         services.AddSingleton<IDisplayBackend, ChangingDisplay>();
         services.AddSingleton<InputStateTracker>();
@@ -181,6 +183,40 @@ public sealed class StartupTests : IDisposable
     }
 
     [Fact]
+    public async Task Minimised_start_without_a_tray_puts_the_window_in_the_taskbar()
+    {
+        var tray = new TaskCompletionSource<bool>();
+        _tray = tray.Task;
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            lifetime.MainWindow!.IsVisible.Should().BeFalse();
+
+            tray.SetResult(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            lifetime.MainWindow.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.WindowState.Should().Be(WindowState.Minimized);
+        });
+    }
+
+    [Fact]
+    public async Task A_window_that_is_already_open_is_not_minimised()
+    {
+        var tray = new TaskCompletionSource<bool>();
+        _tray = tray.Task;
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        {
+            TrayItem("Show/Hide").Command!.Execute(null);
+
+            tray.SetResult(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            lifetime.MainWindow!.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.WindowState.Should().Be(WindowState.Normal);
+        });
+    }
+
+    [Fact]
     public async Task Normal_start_shows_the_window()
     {
         var watcher = new FakeClipboardWatcher();
@@ -243,6 +279,11 @@ public sealed class StartupTests : IDisposable
         }
 
         protected override void CloseWatch() { }
+    }
+
+    private sealed class Tray(Task<bool> answer) : ITrayAvailability
+    {
+        public Task<bool> WaitForTrayAsync() => answer;
     }
 
     private sealed class FakeSystemInfo : ISystemInfoService

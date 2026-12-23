@@ -21,6 +21,7 @@ public static class PlatformServices
             services.AddSingleton<ISystemInfoService, Windows.WindowsSystemInfoService>();
             services.AddSingleton<IAutoStartService, Windows.WindowsAutoStartService>();
             services.AddSingleton<IPowerService, Windows.WindowsPowerService>();
+            services.AddSingleton<ITrayAvailability, Windows.WindowsTrayAvailability>();
 
             // Phase 45: real WASAPI loopback capture. ServiceCollectionExtensions registers the
             // fake afterwards only when ENABLE_FAKE_AUDIO is set, which then overrides this (D-08).
@@ -33,6 +34,8 @@ public static class PlatformServices
             services.AddSingleton<ISystemInfoService, Linux.LinuxSystemInfoService>();
             services.AddSingleton<IAutoStartService, Linux.LinuxAutoStartService>();
             services.AddSingleton<IPowerService, Linux.LinuxPowerService>();
+            services.AddSingleton<ITrayAvailability>(sp =>
+                new Linux.LinuxTrayAvailability(sp.GetRequiredService<LogService>()));
 
             // Phase 46: parec/pw-record subprocess capture of the default sink's monitor.
             // ServiceCollectionExtensions registers the fake afterwards only when ENABLE_FAKE_AUDIO

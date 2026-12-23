@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -286,6 +287,23 @@ public class AppWindowManager : IDisposable
         });
 
         _ = vm.InitializeAsync();
+        _ = MinimiseToTaskbarWithoutTrayAsync(window);
+    }
+
+    /// <summary>Without a tray icon nothing could open a hidden window, so it goes to the taskbar.</summary>
+    private async Task MinimiseToTaskbarWithoutTrayAsync(MainWindow window)
+    {
+        if (await _services.GetRequiredService<ITrayAvailability>().WaitForTrayAsync()) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            // Gone after a sign-out, or already open.
+            if (_mainWindow != window || window.IsVisible) return;
+            window.ShowActivated = false;
+            window.Show();
+            // Only after Show: X11 ignores the state of a window that is not there yet.
+            window.WindowState = WindowState.Minimized;
+        });
     }
 
     private void OnWebSocketConnectionChanged(bool connected)
