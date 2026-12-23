@@ -143,10 +143,58 @@ RSpec.describe "Users API", type: :request do
   describe 'DELETE /users/:id' do
     context 'admin deletes user' do
       let(:access_token) { issue_token_for(admin) }
+      let(:command_steps) { [ { binary: 'ls', args: [], cwd: '/tmp' } ] }
+
       it 'deletes' do
         delete "/users/#{user.id}", headers: headers
         expect(response).to have_http_status(:no_content)
         expect(User.find_by(id: user.id)).to be_nil
+      end
+
+      it 'deletes the rows that belong to the user' do
+        device = create(:device, user: user)
+        scenario = Scenario.create!(user: user, pinned_device: device, name: 'Mine', command_steps: command_steps)
+        run = ScenarioRun.create!(user: user, device: device, scenario: scenario,
+                                  scenario_name_snapshot: 'Mine', step_count: 1, status: 'completed')
+        subscription = create(:subscription, user: user)
+        group = create(:permissions_group, user: user)
+        rows = [
+          device, scenario, run, subscription, group,
+          ScenarioRunStep.create!(scenario_run: run, step_index: 0, binary_snapshot: 'ls', status: 'success'),
+          AiUsage.create!(user: user, usage_date: Date.current),
+          create(:ai_session, user: user, device: device),
+          create(:session, user: user, device: device),
+          create(:subscription_event, subscription: subscription),
+          create(:device_share, device: device, permissions_group: group),
+          create(:device_share, user: user)
+        ]
+
+        delete "/users/#{user.id}", headers: headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(rows.select { |row| row.class.exists?(row.id) }).to be_empty
+      end
+
+      it "keeps other users' runs of the user's scenario and device" do
+        device = create(:device, user: user)
+        scenario = Scenario.create!(user: user, name: 'Shared', is_shared: true, command_steps: command_steps)
+        run = ScenarioRun.create!(user: admin, device: device, scenario: scenario,
+                                  scenario_name_snapshot: 'Shared', step_count: 1, status: 'completed')
+
+        delete "/users/#{user.id}", headers: headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(run.reload).to have_attributes(scenario_id: nil, device_id: nil)
+      end
+
+      it "revokes shares of other users' devices that use the user's permissions group" do
+        share = create(:device_share, permissions_group: create(:permissions_group, user: user))
+
+        delete "/users/#{user.id}", headers: headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(DeviceShare.exists?(share.id)).to be(false)
+        expect(Device.exists?(share.device_id)).to be(true)
       end
     end
 
