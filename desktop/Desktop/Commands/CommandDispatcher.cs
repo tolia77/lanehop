@@ -130,10 +130,7 @@ public class CommandDispatcher : IDisposable
             { "mouse.move", req =>
             {
                 var args = _jsonParser.DeserializePayload<MouseMovePayload>(req.Payload);
-                var (sx, sy) = _webRtcService.GetCoordinateScale();
-                args.X = (int)(args.X * sx);
-                args.Y = (int)(args.Y * sy);
-                return new MouseMoveCommand(_mouse, args);
+                return new MouseMoveCommand(_mouse, args, _webRtcService.LastPictureSize);
             }},
             { "mouse.down", req =>
             {

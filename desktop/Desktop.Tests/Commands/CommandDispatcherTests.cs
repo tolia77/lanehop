@@ -175,6 +175,18 @@ public class CommandDispatcherTests
     }
 
     [Fact]
+    public async Task Routes_mouse_move_unscaled_and_without_a_picture_before_the_first_one()
+    {
+        var (dispatcher, _, mouse, _, _, _) = BuildDispatcher();
+        using var _ = dispatcher;
+
+        await dispatcher.HandleRequestAsync(
+            new CommandJsonParser().ParseRequest("""{"command":"mouse.move","payload":{"x":1900,"y":1300}}"""));
+
+        mouse.MoveToCalls.Should().Equal((1900, 1300, null));
+    }
+
+    [Fact]
     public async Task Routes_mouse_scroll_and_records_in_fake_mouse()
     {
         var (dispatcher, _, mouse, _, _, _) = BuildDispatcher();

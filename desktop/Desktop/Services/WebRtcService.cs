@@ -57,8 +57,13 @@ public sealed class WebRtcService : IDisposable
     // Serializes Start/Stop/Restart so concurrent resolution-change and
     // connection-state transitions cannot corrupt _captureCts/_captureTask.
     private readonly SemaphoreSlim _captureLock = new SemaphoreSlim(1, 1);
-    private byte[]? _captureBuffer;
-    private int _bufferSize;
+    // The newest picture of the screen, kept across restarts and connections: a still screen gives
+    // no new one, and a fresh encoder or viewer needs a picture at once.
+    private volatile ScreenFrame? _lastFrame;
+    // A frame to overwrite. Taken out while a capture uses it, so two loops can never share it.
+    private ScreenFrame? _spareFrame;
+    private volatile PictureSize? _lastPictureSize;
+    private readonly Func<Dictionary<string, string>, IVideoEncoder> _createEncoder;
 
     // Audio lives in its own controller (Phase 48, D-11) with its own lock: audio code
     // never acquires _captureLock, and video code never touches the audio lock.
@@ -167,10 +172,29 @@ public sealed class WebRtcService : IDisposable
         ClipboardSyncService? clipboardSync = null,
         Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
         IAudioCaptureService? audioCapture = null)
+        : this(log, sendSignal, display, options => new FFmpegVideoEncoder(options), screenCapture, fileOps,
+            filesCommandHandlersFactory, transferRegistry, clipboardSync, fetchIceServers, audioCapture)
+    {
+    }
+
+    /// <summary>Test seam: lets tests run the video pipeline without the FFmpeg libraries.</summary>
+    internal WebRtcService(
+        LogService log,
+        Func<string, Task> sendSignal,
+        IDisplayBackend display,
+        Func<Dictionary<string, string>, IVideoEncoder> createEncoder,
+        IScreenCaptureService? screenCapture = null,
+        FileOperationsService? fileOps = null,
+        Func<IReadOnlyDictionary<string, Func<JsonElement, Task<object?>>>>? filesCommandHandlersFactory = null,
+        TransferRegistry? transferRegistry = null,
+        ClipboardSyncService? clipboardSync = null,
+        Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
+        IAudioCaptureService? audioCapture = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sendSignal = sendSignal ?? throw new ArgumentNullException(nameof(sendSignal));
         ArgumentNullException.ThrowIfNull(display);
+        _createEncoder = createEncoder ?? throw new ArgumentNullException(nameof(createEncoder));
         _screenCapture = screenCapture;
         _fileOps = fileOps;
         _fetchIceServers = fetchIceServers;
@@ -186,13 +210,6 @@ public sealed class WebRtcService : IDisposable
         _clipboardStatus = clipboardSync is null
             ? null
             : CapabilityStatusReporter.ForClipboard(clipboardSync, _log, _sendSignal);
-
-        if (_screenCapture != null)
-        {
-            _bufferSize = _screenCapture.Width * _screenCapture.Height * 4;
-            _captureBuffer = new byte[_bufferSize];
-            _log.Info($"WebRtcService: screen capture available ({_screenCapture.Width}x{_screenCapture.Height})");
-        }
     }
 
     /// <summary>
@@ -251,7 +268,7 @@ public sealed class WebRtcService : IDisposable
         // This recreates the encoder to avoid FFmpeg crash on dimension change
         if (_captureCts != null)
         {
-            RestartCaptureWithNewResolution();
+            RestartCapture();
         }
     }
 
@@ -395,15 +412,7 @@ public sealed class WebRtcService : IDisposable
         };
 
         // Set up video encoding via FFmpeg with H.264 (preferred) + VP8 fallback
-        var encoderOptions = new Dictionary<string, string>
-        {
-            { "preset", "ultrafast" },
-            { "tune", "zerolatency" },
-            { "crf", GetCrfForResolution(_targetResolution) }
-        };
-        var encoder = new FFmpegVideoEncoder(encoderOptions);
-        _videoSource = new FFmpegVideoSource(encoder);
-        _videoSource.RestrictFormats(f => f.Codec == VideoCodecsEnum.H264);
+        _videoSource = CreateVideoSource();
 
         var videoTrack = new MediaStreamTrack(
             _videoSource.GetVideoSourceFormats(), MediaStreamStatusEnum.SendOnly);
@@ -572,7 +581,8 @@ public sealed class WebRtcService : IDisposable
         CleanupPeerConnection();
     }
 
-    private void RestartCaptureWithNewResolution()
+    /// <param name="requestedBy">Token of the loop that asked for the restart; none for other callers.</param>
+    private void RestartCapture(CancellationToken requestedBy = default)
     {
         // Acquire _captureLock ONCE and call the lockless Core helpers.
         // Must NOT call StartCaptureLoop/StopCaptureLoop (the locked wrappers) here —
@@ -587,6 +597,10 @@ public sealed class WebRtcService : IDisposable
             // exit after Dispose). Bail out instead of resurrecting.
             if (_disposed || _pc == null) return;
 
+            // Same for a loop that was stopped or replaced after it asked: loops are only cancelled
+            // under this lock, so the answer cannot change any more.
+            if (requestedBy.IsCancellationRequested) return;
+
             StopCaptureLoopCore(wait: true);
 
             // Unsubscribe old video source from peer connection
@@ -597,16 +611,8 @@ public sealed class WebRtcService : IDisposable
                 _videoSource = null;
             }
 
-            // Create new encoder + video source at the new resolution
-            var encoderOptions = new Dictionary<string, string>
-            {
-                { "preset", "ultrafast" },
-                { "tune", "zerolatency" },
-                { "crf", GetCrfForResolution(_targetResolution) }
-            };
-            var encoder = new FFmpegVideoEncoder(encoderOptions);
-            _videoSource = new FFmpegVideoSource(encoder);
-            _videoSource.RestrictFormats(f => f.Codec == VideoCodecsEnum.H264);
+            // Create a new encoder + video source: resizing a running one crashes FFmpeg
+            _videoSource = CreateVideoSource();
 
             // Re-negotiate format (use the same negotiated format from the track)
             if (_pc != null)
@@ -618,7 +624,7 @@ public sealed class WebRtcService : IDisposable
                     _videoSource.SetVideoSourceFormat(formats.First());
             }
 
-            // Reset dirty detector so first frame at new resolution is always encoded
+            // Reset dirty detector so first frame of the new encoder is always encoded
             _dirtyDetector?.Dispose();
             _dirtyDetector = new DirtyDetector();
 
@@ -634,31 +640,47 @@ public sealed class WebRtcService : IDisposable
         _ => "23"  // 1080p default
     };
 
-    /// <summary>
-    /// Returns the scale factors to convert from stream coordinates to native screen coordinates.
-    /// When not scaling (target >= native), returns (1, 1).
-    /// </summary>
-    public (float scaleX, float scaleY) GetCoordinateScale()
+    private FFmpegVideoSource CreateVideoSource()
     {
-        if (_screenCapture == null) return (1f, 1f);
-        var (targetW, targetH) = GetTargetDimensions();
-        if (targetW <= 0 || targetH <= 0) return (1f, 1f);
-        return ((float)_screenCapture.Width / targetW, (float)_screenCapture.Height / targetH);
+        var source = new FFmpegVideoSource(_createEncoder(new Dictionary<string, string>
+        {
+            { "preset", "ultrafast" },
+            { "tune", "zerolatency" },
+            { "crf", GetCrfForResolution(_targetResolution) }
+        }));
+        source.RestrictFormats(f => f.Codec == VideoCodecsEnum.H264);
+        return source;
     }
 
-    private (int width, int height) GetTargetDimensions()
+    /// <summary>
+    /// Size of the last picture sent, which is what the viewer's pointer positions refer to.
+    /// Null until the first picture.
+    /// </summary>
+    public PictureSize? LastPictureSize => _lastPictureSize;
+
+    /// <summary>One capture attempt. A new frame is also kept in <see cref="_lastFrame"/>.</summary>
+    private ScreenCaptureOutcome CaptureNextFrame(IScreenCaptureService screen)
     {
-        if (_screenCapture == null) return (0, 0);
-        int nativeW = _screenCapture.Width;
-        int nativeH = _screenCapture.Height;
-
-        if (_targetResolution >= nativeH)
-            return (nativeW, nativeH); // no scaling needed, never upscale
-
-        float scale = (float)_targetResolution / nativeH;
-        int targetW = (int)(nativeW * scale) & ~1; // ensure even
-        int targetH = _targetResolution & ~1;       // ensure even
-        return (targetW, targetH);
+        var spare = Interlocked.Exchange(ref _spareFrame, null);
+        try
+        {
+            var result = screen.Capture(spare);
+            if (result.Outcome == ScreenCaptureOutcome.New)
+            {
+                spare = _lastFrame;
+                _lastFrame = result.Frame;
+            }
+            return result.Outcome;
+        }
+        catch (Exception ex)
+        {
+            _stepLog.Error("video.capture", "WebRtcService: screen capture failed, retrying", ex);
+            return ScreenCaptureOutcome.Lost;
+        }
+        finally
+        {
+            Volatile.Write(ref _spareFrame, spare);
+        }
     }
 
     // Thin locked wrapper — serializes callers via _captureLock.
@@ -678,7 +700,7 @@ public sealed class WebRtcService : IDisposable
     // Lockless core; must only be called while _captureLock is held.
     private void StartCaptureLoopCore()
     {
-        if (_screenCapture == null || _captureBuffer == null)
+        if (_screenCapture == null)
         {
             _log.Warning("WebRtcService: no screen capture service, skipping capture loop");
             return;
@@ -703,29 +725,35 @@ public sealed class WebRtcService : IDisposable
         _captureCts = new CancellationTokenSource();
         var ct = _captureCts.Token;
 
+        var screen = _screenCapture;
+        var videoSource = _videoSource;
+        var dirtyDetector = _dirtyDetector ??= new DirtyDetector();
+
         // INVARIANT: the Task.Run body below must NOT acquire _captureLock.
         // StopCaptureLoopCore's _captureTask?.Wait(2000) is safe because this task
         // never contends for the lock — re-acquiring would deadlock.
         _captureTask = Task.Run(async () =>
         {
-            _log.Info($"WebRtcService: capture loop started at {_targetFps} FPS, videoSource={_videoSource != null}, bufLen={_captureBuffer?.Length}, screen={_screenCapture?.Width}x{_screenCapture?.Height}");
+            _log.Info($"WebRtcService: capture loop started at {_targetFps} FPS, {_targetResolution}p, videoSource={videoSource != null}");
 
-            var (targetW, targetH) = GetTargetDimensions();
-            bool needsScaling = targetW != _screenCapture.Width || targetH != _screenCapture.Height;
-            byte[]? scaledBuffer = needsScaling ? new byte[targetW * targetH * 4] : null;
-            _log.Info($"WebRtcService: target resolution={_targetResolution}p ({targetW}x{targetH}), scaling={needsScaling}");
+            PictureSize? loggedSize = null;
+            byte[]? pictureBuffer = null;
+            // Set until a picture is really sent: a new loop has a new viewer or a new encoder, and
+            // a still screen would otherwise leave it without one.
+            var mustSend = true;
+            long unchangedCount = 0;
 
             var frameCount = 0;
             var captureFailCount = 0;
             var lastLoggedCount = 0;
-            var previousNullCount = _videoSource?.NullCount ?? 0;
+            var previousNullCount = videoSource?.NullCount ?? 0;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             _keyframes.Restart();
             var lastEncodeMs = 0L;
 
             // Per-frame sequence counter and running RTP timestamp accumulator.
             // Declared as locals (not instance fields) because
-            // RestartCaptureWithNewResolution holds _captureLock and spawns a new
+            // RestartCapture holds _captureLock and spawns a new
             // Task.Run; racing instance fields would corrupt the measurements.
             long frameSeq = 0;
             long lastRtpTs = 0;
@@ -737,10 +765,10 @@ public sealed class WebRtcService : IDisposable
             long bytesThisInterval = 0;
 
             // log format state
-            if (_videoSource != null)
+            if (videoSource != null)
             {
-                var fmts = _videoSource.GetVideoSourceFormats();
-                _log.Info($"WebRtcService: formats={fmts.Count}, hasSubs={_videoSource.HasEncodedVideoSubscribers()}, paused={_videoSource.IsVideoSourcePaused()}");
+                var fmts = videoSource.GetVideoSourceFormats();
+                _log.Info($"WebRtcService: formats={fmts.Count}, hasSubs={videoSource.HasEncodedVideoSubscribers()}, paused={videoSource.IsVideoSourcePaused()}");
             }
 
             // Local flag set after the loop to fire a lockless recovery restart
@@ -767,11 +795,11 @@ public sealed class WebRtcService : IDisposable
 
                     // T0: capture stage start
                     long tCaptureStart = Stopwatch.GetTimestamp();
-                    var captured = _screenCapture.CaptureFrame(_captureBuffer);
+                    var outcome = CaptureNextFrame(screen);
                     long tCaptureEnd = Stopwatch.GetTimestamp();
                     int captureUs = (int)((tCaptureEnd - tCaptureStart) * _tsToUs);
 
-                    if (!captured)
+                    if (outcome == ScreenCaptureOutcome.Lost || _lastFrame is not { } frame)
                     {
                         captureFailCount++;
                         var failElapsed = sw.ElapsedMilliseconds - frameStart;
@@ -780,44 +808,55 @@ public sealed class WebRtcService : IDisposable
                         continue;
                     }
 
-                    var stride = _bufferSize / _screenCapture.Height;
+                    var size = StreamPicture.SizeFor(frame.Width, frame.Height, _targetResolution);
+                    if (size != loggedSize)
+                    {
+                        loggedSize = size;
+                        _log.Info($"WebRtcService: screen {frame.Width}x{frame.Height}, sending {size.Width}x{size.Height}");
+                    }
+                    if (videoSource?.EncoderSize is { } encoderSize && encoderSize != size)
+                    {
+                        _log.Info("WebRtcService: exiting capture loop to restart the encoder at the new size");
+                        recover = true;
+                        break;
+                    }
 
-                    int encodeW, encodeH;
-                    byte[] encodeBuffer;
+                    // Taken only now, so a request made while the screen is lost waits for its return.
+                    bool keyframeDue = _keyframes.TakeDue(sw.ElapsedMilliseconds);
+                    if (keyframeDue) videoSource?.ForceKeyFrame();
+
+                    byte[]? picture = null;
                     int scaleUs = 0;
-
-                    if (needsScaling)
+                    bool dirty = false;
+                    if (outcome == ScreenCaptureOutcome.New || mustSend || keyframeDue)
                     {
                         long tScaleStart = Stopwatch.GetTimestamp();
-                        FrameScaler.Scale(_captureBuffer, _screenCapture.Width, _screenCapture.Height, stride,
-                                          scaledBuffer!, targetW, targetH);
-                        scaleUs = (int)((Stopwatch.GetTimestamp() - tScaleStart) * _tsToUs);
-                        encodeW = targetW;
-                        encodeH = targetH;
-                        encodeBuffer = scaledBuffer!;
+                        picture = StreamPicture.Prepare(frame, size, ref pictureBuffer);
+                        if (!ReferenceEquals(picture, frame.Pixels))
+                            scaleUs = (int)((Stopwatch.GetTimestamp() - tScaleStart) * _tsToUs);
                     }
+
+                    // Dirty detection on the picture that will be encoded (scaled or native)
+                    if (outcome == ScreenCaptureOutcome.New)
+                        dirty = dirtyDetector.IsFrameDirty(picture!, size.Width, size.Height, size.Width * 4);
                     else
-                    {
-                        encodeW = _screenCapture.Width;
-                        encodeH = _screenCapture.Height;
-                        encodeBuffer = _captureBuffer;
-                    }
+                        unchangedCount++;
+                    if (dirty) mustSend = true;
 
-                    // Dirty detection on the buffer that will be encoded (scaled or native)
-                    int encodeStride = needsScaling ? (encodeW * 4) : stride;
-                    bool dirty = _dirtyDetector!.IsFrameDirty(encodeBuffer, encodeW, encodeH, encodeStride);
-
-                    bool keyframeDue = _keyframes.TakeDue(sw.ElapsedMilliseconds);
-                    if (keyframeDue) _videoSource?.ForceKeyFrame();
-
-                    if (dirty || keyframeDue)
+                    if (mustSend || keyframeDue)
                     {
                         var now = sw.ElapsedMilliseconds;
                         var actualDurationMs = (uint)Math.Max(now - lastEncodeMs, 1);
                         lastEncodeMs = now;
 
-                        _videoSource?.ExternalVideoSourceRawSample(
-                            actualDurationMs, encodeW, encodeH, encodeBuffer, VideoPixelFormatsEnum.Bgra);
+                        int encodedBefore = videoSource?.EncodedCount ?? 0;
+                        videoSource?.ExternalVideoSourceRawSample(
+                            actualDurationMs, size.Width, size.Height, picture!, VideoPixelFormatsEnum.Bgra);
+                        if ((videoSource?.EncodedCount ?? 0) != encodedBefore)
+                        {
+                            mustSend = false;
+                            if (_lastPictureSize != size) _lastPictureSize = size;
+                        }
                         frameCount++;
                         frameSeq++;
 
@@ -831,8 +870,8 @@ public sealed class WebRtcService : IDisposable
                         // Read encode timing from FFmpegVideoSource volatile fields.
                         // Written by the capture thread (same thread — volatile fence ensures
                         // the assignment in ExternalVideoSourceRawSample is visible here).
-                        int encUs = _videoSource?.LastEncodeUs ?? 0;
-                        int encBytes = _videoSource?.LastEncodedBytes ?? 0;
+                        int encUs = videoSource?.LastEncodeUs ?? 0;
+                        int encBytes = videoSource?.LastEncodedBytes ?? 0;
 
                         // Accumulate per-interval stats for the 1-second drain.
                         captureUsSum += captureUs;
@@ -858,7 +897,7 @@ public sealed class WebRtcService : IDisposable
                         // increasing the encoder is stalling; after ~2.5s of continuous
                         // stall, schedule a capture+encoder restart while keeping the
                         // peer connection.
-                        var currentNullCount = _videoSource?.NullCount ?? 0;
+                        var currentNullCount = videoSource?.NullCount ?? 0;
                         if (currentNullCount > previousNullCount)
                         {
                             _nullStreakStart ??= DateTime.UtcNow;
@@ -890,14 +929,14 @@ public sealed class WebRtcService : IDisposable
                             // Extend the existing payload in-place — single send, no second call.
                             var json = System.Text.Json.JsonSerializer.Serialize(new
                             {
-                                skipped = _dirtyDetector.FramesSkipped,
+                                skipped = dirtyDetector.FramesSkipped + unchangedCount,
                                 resolution = _targetResolution,
                                 seq = frameSeq,
                                 rtpTs = lastRtpTs,
                                 captureUs = avgCaptureUs,
                                 encodeUs = avgEncodeUs,
                                 fps = framesThisInterval,
-                                nulls = _videoSource?.NullCount ?? 0,
+                                nulls = videoSource?.NullCount ?? 0,
                                 sentBytes = bytesThisInterval
                             });
                             _statsChannel.send(json);
@@ -918,7 +957,7 @@ public sealed class WebRtcService : IDisposable
                     if (loopCount != lastLoggedCount && (loopCount <= 3 || loopCount % 60 == 0))
                     {
                         lastLoggedCount = loopCount;
-                        _log.Info($"WebRtcService: frame={frameCount} captureFail={captureFailCount} dirty={dirty} skip={_dirtyDetector.FramesSkipped} enc={_videoSource?.EncodedCount} null={_videoSource?.NullCount} res={_targetResolution}p");
+                        _log.Info($"WebRtcService: frame={frameCount} captureFail={captureFailCount} dirty={dirty} skip={dirtyDetector.FramesSkipped + unchangedCount} enc={videoSource?.EncodedCount} null={videoSource?.NullCount} res={_targetResolution}p");
                     }
 
                     var elapsed = sw.ElapsedMilliseconds - frameStart;
@@ -932,21 +971,24 @@ public sealed class WebRtcService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _log.Error("WebRtcService: capture loop error", ex);
-                    await Task.Delay(100, ct);
+                    _stepLog.Error("video.loop", "WebRtcService: capture loop error", ex);
+                    // The picture was already compared, so nothing else would send it again.
+                    mustSend = true;
+                    try { await Task.Delay(100, ct); }
+                    catch (OperationCanceledException) { break; }
                 }
             }
 
             _log.Info("WebRtcService: capture loop stopped");
 
-            // If the loop exited due to a null-frame recovery request and the
+            // If the loop exited to restart the encoder (null-frame recovery or a new size) and the
             // token is not cancelled (i.e. not a deliberate stop), fire the restart from
-            // a separate Task.Run. Cannot call RestartCaptureWithNewResolution() directly
+            // a separate Task.Run. Cannot call RestartCapture() directly
             // here — StopCaptureLoopCore would Wait() on THIS task, causing a deadlock.
             if (recover && !ct.IsCancellationRequested)
             {
-                _log.Info("WebRtcService: restarting capture for null-frame recovery");
-                _ = Task.Run(() => RestartCaptureWithNewResolution());
+                _log.Info("WebRtcService: restarting capture");
+                _ = Task.Run(() => TryStep("video.restart", () => RestartCapture(ct)));
             }
         }, ct);
     }

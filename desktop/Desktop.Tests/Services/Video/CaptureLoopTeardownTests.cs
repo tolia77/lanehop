@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Desktop.Services;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 using Desktop.Tests.Services.Display;
 using SIPSorcery.Net;
 
@@ -16,14 +17,12 @@ public class CaptureLoopTeardownTests
     {
         public ManualResetEventSlim InFrame { get; } = new();
         public ManualResetEventSlim Release { get; } = new();
-        public int Width => 4;
-        public int Height => 4;
 
-        public bool CaptureFrame(byte[] buffer)
+        public ScreenCaptureResult Capture(ScreenFrame? recycled)
         {
             InFrame.Set();
             Release.Wait();
-            return false;
+            return ScreenCaptureResult.Lost;
         }
 
         public void Dispose() { }

@@ -96,7 +96,7 @@ public class DisplayBackendChoiceTests
         backend.Name.Should().Be("x11");
         backend.ScreenStatus.IsAvailable.Should().BeTrue();
         backend.InputStatus.WireReason.Should().Be("error");
-        backend.Invoking(b => b.Mouse.MoveTo(1, 1)).Should().Throw<DisplayUnavailableException>();
+        backend.Invoking(b => b.Mouse.MoveTo(1, 1, null)).Should().Throw<DisplayUnavailableException>();
     }
 
     [Fact]

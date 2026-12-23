@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 
 namespace Desktop.Tests.Commands.Fakes;
 
@@ -9,14 +10,14 @@ namespace Desktop.Tests.Commands.Fakes;
 /// </summary>
 public class FakeMouseService : IMouseService
 {
-    public List<(int x, int y)> MoveToXalls { get; } = new();
+    public List<(int x, int y, PictureSize? picture)> MoveToCalls { get; } = new();
     public List<int> MouseDownCalls { get; } = new();
     public List<int> MouseUpCalls { get; } = new();
     public List<int> ScrollCalls { get; } = new();
     public List<(int button, int delayMs)> ClickCalls { get; } = new();
     public List<int> DoubleClickCalls { get; } = new();
 
-    public void MoveTo(int x, int y) => MoveToXalls.Add((x, y));
+    public void MoveTo(int x, int y, PictureSize? picture) => MoveToCalls.Add((x, y, picture));
 
     public void MouseDown(int button) => MouseDownCalls.Add(button);
 

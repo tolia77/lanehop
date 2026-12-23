@@ -5,6 +5,7 @@ using Desktop.Native;
 using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 
 namespace Desktop.Platform.Linux;
 
@@ -20,6 +21,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
     private readonly LogService _log;
     private readonly IntPtr _display;
     private readonly int _screen;
+    private readonly X11PrimaryMonitor _primaryMonitor;
 
     public LinuxMouseService(LogService log)
     {
@@ -31,7 +33,9 @@ internal class LinuxMouseService : IMouseService, IDisposable
                 UnavailableReason.NoDisplay,
                 "Failed to open X11 display for mouse service. Ensure DISPLAY is set.");
 
+        X11ErrorGuard.Watch(_display);
         _screen = X11Interop.XDefaultScreen(_display);
+        _primaryMonitor = new X11PrimaryMonitor(log, _display, X11Interop.XRootWindow(_display, _screen));
     }
 
     /// <summary>
@@ -47,9 +51,12 @@ internal class LinuxMouseService : IMouseService, IDisposable
         _ => 1   // default left
     };
 
-    public void MoveTo(int x, int y)
+    public void MoveTo(int x, int y, PictureSize? picture)
     {
-        X11Interop.XTestFakeMotionEvent(_display, _screen, x, y, 0);
+        var monitor = _primaryMonitor.Read()
+            ?? throw new DisplayUnavailableException(UnavailableReason.Error, "The X server did not report its screen size.");
+        var (toX, toY) = monitor.FromPicture(x, y, picture);
+        X11Interop.XTestFakeMotionEvent(_display, _screen, toX, toY, 0);
         X11Interop.XFlush(_display);
     }
 
@@ -105,6 +112,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
     {
         if (_display != IntPtr.Zero)
         {
+            X11ErrorGuard.Unwatch(_display);
             X11Interop.XCloseDisplay(_display);
         }
     }

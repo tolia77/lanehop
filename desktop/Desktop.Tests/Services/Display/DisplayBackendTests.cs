@@ -93,7 +93,7 @@ public class DisplayBackendTests
         Action[] calls =
         [
             () => keyboard.KeyDown(65), () => keyboard.KeyUp(65), () => keyboard.Press(65), () => keyboard.TypeText("a"),
-            () => mouse.MoveTo(1, 1), () => mouse.MouseDown(0), () => mouse.MouseUp(0),
+            () => mouse.MoveTo(1, 1, null), () => mouse.MouseDown(0), () => mouse.MouseUp(0),
             () => mouse.Scroll(1), () => mouse.Click(), () => mouse.DoubleClick(),
         ];
 

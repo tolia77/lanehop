@@ -123,6 +123,7 @@ fpm -s dir -t deb \
   --maintainer "Lanehop" \
   --url "https://port3003.kokhan.me" \
   --depends "libx11-6" \
+  --depends "libxrandr2" \
   --depends "libice6" \
   --depends "libsm6" \
   --depends "libfontconfig1" \
@@ -143,6 +144,7 @@ fpm -s dir -t rpm \
   --maintainer "Lanehop" \
   --url "https://port3003.kokhan.me" \
   --depends "libX11" \
+  --depends "libXrandr" \
   --depends "libICE" \
   --depends "libSM" \
   --depends "fontconfig" \

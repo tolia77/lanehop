@@ -1,4 +1,5 @@
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 
 namespace Desktop.Services.Display;
 
@@ -17,7 +18,7 @@ internal sealed class UnavailableKeyboardService(CapabilityStatus status) : IKey
 /// <summary>Refuses every mouse action, so the sender gets an error instead of silence.</summary>
 internal sealed class UnavailableMouseService(CapabilityStatus status) : IMouseService
 {
-    public void MoveTo(int x, int y) => throw Refusal();
+    public void MoveTo(int x, int y, PictureSize? picture) => throw Refusal();
     public void MouseDown(int button) => throw Refusal();
     public void MouseUp(int button) => throw Refusal();
     public void Scroll(int clicks) => throw Refusal();

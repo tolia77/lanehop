@@ -3,7 +3,9 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using Desktop.Services;
+using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 
 namespace Desktop.Platform.Windows;
 
@@ -31,12 +33,15 @@ internal class WindowsMouseService : IMouseService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void MoveTo(int x, int y)
+    public void MoveTo(int x, int y, PictureSize? picture)
     {
-        if (!SetCursorPos(x, y))
+        var monitor = WindowsPrimaryMonitor.Read()?.Area
+            ?? throw new DisplayUnavailableException(UnavailableReason.Error, "Windows did not report its primary monitor.");
+        var (toX, toY) = monitor.FromPicture(x, y, picture);
+        if (!SetCursorPos(toX, toY))
         {
             int err = Marshal.GetLastWin32Error();
-            _log.Warning($"WindowsMouseService: SetCursorPos failed. Win32Error={err}, x={x}, y={y}");
+            _log.Warning($"WindowsMouseService: SetCursorPos failed. Win32Error={err}, x={toX}, y={toY}");
         }
     }
 

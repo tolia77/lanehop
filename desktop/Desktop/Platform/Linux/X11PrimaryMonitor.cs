@@ -1,0 +1,77 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Desktop.Native;
+using Desktop.Services;
+using Desktop.Services.Display;
+
+namespace Desktop.Platform.Linux;
+
+/// <summary>
+/// Finds the primary monitor. Capture and pointer both use it, so a click always lands on the
+/// monitor that is shown. Asks the X server every time: it is one local round trip.
+/// </summary>
+[SupportedOSPlatform("linux")]
+internal sealed class X11PrimaryMonitor
+{
+    private readonly IntPtr _display;
+    private readonly IntPtr _rootWindow;
+    private readonly bool _hasMonitorList;
+
+    public X11PrimaryMonitor(LogService log, IntPtr display, IntPtr rootWindow)
+    {
+        _display = display;
+        _rootWindow = rootWindow;
+        _hasMonitorList = HasMonitorList(display);
+        if (!_hasMonitorList)
+            log.Warning("X11PrimaryMonitor: the X server lists no monitors, using the whole screen");
+    }
+
+    /// <summary>Null when the X server did not answer.</summary>
+    public MonitorArea? Read()
+    {
+        X11ErrorGuard.Install();
+        if (X11Interop.XGetGeometry(
+                _display, _rootWindow, out _, out _, out _, out uint width, out uint height, out _, out _) == 0)
+            return null;
+
+        return MonitorArea.Choose(ReadMonitors(), new MonitorArea(0, 0, (int)width, (int)height));
+    }
+
+    private (MonitorArea, bool)[] ReadMonitors()
+    {
+        if (!_hasMonitorList) return [];
+
+        var list = X11Interop.XRRGetMonitors(_display, _rootWindow, 1, out int count);
+        if (list == IntPtr.Zero) return [];
+        try
+        {
+            var monitors = new (MonitorArea, bool)[Math.Max(0, count)];
+            int size = Marshal.SizeOf<X11Interop.XRRMonitorInfo>();
+            for (int i = 0; i < monitors.Length; i++)
+            {
+                var info = Marshal.PtrToStructure<X11Interop.XRRMonitorInfo>(list + i * size);
+                monitors[i] = (new MonitorArea(info.x, info.y, info.width, info.height), info.primary != 0);
+            }
+            return monitors;
+        }
+        finally
+        {
+            X11Interop.XRRFreeMonitors(list);
+        }
+    }
+
+    private static bool HasMonitorList(IntPtr display)
+    {
+        try
+        {
+            return X11Interop.XRRQueryExtension(display, out _, out _) != 0
+                && X11Interop.XRRQueryVersion(display, out int major, out int minor) != 0
+                && (major, minor).CompareTo((1, 5)) >= 0;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+}

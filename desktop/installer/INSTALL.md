@@ -228,7 +228,7 @@ tar -xzf lanehop-linux-x64.tar.gz
 ```
 
 No install step. The archive is the self-contained publish directory. The binary
-requires standard X11/font libraries (`libX11`, `libICE`, `libSM`, `fontconfig`) but
+requires standard X11/font libraries (`libX11`, `libXrandr`, `libICE`, `libSM`, `fontconfig`) but
 no .NET runtime and no system FFmpeg.
 
 ---
@@ -330,10 +330,10 @@ Install the missing system library:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install libx11-6 libice6 libsm6 libfontconfig1
+sudo apt install libx11-6 libxrandr2 libice6 libsm6 libfontconfig1
 
 # Fedora/RHEL
-sudo dnf install libX11 libICE libSM fontconfig
+sudo dnf install libX11 libXrandr libICE libSM fontconfig
 ```
 
 ### Linux .deb: postinstall warnings about missing `update-desktop-database`

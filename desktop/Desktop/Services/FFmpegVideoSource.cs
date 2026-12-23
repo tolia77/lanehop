@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Desktop.Services.Video;
 using SIPSorceryMedia.Abstractions;
 
 namespace Desktop.Services;
@@ -58,6 +59,7 @@ internal sealed class FFmpegVideoSource : IVideoSource, IDisposable
         if (format.IsEmpty()) { _skipReason = "format_empty"; return; }
 
         _skipReason = null;
+        if (EncoderSize?.Width != width || EncoderSize?.Height != height) EncoderSize = new PictureSize(width, height);
         long tEncStart = Stopwatch.GetTimestamp();
         var encoded = _encoder.EncodeVideo(width, height, sample, pixelFormat, format.Codec);
         long tEncEnd = Stopwatch.GetTimestamp();
@@ -80,6 +82,9 @@ internal sealed class FFmpegVideoSource : IVideoSource, IDisposable
             _nullCount++;
         }
     }
+
+    /// <summary>Size the encoder works at; null until its first picture. FFmpeg crashes when it changes.</summary>
+    internal PictureSize? EncoderSize { get; private set; }
 
     // Diagnostic accessors
     internal string? LastSkipReason => _skipReason;

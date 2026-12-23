@@ -11,6 +11,7 @@ internal static class X11Interop
     private const string LibXext = "libXext.so.6";
     private const string LibXtst = "libXtst.so.6";
     private const string LibXfixes = "libXfixes.so.3";
+    private const string LibXrandr = "libXrandr.so.2";
     private const string LibC = "libc";
 
     // --- X11 constants ---
@@ -73,11 +74,12 @@ internal static class X11Interop
     [DllImport(LibX11)]
     public static extern IntPtr XRootWindow(IntPtr display, int screen);
 
+    /// <summary>Asks the server, unlike <c>XDisplayWidth</c>, which keeps the size from the start.</summary>
     [DllImport(LibX11)]
-    public static extern int XDisplayWidth(IntPtr display, int screen);
-
-    [DllImport(LibX11)]
-    public static extern int XDisplayHeight(IntPtr display, int screen);
+    public static extern int XGetGeometry(
+        IntPtr display, IntPtr drawable, out IntPtr root,
+        out int x, out int y, out uint width, out uint height,
+        out uint borderWidth, out uint depth);
 
     [DllImport(LibX11)]
     public static extern IntPtr XGetImage(
@@ -259,4 +261,53 @@ internal static class X11Interop
 
     [DllImport(LibX11)]
     public static extern int XSendEvent(IntPtr display, IntPtr w, bool propagate, long eventMask, ref XEvent eventSend);
+
+    // --- Monitors (libXrandr, RandR 1.5) ---
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XRRMonitorInfo
+    {
+        public IntPtr name;      // Atom
+        public int primary;      // Bool
+        public int automatic;    // Bool
+        public int noutput;
+        public int x;
+        public int y;
+        public int width;
+        public int height;
+        public int mwidth;
+        public int mheight;
+        public IntPtr outputs;   // RROutput*
+    }
+
+    [DllImport(LibXrandr)]
+    public static extern int XRRQueryExtension(IntPtr display, out int eventBase, out int errorBase);
+
+    [DllImport(LibXrandr)]
+    public static extern int XRRQueryVersion(IntPtr display, out int major, out int minor);
+
+    /// <summary>Returns an array of <see cref="XRRMonitorInfo"/>; free it with <see cref="XRRFreeMonitors"/>.</summary>
+    [DllImport(LibXrandr)]
+    public static extern IntPtr XRRGetMonitors(IntPtr display, IntPtr window, int getActive, out int count);
+
+    [DllImport(LibXrandr)]
+    public static extern void XRRFreeMonitors(IntPtr monitors);
+
+    // --- Protocol errors ---
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XErrorEvent
+    {
+        public int type;
+        public IntPtr display;
+        public UIntPtr resourceid;
+        public UIntPtr serial;
+        public byte error_code;
+        public byte request_code;
+        public byte minor_code;
+    }
+
+    /// <summary>Sets the handler for the whole process and returns the previous one.</summary>
+    [DllImport(LibX11)]
+    public static extern IntPtr XSetErrorHandler(IntPtr handler);
 }

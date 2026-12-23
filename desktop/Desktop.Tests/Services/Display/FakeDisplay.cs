@@ -1,16 +1,15 @@
 using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 using Desktop.Tests.Commands.Fakes;
 
 namespace Desktop.Tests.Services.Display;
 
 internal sealed class FakeScreen : IScreenCaptureService
 {
-    public int Width => 640;
-    public int Height => 480;
     public bool Disposed { get; private set; }
-    public bool CaptureFrame(byte[] buffer) => true;
+    public ScreenCaptureResult Capture(ScreenFrame? recycled) => ScreenCaptureResult.Unchanged;
     public void Dispose() => Disposed = true;
 }
 
