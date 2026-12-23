@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Desktop.Platform.Linux;
 using Desktop.Tests.Services.Display;
 using FluentAssertions;
@@ -30,9 +31,24 @@ public class LinuxTrayAvailabilityTests
     }
 
     [Fact]
-    public async Task A_failed_look_counts_as_no_tray()
+    public async Task One_failed_look_does_not_end_the_search()
     {
-        (await WaitAsync(_ => throw new InvalidOperationException("no busctl"))).Should().BeFalse();
+        (await WaitAsync(probe => probe == 1 ? throw new OperationCanceledException("busy") : probe == 3))
+            .Should().BeTrue();
+        _probes.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task When_every_look_fails_it_gives_up()
+    {
+        (await WaitAsync(_ => throw new InvalidOperationException("busctl exited with 1"))).Should().BeFalse();
+        _probes.Should().Be(11);
+    }
+
+    [Fact]
+    public async Task Without_the_lookup_tool_it_looks_only_once()
+    {
+        (await WaitAsync(_ => throw new Win32Exception(2))).Should().BeFalse();
         _probes.Should().Be(1);
     }
 }

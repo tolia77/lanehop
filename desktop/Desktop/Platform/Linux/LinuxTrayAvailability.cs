@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,21 +33,32 @@ internal sealed class LinuxTrayAvailability : ITrayAvailability
 
     public async Task<bool> WaitForTrayAsync()
     {
-        try
+        Exception? failure = null;
+        for (var attempt = 1; attempt <= Attempts; attempt++)
         {
-            for (var attempt = 1; ; attempt++)
+            if (attempt > 1) await Task.Delay(_interval);
+            try
             {
                 if (await _probe()) return true;
-                if (attempt == Attempts) break;
-                await Task.Delay(_interval);
+                failure = null;
             }
+            catch (Win32Exception ex)
+            {
+                // The look-up tool cannot be started, which looking again would not change.
+                failure = ex;
+                break;
+            }
+            catch (Exception ex)
+            {
+                // For example a timeout on a session bus that is busy at login.
+                failure = ex;
+            }
+        }
 
+        if (failure is null)
             _log.Info("Tray: this desktop shows no tray icons");
-        }
-        catch (Exception ex)
-        {
-            _log.Warning($"Tray: could not look for a tray: {ex.GetType().Name}: {ex.Message}");
-        }
+        else
+            _log.Warning($"Tray: could not look for a tray: {failure.GetType().Name}: {failure.Message}");
 
         return false;
     }

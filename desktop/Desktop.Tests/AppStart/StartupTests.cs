@@ -244,6 +244,23 @@ public sealed class StartupTests : IDisposable
     }
 
     [Fact]
+    public async Task Tray_opens_a_minimised_window_at_normal_size()
+    {
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        {
+            lifetime.MainWindow!.WindowState = WindowState.Minimized;
+
+            TrayItem("Show/Hide").Command!.Execute(null);
+            lifetime.MainWindow.IsVisible.Should().BeTrue();
+            lifetime.MainWindow.WindowState.Should().Be(WindowState.Normal);
+
+            TrayItem("Show/Hide").Command!.Execute(null);
+            lifetime.MainWindow.IsVisible.Should().BeFalse();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task A_window_that_is_already_open_is_not_minimised()
     {
         var tray = new TaskCompletionSource<bool>();

@@ -132,7 +132,8 @@ public class AppWindowManager : IDisposable
 
     private void ToggleMainWindow()
     {
-        if (_mainWindow == null || !_mainWindow.IsVisible)
+        // A minimised window counts as visible, but the user does not see it.
+        if (_mainWindow is not { IsVisible: true, WindowState: not WindowState.Minimized })
         {
             RestoreMainWindow();
         }
