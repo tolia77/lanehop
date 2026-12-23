@@ -1,4 +1,5 @@
 export const deviceControl = {
+  commandFailed: "Пристрій повідомив про помилку: {{error}}",
   sidebar: {
     control: "Керування",
     mode: "Режим",

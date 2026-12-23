@@ -1,4 +1,5 @@
 export const deviceControl = {
+  commandFailed: "The device reported an error: {{error}}",
   sidebar: {
     control: "Control",
     mode: "Mode",

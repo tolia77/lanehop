@@ -102,6 +102,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     canSend,
   } = usePermissions();
   const toast = useToast();
+  const { t } = useTranslation("deviceControl");
 
   // Stale-closure ref for handleSignalingMessage: useDeviceSocket must be called
   // before useWebRtc (because useWebRtc depends on webRtcSend from deviceSocket),
@@ -129,16 +130,24 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       [appendStreamChunk],
     ),
     onCommandResult: useCallback(
-      (id: string, status: string, result: string) => {
+      (id: string, status: string, result: string, command: string | undefined) => {
+        if (status === "error" && !command?.startsWith("terminal.")) {
+          // Input errors stay silent: they can come with every key press. Once a stream was started,
+          // the page says when input is unavailable. A reply without a command belongs to another tab.
+          if (command && !/^(keyboard|mouse)\./.test(command)) {
+            toast.error(t("commandFailed", { error: result }));
+          }
+          return;
+        }
         appendTerminalResult({ id, status, result });
       },
-      [appendTerminalResult],
+      [appendTerminalResult, toast, t],
     ),
     onProcessList: useCallback(
       (procs: import("./hooks/state/useTerminalSession").ProcessInfo[], id: string) => {
         setProcesses(procs);
         setProcessesLoading(false);
-        void id; // id is used by the dispatcher to delete from pendingCommandsRef
+        void id;
       },
       [setProcesses, setProcessesLoading],
     ),
@@ -293,7 +302,6 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   } = clipboardSync;
 
   const fireRefusalToast = useRefusalToastThrottle();
-  const { t } = useTranslation("deviceControl");
   const { t: tClipboard } = useTranslation("clipboard");
   const { t: tAssistant } = useTranslation("assistant");
 
@@ -508,7 +516,11 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     if (!connected || !pid) return;
     if (!permissions?.access_terminal) return; // gate
     setProcesses((prev) => prev.filter((p) => p.Pid !== pid));
-    sendSingleAction({ type: "terminal.killProcess", payload: { pid } });
+    sendSingleAction({
+      id: generateUUID(),
+      type: "terminal.killProcess",
+      payload: { pid },
+    });
   };
 
   const overallDisabled = !connected || permissionsLoading || !permissions;

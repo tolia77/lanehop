@@ -84,6 +84,50 @@ describe("useDeviceSocket (consumer)", () => {
     expect(onProcessList).toHaveBeenCalledWith([{ Pid: 1, Name: "init" }], "cmd-1");
   });
 
+  it("passes an error reply on with its text and the command it answers", () => {
+    const c = makeMockConsumer();
+    const { hook, onCommandResult, onProcessList } = setup(c);
+    act(() => hook.result.current.registerPendingCommand("cmd-1", "power.sleep"));
+    act(() =>
+      c.emitReceived("CommandChannel", { id: "cmd-1", status: "error", error: "not allowed" }),
+    );
+    expect(onCommandResult).toHaveBeenCalledExactlyOnceWith(
+      "cmd-1", "error", "not allowed", "power.sleep",
+    );
+    expect(onProcessList).not.toHaveBeenCalled();
+  });
+
+  it("ends a failed process list with an empty one", () => {
+    const c = makeMockConsumer();
+    const { hook, onCommandResult, onProcessList } = setup(c);
+    act(() => hook.result.current.registerPendingCommand("cmd-1", "terminal.listProcesses"));
+    act(() => c.emitReceived("CommandChannel", { id: "cmd-1", status: "error", error: "denied" }));
+    expect(onCommandResult).toHaveBeenCalledWith(
+      "cmd-1", "error", "denied", "terminal.listProcesses",
+    );
+    expect(onProcessList).toHaveBeenCalledExactlyOnceWith([], "cmd-1");
+  });
+
+  it("forgets a command once it is answered, with or without a result", () => {
+    const c = makeMockConsumer();
+    const { hook, onCommandResult } = setup(c);
+    act(() => {
+      hook.result.current.registerPendingCommand("cmd-1", "power.lock");
+      hook.result.current.registerPendingCommand("cmd-2", "power.lock");
+    });
+    act(() => {
+      c.emitReceived("CommandChannel", { id: "cmd-1", status: "success", result: "ok" });
+      // The backend drops an empty result.
+      c.emitReceived("CommandChannel", { id: "cmd-2", status: "success" });
+    });
+    expect(onCommandResult).toHaveBeenCalledExactlyOnceWith("cmd-1", "success", "ok", "power.lock");
+
+    for (const id of ["cmd-1", "cmd-2"]) {
+      act(() => c.emitReceived("CommandChannel", { id, status: "error", error: "late" }));
+      expect(onCommandResult).toHaveBeenLastCalledWith(id, "error", "late", undefined);
+    }
+  });
+
   it("sends heartbeat every 15s while connected", () => {
     const c = makeMockConsumer();
     setup(c);

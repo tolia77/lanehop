@@ -24,6 +24,8 @@ interface InnerMessage {
   payload?: Record<string, unknown>;
   status?: string;
   result?: string | number | boolean | null | Record<string, unknown> | Array<unknown>;
+  /** Sent instead of `result` when `status` is "error". */
+  error?: unknown;
 }
 
 interface CommandSubscription {
@@ -34,7 +36,16 @@ interface CommandSubscription {
 export interface UseDeviceSocketCallbacks {
   onSignaling: (command: string, payload: Record<string, unknown>) => void;
   onTerminalOutput: (chunk: string, sessionId: string, stream: string) => void;
-  onCommandResult: (id: string, status: string, result: string) => void;
+  /**
+   * `result` holds the error text when `status` is "error". `command` is the command this page sent
+   * under that id, or undefined when it sent none (every tab of the user gets every reply).
+   */
+  onCommandResult: (
+    id: string,
+    status: string,
+    result: string,
+    command: string | undefined,
+  ) => void;
   onProcessList: (procs: ProcessInfo[], id: string) => void;
 }
 
@@ -104,9 +115,14 @@ export function useDeviceSocket(
         return;
       }
 
-      if (msg.status && msg.id && Object.prototype.hasOwnProperty.call(msg, "result")) {
-        const resultStr = stringifyResult(msg.result);
-        onCommandResultRef.current(msg.id, msg.status, resultStr);
+      if (!msg.status || !msg.id) return;
+      // Before the check below: a command without a result is answered without a `result` key.
+      pendingCommandsRef.current.delete(msg.id);
+
+      const failed = msg.status === "error";
+      if (failed || Object.prototype.hasOwnProperty.call(msg, "result")) {
+        const text = stringifyResult(failed ? (msg.error ?? msg.result ?? "") : msg.result);
+        onCommandResultRef.current(msg.id, msg.status, text, originalCmd);
         const isProc = (r: unknown): r is ProcessInfo =>
           !!r &&
           typeof r === "object" &&
@@ -118,7 +134,6 @@ export function useDeviceSocket(
           } else {
             onProcessListRef.current([], msg.id);
           }
-          pendingCommandsRef.current.delete(msg.id);
         }
       }
     } catch (e) {

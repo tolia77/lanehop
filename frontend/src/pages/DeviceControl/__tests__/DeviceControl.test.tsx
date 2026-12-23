@@ -1,0 +1,173 @@
+/**
+ * The page wired together: what an operator sees for the desktop's replies and statuses. Only the
+ * socket, the peer connection, the backend and the storage are fake.
+ */
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router";
+
+const page = vi.hoisted(() => ({ consumer: null as unknown, isMobile: false }));
+
+vi.mock("src/pages/DeviceControl/hooks/realtime/useCableConsumer", () => ({
+  useCableConsumer: () => ({ consumer: page.consumer }),
+}));
+vi.mock("src/hooks/useMobileDetect", () => ({ useMobileDetect: () => page.isMobile }));
+vi.mock("src/hooks/useGate", () => ({ useGate: () => ({ allowed: true, reason: null }) }));
+vi.mock("src/utils/auth", () => ({ getUserId: () => "u-1" }));
+vi.mock("src/services/backend/devicesService", () => ({
+  devicesService: { get: vi.fn(() => Promise.resolve({ name: "PC", user: { id: "u-1" } })) },
+}));
+vi.mock("src/services/backend/turnService", () => ({
+  turnService: {
+    getCredentials: vi.fn(() =>
+      Promise.resolve({ ice_servers: [{ urls: "stun:stub.stun.test" }] }),
+    ),
+  },
+}));
+vi.mock("src/utils/logger", () => ({
+  frontendLogger: { log: vi.fn(), timing: vi.fn(), download: vi.fn() },
+}));
+
+import i18n from "i18next";
+import "src/i18n";
+import { ToastProvider } from "src/components/ui";
+import { makeMockConsumer, type MockConsumer } from "src/pages/DeviceControl/hooks/realtime/__tests__/mockConsumer";
+import { installRtcGlobals, restoreRtcGlobals } from "src/pages/DeviceControl/hooks/realtime/__tests__/rtcStub";
+import DeviceControl from "src/pages/DeviceControl/DeviceControl";
+
+interface Sent {
+  id: string;
+  command: string;
+}
+
+let consumer: MockConsumer;
+
+const receive = (message: unknown) => act(() => consumer.emitReceived("CommandChannel", message));
+const sent = () =>
+  consumer.records
+    .filter((r) => r.channel === "CommandChannel")
+    .flatMap((r) => r.sub.send.mock.calls.map(([message]) => message as Sent));
+/** Answers the last command with an error, as the desktop does. */
+const refuse = (command: string, error: string) => {
+  const last = sent().at(-1)!;
+  expect(last.command).toBe(command);
+  receive({ id: last.id, status: "error", error });
+};
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+async function open({ isMobile = false } = {}) {
+  page.isMobile = isMobile;
+  render(
+    <MemoryRouter>
+      <ToastProvider>
+        <DeviceControl wsUrl="ws://test" />
+      </ToastProvider>
+    </MemoryRouter>,
+  );
+  // Device and permissions.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  act(() => consumer.emitConnected("CommandChannel"));
+}
+
+describe("DeviceControl", () => {
+  beforeEach(async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    window.history.replaceState({}, "", "/?device_id=d-1");
+    installRtcGlobals();
+    await i18n.changeLanguage("en");
+    consumer = makeMockConsumer();
+    page.consumer = consumer;
+  });
+
+  afterEach(() => {
+    restoreRtcGlobals();
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("shows a refused power command as a toast, in both languages", async () => {
+    await open();
+    for (const [language, prefix] of [
+      ["en", "The device reported an error"],
+      ["uk", "Пристрій повідомив про помилку"],
+    ]) {
+      await act(async () => {
+        await i18n.changeLanguage(language);
+      });
+      click(i18n.t("deviceControl:topbar.power.title"));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: i18n.t("deviceControl:manual.power.sleep") }),
+      );
+      refuse("power.sleep", `sleep is off (${language})`);
+      expect(screen.getByText(`${prefix}: sleep is off (${language})`)).toBeTruthy();
+    }
+  });
+
+  it("shows a failed terminal command in the terminal output, without a toast", async () => {
+    await open();
+    click("Manual");
+    click("Terminal");
+    click("Who Am I");
+    refuse("terminal.whoAmI", "shell is gone");
+
+    expect(screen.getByText("shell is gone").tagName).toBe("PRE");
+    expect(screen.queryByText(/reported an error/)).toBeNull();
+  });
+
+  it("shows a refused kill from the process list in the terminal output", async () => {
+    await open();
+    click("Manual");
+    click("Terminal");
+    click("List All Processes");
+    receive({ id: sent().at(-1)!.id, status: "success", result: [{ Pid: 7, Name: "init" }] });
+    // The last one is in the list; the other belongs to the PID field.
+    fireEvent.click(screen.getAllByRole("button", { name: "Kill" }).at(-1)!);
+    refuse("terminal.killProcess", "access denied");
+
+    expect(screen.getByText("access denied").tagName).toBe("PRE");
+    expect(screen.queryByText(/reported an error/)).toBeNull();
+  });
+
+  it("stops loading when the process list fails", async () => {
+    await open();
+    click("Manual");
+    click("Terminal");
+    click("List All Processes");
+    expect(screen.getByText("Loading processes...")).toBeTruthy();
+
+    refuse("terminal.listProcesses", "access denied");
+
+    expect(screen.queryByText("Loading processes...")).toBeNull();
+    expect(screen.queryByText(/reported an error/)).toBeNull();
+  });
+
+  it.each([
+    ["Mouse", "Scroll Up", "mouse.scroll"],
+    ["Keyboard", "Key Down", "keyboard.keyDown"],
+  ])("keeps quiet about failed %s commands", async (tab, button, command) => {
+    await open();
+    click("Manual");
+    click(tab);
+    if (tab === "Keyboard") {
+      fireEvent.change(screen.getByPlaceholderText("e.g. A, Enter, VK_F1"), {
+        target: { value: "A" },
+      });
+    }
+    click(button);
+    refuse(command, "input refused");
+    expect(screen.queryByText(/input refused/)).toBeNull();
+
+    click("Terminal");
+    expect(screen.queryByText(/input refused/)).toBeNull();
+  });
+
+  it("ignores an error meant for another tab", async () => {
+    await open();
+    receive({ id: "not-ours", status: "error", error: "elsewhere" });
+    expect(screen.queryByText(/elsewhere/)).toBeNull();
+  });
+});
