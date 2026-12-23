@@ -77,11 +77,13 @@ describe("clipboard status on the pill", () => {
     act(() =>
       consumer.emitReceived("CommandChannel", { command: "webrtc.clipboard_status", payload }),
     );
-  const connect = async () => {
+  /** The desktop reports after the offer and before the connection is up. */
+  const connect = async (status?: unknown) => {
     await act(async () => {
       rtc.startWebRtc();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    if (status) report(status);
     act(() => lastStub()!.emitConnectionState("connected"));
   };
   const pill = () => screen.getByRole("button");
@@ -104,21 +106,18 @@ describe("clipboard status on the pill", () => {
   });
 
   it.each([
-    ["no status", null],
+    ["no status", undefined],
     ["a working clipboard", { state: "available" }],
     ["an unreadable status", { state: "dim" }],
   ])("shows nothing new for %s", async (_name, payload) => {
     show();
-    if (payload) report(payload);
-    await connect();
+    await connect(payload);
     expectAsToday();
   });
 
   it("names Wayland in the tooltip and the accessible name, in both languages", async () => {
     show();
-    // Arrives before the connection is up, as in a real session.
-    report({ state: "unavailable", reason: "unsupported_session" });
-    await connect();
+    await connect({ state: "unavailable", reason: "unsupported_session" });
 
     expect(pill().textContent).toBe("Clipboard unavailable");
     expect(pill().title).toContain("Wayland is not supported yet");

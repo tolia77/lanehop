@@ -49,8 +49,8 @@ export interface UseWebRtcReturn {
   resetAudioStatus: () => void;
   /**
    * Whether the device's screen and input work, from `webrtc.display_status`.
-   * Null until the desktop reports it (older ones never do) and after the stream
-   * is stopped.
+   * Null until the desktop reports it (older ones never do), and again after the
+   * stream is started, retried or stopped.
    */
   displayStatus: DisplayStatus | null;
   /**
@@ -124,14 +124,34 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     onClipboardStatus: setClipboardStatus,
   });
 
+  const {
+    startWebRtc: startPeer,
+    stopWebRtc: stopPeer,
+    retryWebRtc: retryPeer,
+  } = peer;
+
+  // The desktop reports both again on every offer. Until then an old report may be wrong.
+  const forgetCapabilities = useCallback(() => {
+    setDisplayStatus(null);
+    setClipboardStatus(null);
+  }, []);
+
+  const startWebRtc = useCallback(() => {
+    forgetCapabilities();
+    startPeer();
+  }, [forgetCapabilities, startPeer]);
+
+  const retryWebRtc = useCallback(() => {
+    forgetCapabilities();
+    retryPeer();
+  }, [forgetCapabilities, retryPeer]);
+
   // Leaving the stream ends the audio session too (the desktop also clears it on webrtc.stop).
-  const { stopWebRtc: stopPeer } = peer;
   const stopWebRtc = useCallback(() => {
     stopPeer();
     setAudioStatus(AUDIO_OFF);
-    setDisplayStatus(null);
-    setClipboardStatus(null);
-  }, [stopPeer]);
+    forgetCapabilities();
+  }, [stopPeer, forgetCapabilities]);
 
   const resetAudioStatus = useCallback(() => setAudioStatus(AUDIO_OFF), []);
 
@@ -142,9 +162,9 @@ export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
     audioRef: peer.audioRef,
     setAudioNode: peer.setAudioNode,
     pcRef: peer.pcRef,
-    startWebRtc: peer.startWebRtc,
+    startWebRtc,
     stopWebRtc,
-    retryWebRtc: peer.retryWebRtc,
+    retryWebRtc,
     connectionState: peer.connectionState,
     hasReceivedFrame: peer.hasReceivedFrame,
     desktopStatsRef: peer.desktopStatsRef,

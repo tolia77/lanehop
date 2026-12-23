@@ -381,4 +381,54 @@ describe("useTouchGestures integration", () => {
 
     expect(addAction).not.toHaveBeenCalled();
   });
+
+  describe("while a button is held by a long press", () => {
+    const hold = () => {
+      const addAction = vi.fn<(action: CommandAction) => void>();
+      const { result, rerender } = renderHook(
+        (props: { disabled: boolean; layerShown: boolean }) =>
+          useTouchGestures({
+            addAction,
+            ...props,
+            getRect: () => makeRect(390, 844),
+            getIntrinsic: () => makeIntrinsic(),
+          }),
+        { initialProps: { disabled: false, layerShown: true } },
+      );
+      act(() => {
+        result.current.onPointerDown(makePointerEvent());
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+      });
+      expect(addAction.mock.calls.map(([a]) => a.type)).toEqual(["mouse.down"]);
+      addAction.mockClear();
+      return { addAction, result, rerender };
+    };
+
+    it("releases it on lift after a short socket drop", () => {
+      const { addAction, result, rerender } = hold();
+
+      rerender({ disabled: true, layerShown: true });
+      rerender({ disabled: false, layerShown: true });
+      act(() => result.current.onPointerUp(makePointerEvent({ buttons: 0 })));
+
+      expect(addAction.mock.calls.map(([a]) => a.type)).toEqual(["mouse.up"]);
+    });
+
+    it("drops the gesture when the touch layer goes away", () => {
+      const { addAction, result, rerender } = hold();
+
+      rerender({ disabled: false, layerShown: false });
+      rerender({ disabled: false, layerShown: true });
+      act(() => result.current.onPointerUp(makePointerEvent({ buttons: 0 })));
+      expect(addAction).not.toHaveBeenCalled();
+
+      // The next touch counts as one finger.
+      act(() => {
+        result.current.onPointerDown(makePointerEvent({ pointerId: 2 }));
+        vi.advanceTimersByTime(50);
+        result.current.onPointerUp(makePointerEvent({ pointerId: 2, buttons: 0 }));
+      });
+      expect(addAction.mock.calls.map(([a]) => a.type)).toEqual(["mouse.down", "mouse.up"]);
+    });
+  });
 });

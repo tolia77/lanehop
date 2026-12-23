@@ -24,9 +24,9 @@ export interface Props {
   onDisconnect: () => void;
   deviceName?: string;
   /**
-   * Whether the user has `access_keyboard` permission.
-   * All keyboard.* dispatches are gated behind this flag.
-   * Threaded from DeviceControl.tsx which reads it from usePermissions.
+   * Whether the user has `access_keyboard` permission and the device accepts input.
+   * All keyboard.* dispatches are gated behind this flag, and so is raising the keyboard.
+   * Threaded from DeviceControl.tsx.
    */
   canUseKeyboard?: boolean;
 }
@@ -359,7 +359,9 @@ function GestureToolbar({
           <button
             type="button"
             onClick={handleKeyboardToggle}
-            className={`flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-md border px-3 py-2 shadow-overlay transition-colors duration-150 ${
+            // A keyboard that is already up can still be lowered.
+            disabled={!canUseKeyboard && !keyboardRaised}
+            className={`flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-md border px-3 py-2 shadow-overlay transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
               keyboardRaised
                 ? "border-primary text-primary bg-surface"
                 : "border-border bg-surface text-muted-foreground hover:text-foreground hover:bg-primary/8"

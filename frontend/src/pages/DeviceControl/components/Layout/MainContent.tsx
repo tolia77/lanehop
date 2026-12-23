@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from "react";
+import { useRef, useCallback, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { MainContentProps } from "src/pages/DeviceControl/types";
 import { computeRealImageCoords } from "src/pages/DeviceControl/utils/coords";
@@ -61,7 +61,12 @@ const MainContent: React.FC<
   // VirtualCursorOverlay (to attach the DOM ref). No React state — direct DOM writes.
   const cursorRef = useRef<HTMLDivElement | null>(null);
 
-  const cursor = useVirtualCursor({ addAction, disabled });
+  const screenUnavailable = displayStatus?.screen.state === "unavailable";
+  const inputUnavailable = displayStatus?.input.state === "unavailable";
+  // Without a picture there is nothing to point at.
+  const canPoint = !screenUnavailable && !inputUnavailable;
+
+  const cursor = useVirtualCursor({ addAction, disabled: disabled || !canPoint });
 
   // Coordinate accessors for the gesture hook (same wiring as getRealCoordsFromClient)
   const getRect = useCallback(
@@ -76,6 +81,7 @@ const MainContent: React.FC<
   const touchHandlers = useTouchGestures({
     addAction,
     disabled,
+    layerShown: canPoint,
     getRect,
     getIntrinsic,
     cursor,
@@ -219,11 +225,14 @@ const MainContent: React.FC<
     [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse],
   );
 
-  useEffect(
+  // Drop a move still waiting to be sent when the input layer goes away. A layout effect, so
+  // that no frame runs in between.
+  useLayoutEffect(
     () => () => {
       if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
     },
-    [],
+    [canPoint],
   );
 
   const handleKeyDown = useCallback(
@@ -323,9 +332,6 @@ const MainContent: React.FC<
     },
     [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse],
   );
-
-  const screenUnavailable = displayStatus?.screen.state === "unavailable";
-  const inputUnavailable = displayStatus?.input.state === "unavailable";
 
   // Render the video stream with interactive overlay
   const renderVideoStream = (showOverlay: boolean) => {
@@ -447,7 +453,7 @@ const MainContent: React.FC<
       // stays black until the next frame, and a still screen sends none.
       return streamFrame(
         <>
-          {renderVideoStream(!isMobile && !screenUnavailable)}
+          {renderVideoStream(!isMobile && canPoint)}
           {screenNotice && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0a0d18]">
               {screenNotice}
@@ -538,9 +544,8 @@ const MainContent: React.FC<
         {/* Stream content — the single <video> lives here via renderStreamContent */}
         {renderStreamContent()}
         {/* Gesture overlay: only active when stream is live; idle/failed states must
-            remain tappable so "Start stream" and "Retry" CTAs are reachable. Without
-            a picture there is nothing to point at. */}
-        {connectionState === "connected" && !screenUnavailable && (
+            remain tappable so "Start stream" and "Retry" CTAs are reachable. */}
+        {connectionState === "connected" && canPoint && (
           <div
             className="overlay absolute inset-0 z-10 bg-transparent outline-none"
             style={{ touchAction: "none" }}
@@ -553,7 +558,7 @@ const MainContent: React.FC<
           />
         )}
         {/* Virtual cursor overlay — z-20 sibling, positioned by direct DOM mutation */}
-        {!screenUnavailable && <VirtualCursorOverlay cursorRef={cursorRef} />}
+        {canPoint && <VirtualCursorOverlay cursorRef={cursorRef} />}
       </div>
     );
   }
@@ -571,6 +576,7 @@ const MainContent: React.FC<
           requestListProcesses={requestListProcesses}
           killProcess={killProcess}
           permissions={permissions}
+          inputStatus={displayStatus?.input}
         />
       </div>
     );

@@ -4,10 +4,39 @@ import ManualKeyboardControls from "./ManualKeyboardControls.tsx";
 import ManualPowerControls from "./ManualPowerControls.tsx";
 import ManualTerminalControls from "./ManualTerminalControls.tsx";
 import { useTranslation } from "react-i18next";
-import type { CommandAction } from "src/pages/DeviceControl/types";
+import type { CapabilityStatus, CommandAction } from "src/pages/DeviceControl/types";
+import { displayReasonKey } from "src/pages/DeviceControl/utils/displayReason";
 import type { PermissionsSubset } from "src/types";
 
 type ManualSection = "mouse" | "keyboard" | "power" | "terminal";
+
+/** Says why a section is disabled. A missing permission comes first: the user can ask for it. */
+function SectionNotice({
+  allowed,
+  inputStatus,
+}: {
+  allowed: boolean;
+  /** Only for sections that need the device's mouse and keyboard control. */
+  inputStatus?: CapabilityStatus;
+}) {
+  const { t } = useTranslation("deviceControl");
+  if (allowed && inputStatus?.state !== "unavailable") return null;
+
+  return (
+    <div className="mb-4 rounded-sm border border-warning/20 bg-warning/10 px-3 py-2 text-body text-warning">
+      {allowed ? (
+        <>
+          <p className="font-medium">{t("stream.inputUnavailable.title")}</p>
+          <p>
+            {t(`stream.inputUnavailable.reason.${displayReasonKey(inputStatus?.reason)}`)}
+          </p>
+        </>
+      ) : (
+        t("manual.noPermission")
+      )}
+    </div>
+  );
+}
 
 const ManualControls: React.FC<{
   disabled: boolean;
@@ -24,6 +53,8 @@ const ManualControls: React.FC<{
   requestListProcesses?: () => void;
   killProcess?: (pid: number) => void;
   permissions?: PermissionsSubset;
+  /** Whether the device accepts mouse and keyboard; undefined when the desktop has not said. */
+  inputStatus: CapabilityStatus | undefined;
 }> = ({
   disabled,
   addAction,
@@ -33,6 +64,7 @@ const ManualControls: React.FC<{
   requestListProcesses,
   killProcess,
   permissions,
+  inputStatus,
 }) => {
   const { t } = useTranslation("deviceControl");
   const [activeSection, setActiveSection] = useState<ManualSection>("mouse");
@@ -42,12 +74,7 @@ const ManualControls: React.FC<{
   const canPower = !!permissions?.manage_power;
   const canTerminal = !!permissions?.access_terminal;
 
-  const SectionNotice: React.FC<{ allowed: boolean }> = ({ allowed }) =>
-    !allowed ? (
-      <div className="mb-4 rounded-sm border border-warning/20 bg-warning/10 px-3 py-2 text-body text-warning">
-        {t("manual.noPermission")}
-      </div>
-    ) : null;
+  const inputUnavailable = inputStatus?.state === "unavailable";
 
   return (
     <div className="flex flex-1 flex-col items-center bg-surface-muted p-8">
@@ -102,18 +129,18 @@ const ManualControls: React.FC<{
         <div className="p-6">
           {activeSection === "mouse" && (
             <>
-              <SectionNotice allowed={canMouse} />
+              <SectionNotice allowed={canMouse} inputStatus={inputStatus} />
               <ManualMouseControls
-                disabled={disabled || !canMouse}
+                disabled={disabled || !canMouse || inputUnavailable}
                 addAction={addAction}
               />
             </>
           )}
           {activeSection === "keyboard" && (
             <>
-              <SectionNotice allowed={canKeyboard} />
+              <SectionNotice allowed={canKeyboard} inputStatus={inputStatus} />
               <ManualKeyboardControls
-                disabled={disabled || !canKeyboard}
+                disabled={disabled || !canKeyboard || inputUnavailable}
                 addAction={addAction}
               />
             </>

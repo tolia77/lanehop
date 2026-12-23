@@ -525,8 +525,9 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
 
   const overallDisabled = !connected || permissionsLoading || !permissions;
 
-  // Permission gate for mobile typing (access_keyboard → GestureToolbar)
-  const canUseKeyboard = !!permissions?.access_keyboard;
+  // Gate for mobile typing: access_keyboard, and a device that accepts input (→ GestureToolbar)
+  const canUseKeyboard =
+    !!permissions?.access_keyboard && displayStatus?.input.state !== "unavailable";
 
   // Tracks whether the Assistant input is focused on mobile — drives sheet forceFullHeight
   const [assistantForceFullHeight, setAssistantForceFullHeight] = useState(false);

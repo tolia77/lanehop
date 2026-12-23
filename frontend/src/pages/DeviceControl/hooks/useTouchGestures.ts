@@ -13,7 +13,7 @@
  * All envelopes flow exclusively through the injected `addAction`.
  */
 
-import { useRef, useCallback, useEffect } from "react";
+import { useRef, useCallback, useLayoutEffect } from "react";
 import { mapButtonToBackend } from "src/pages/DeviceControl/utils/mouse";
 import type { CommandAction } from "src/pages/DeviceControl/types";
 import type { useVirtualCursor } from "./useVirtualCursor";
@@ -103,6 +103,11 @@ export interface TouchGesturesOptions {
   /** When true, no envelope is emitted and all timers are suppressed. */
   disabled: boolean;
   /**
+   * Whether the touch layer is on screen. A change drops the gesture in progress. Unlike
+   * `disabled`, which can flip while a finger stays down and still has to release its button.
+   */
+  layerShown?: boolean;
+  /**
    * Returns the video container's BoundingClientRect at call time.
    * Threaded from MainContent so the hook never needs a DOM reference.
    */
@@ -146,6 +151,7 @@ type SingleFingerMode =
 export function useTouchGestures({
   addAction,
   disabled,
+  layerShown = true,
   getRect,
   getIntrinsic,
   cursor,
@@ -182,17 +188,27 @@ export function useTouchGestures({
     nowT: number;
   } | null>(null);
 
-  // rAF and timer cleanup on unmount.
-  useEffect(
+  // Drop the gesture in progress on unmount and when the touch layer goes away or returns: its
+  // pointer-up never arrives, and a finger left in the map would turn the next touch into a
+  // two-finger one. A layout effect, so that no frame or timer runs in between.
+  useLayoutEffect(
     () => () => {
       if (scrollRafRef.current != null) {
         cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
       }
       if (longPressTimerRef.current != null) {
         clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
       }
+      pointersRef.current = new Map();
+      singleModeRef.current = "idle";
+      pendingScrollDyRef.current = 0;
+      twoFingerActiveRef.current = false;
+      twoFingerFirstLiftRef.current = null;
+      twoFingerLastYRef.current = null;
     },
-    [],
+    [layerShown],
   );
 
   // Emission helpers — all go through addAction

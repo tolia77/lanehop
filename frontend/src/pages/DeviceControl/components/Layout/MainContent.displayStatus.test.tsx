@@ -2,7 +2,7 @@
  * What the operator sees for each `webrtc.display_status`, from the socket message to the text.
  * Uses the real router, hooks and translations; only the socket and the peer connection are fake.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
 
@@ -31,13 +31,31 @@ import {
   lastStub,
   restoreRtcGlobals,
 } from "src/pages/DeviceControl/hooks/realtime/__tests__/rtcStub";
+import type { PermissionsSubset } from "src/types";
 import MainContent from "./MainContent";
 
 const noop = () => {};
 const sendMessage = vi.fn();
+const addAction = vi.fn();
+const PERMISSIONS = {
+  access_mouse: true,
+  access_keyboard: true,
+  access_terminal: true,
+  manage_power: true,
+} as PermissionsSubset;
 let rtc: ReturnType<typeof useWebRtc>;
 
-function Harness({ consumer, isMobile }: { consumer: MockConsumer; isMobile: boolean }) {
+function Harness({
+  consumer,
+  isMobile = false,
+  activeMode = "interactive",
+  permissions = PERMISSIONS,
+}: {
+  consumer: MockConsumer;
+  isMobile?: boolean;
+  activeMode?: "interactive" | "manual";
+  permissions?: PermissionsSubset;
+}) {
   rtc = useWebRtc({ sendMessage });
   useDeviceSocket(consumer as never, {
     onSignaling: rtc.handleSignalingMessage,
@@ -48,8 +66,9 @@ function Harness({ consumer, isMobile }: { consumer: MockConsumer; isMobile: boo
   return (
     <MainContent
       disabled={false}
-      addAction={noop}
-      activeMode="interactive"
+      addAction={addAction}
+      activeMode={activeMode}
+      permissions={permissions}
       videoRef={rtc.videoRef}
       setVideoNode={rtc.setVideoNode}
       connectionState={rtc.connectionState}
@@ -75,6 +94,18 @@ const expectVideoCovered = () => {
   expect(document.querySelector(".overlay")).toBeNull();
 };
 const inputNotice = () => screen.queryByTestId("input-unavailable");
+const inputLayer = () => document.querySelector(".overlay");
+/** Gives the video a size, so pointer events can be turned into remote coordinates. */
+const sizeVideo = () => {
+  const node = video()!;
+  Object.defineProperty(node, "videoWidth", { configurable: true, value: 1920 });
+  Object.defineProperty(node, "videoHeight", { configurable: true, value: 1080 });
+  vi.spyOn(node.parentElement!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1920, 1080),
+  );
+};
+/** Longer than the long press that turns a touch into a held button. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 450)));
 
 describe.each([
   ["desktop", false],
@@ -90,15 +121,20 @@ describe.each([
       }),
     );
 
-  const connect = async () => {
-    await act(async () => {
+  const start = () =>
+    act(async () => {
       rtc.startWebRtc();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  /** The desktop reports after the offer and before the connection is up. */
+  const connect = async (status?: unknown) => {
+    await start();
+    if (status) report(status);
     act(() => lastStub()!.emitConnectionState("connected"));
   };
 
   beforeEach(async () => {
+    addAction.mockClear();
     installRtcGlobals();
     await i18n.changeLanguage("en");
     consumer = makeMockConsumer();
@@ -129,12 +165,10 @@ describe.each([
   });
 
   it("covers the video and says Wayland is not supported yet, in both languages", async () => {
-    // Arrives before the connection is up, as in a real session.
-    report({
+    await connect({
       screen: unavailable("unsupported_session"),
       input: unavailable("unsupported_session"),
     });
-    await connect();
 
     expectVideoCovered();
     expect(inputNotice()).toBeNull();
@@ -149,8 +183,7 @@ describe.each([
   });
 
   it("uncovers the same video when the screen returns", async () => {
-    report({ screen: unavailable("error"), input: AVAILABLE });
-    await connect();
+    await connect({ screen: unavailable("error"), input: AVAILABLE });
     const node = video();
     expectVideoCovered();
     // The first-frame listener is attached at connect, notice or not.
@@ -178,10 +211,7 @@ describe.each([
   });
 
   it("explains the screen next to the failure when the connection fails", async () => {
-    await act(async () => {
-      rtc.startWebRtc();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await start();
     report({ screen: unavailable("no_display"), input: unavailable("no_display") });
     act(() => lastStub()!.emitConnectionState("failed"));
 
@@ -198,11 +228,32 @@ describe.each([
     expect(video()).toBe(node);
     expect(screenNotice()).toBeNull();
     expect(inputNotice()?.textContent).toContain("control doesn't work");
+    expect(inputLayer()).toBeNull();
+    expect(document.querySelector('[aria-hidden="true"].rounded-full')).toBeNull();
 
     await act(async () => {
       await i18n.changeLanguage("uk");
     });
     expect(inputNotice()?.textContent).toContain("не працює");
+  });
+
+  it("sends nothing more once input is lost in the middle of a gesture, and works again after", async () => {
+    await connect({ screen: AVAILABLE, input: AVAILABLE });
+    sizeVideo();
+    const touch = { pointerId: 1, button: 0, buttons: 1, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(inputLayer()!, touch);
+    // Waits for the next animation frame, or for the long press on mobile.
+    if (!isMobile) fireEvent.pointerMove(inputLayer()!, { ...touch, clientX: 150 });
+    addAction.mockClear();
+
+    report({ screen: AVAILABLE, input: unavailable("error") });
+    await settle();
+    expect(addAction).not.toHaveBeenCalled();
+
+    report({ screen: AVAILABLE, input: AVAILABLE });
+    fireEvent.pointerDown(inputLayer()!, { ...touch, pointerId: 2 });
+    fireEvent.pointerUp(inputLayer()!, { ...touch, pointerId: 2, buttons: 0 });
+    expect(addAction.mock.calls.map(([action]) => action.type)).toEqual(["mouse.down", "mouse.up"]);
   });
 
   it("shows the general text for an unknown or missing reason", async () => {
@@ -216,6 +267,21 @@ describe.each([
     }
   });
 
+  it("forgets the status when a failed connection is retried", async () => {
+    await start();
+    report({ screen: unavailable("no_display"), input: unavailable("no_display") });
+    act(() => lastStub()!.emitConnectionState("failed"));
+    expect(screenNotice()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry Connection" }));
+    // The device has gone offline and reports nothing this time.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    act(() => lastStub()!.emitConnectionState("failed"));
+
+    expect(screen.getByText("Connection failed")).toBeTruthy();
+    expect(screenNotice()).toBeNull();
+  });
+
   it("forgets the status when the stream is stopped", async () => {
     await connect();
     report({ screen: unavailable("no_display"), input: unavailable("no_display") });
@@ -226,5 +292,72 @@ describe.each([
 
     expect(screenNotice()).toBeNull();
     expect(video()).not.toBeNull();
+  });
+});
+
+describe("display status in manual mode", () => {
+  let consumer: MockConsumer;
+  const show = (permissions?: PermissionsSubset) =>
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Harness consumer={consumer} activeMode="manual" permissions={permissions} />
+      </I18nextProvider>,
+    );
+  const report = (input: unknown) =>
+    act(() =>
+      consumer.emitReceived("CommandChannel", {
+        command: "webrtc.display_status",
+        payload: { screen: AVAILABLE, input },
+      }),
+    );
+  const open = (tab: string) => fireEvent.click(screen.getByRole("button", { name: tab }));
+  const text = () => document.body.textContent;
+  /** Controls that respect the section's own switch: number, text and buttons under the tabs. */
+  const controls = () =>
+    [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".p-6 button, .p-6 input")];
+
+  beforeEach(async () => {
+    installRtcGlobals();
+    await i18n.changeLanguage("en");
+    consumer = makeMockConsumer();
+  });
+  afterEach(() => restoreRtcGlobals());
+
+  it.each(["Mouse", "Keyboard"])("disables the %s tab and says why, until input works", (tab) => {
+    show();
+    open(tab);
+    expect(text()).not.toContain("control doesn't work");
+    expect(controls().some((c) => !c.disabled)).toBe(true);
+
+    report(unavailable("no_display"));
+    expect(controls().length).toBeGreaterThan(0);
+    expect(controls().every((c) => c.disabled)).toBe(true);
+    expect(text()).toContain("control doesn't work");
+    expect(text()).toContain("No display was found");
+
+    report(AVAILABLE);
+    expect(text()).not.toContain("control doesn't work");
+    expect(controls().some((c) => !c.disabled)).toBe(true);
+  });
+
+  it.each(["Power", "Terminal"])("leaves the %s tab as it is", (tab) => {
+    show();
+    open(tab);
+    const before = controls().map((c) => c.disabled);
+
+    report(unavailable("no_display"));
+
+    expect(controls().map((c) => c.disabled)).toEqual(before);
+    expect(before).toContain(false);
+    expect(text()).not.toContain("control doesn't work");
+  });
+
+  it("names a missing permission instead of the reason", () => {
+    show({ ...PERMISSIONS, access_mouse: false });
+    report(unavailable("no_display"));
+
+    expect(text()).toContain("You don't have permission");
+    expect(text()).not.toContain("control doesn't work");
+    expect(controls().every((c) => c.disabled)).toBe(true);
   });
 });

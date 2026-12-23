@@ -107,6 +107,33 @@ describe("useWebRtc (composer smoke test)", () => {
     expect(result.current.audioStatus).toEqual({ state: "off" });
   });
 
+  it.each(["startWebRtc", "retryWebRtc"] as const)(
+    "%s forgets what the device reported before, and keeps its identity",
+    (method) => {
+      const sendMessage = vi.fn();
+      const { result } = renderHook(() => useWebRtc({ sendMessage }));
+      const before = result.current[method];
+      act(() => {
+        result.current.handleSignalingMessage("webrtc.display_status", {
+          screen: { state: "unavailable", reason: "no_display" },
+          input: { state: "unavailable", reason: "no_display" },
+        });
+        result.current.handleSignalingMessage("webrtc.clipboard_status", {
+          state: "unavailable",
+          reason: "error",
+        });
+      });
+      expect(result.current.displayStatus).not.toBeNull();
+      expect(result.current.clipboardStatus).not.toBeNull();
+
+      act(() => result.current[method]());
+
+      expect(result.current.displayStatus).toBeNull();
+      expect(result.current.clipboardStatus).toBeNull();
+      expect(result.current[method]).toBe(before);
+    },
+  );
+
   it("resetAudioStatus clears a stale desktop status back to off", () => {
     const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
 

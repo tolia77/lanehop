@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef, useLayoutEffect } from "react";
 import type { CommandAction } from "src/pages/DeviceControl/types";
 
 export interface VirtualCursorOptions {
@@ -89,14 +89,16 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
   // Track whether pos has been seeded (so we can init to center on first begin).
   const seededRef = useRef(false);
 
-  // Cancel any pending rAF on unmount (mirrors MainContent lines 149-154).
-  useEffect(
+  // Cancel any pending rAF on unmount and whenever `disabled` changes (mirrors MainContent).
+  // A layout effect, so that no frame runs in between.
+  useLayoutEffect(
     () => () => {
       if (moveRafRef.current != null) {
         cancelAnimationFrame(moveRafRef.current);
+        moveRafRef.current = null;
       }
     },
-    [],
+    [disabled],
   );
 
   /** Call on pointerdown: set the starting reference point. */

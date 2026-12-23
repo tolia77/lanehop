@@ -170,4 +170,24 @@ describe("DeviceControl", () => {
     receive({ id: "not-ours", status: "error", error: "elsewhere" });
     expect(screen.queryByText(/elsewhere/)).toBeNull();
   });
+
+  it.each([
+    ["desktop", false],
+    ["mobile", true],
+  ])("passes the device's status to the %s layout", async (_layout, isMobile) => {
+    await open({ isMobile });
+    const state = { state: "unavailable", reason: "no_display" };
+    const usable = () => {
+      if (isMobile) {
+        return !(screen.getByRole("button", { name: "Keyboard" }) as HTMLButtonElement).disabled;
+      }
+      return !(screen.getByRole("button", { name: "Scroll Up" }) as HTMLButtonElement).disabled;
+    };
+    click(isMobile ? "Open controls" : "Manual");
+    expect(usable()).toBe(true);
+
+    receive({ command: "webrtc.display_status", payload: { screen: state, input: state } });
+
+    expect(usable()).toBe(false);
+  });
 });

@@ -119,6 +119,49 @@ describe("GestureToolbar — onInput pipeline", () => {
   });
 });
 
+// Keyboard button
+
+describe("GestureToolbar — keyboard button", () => {
+  const toolbar = (canUseKeyboard: boolean) => (
+    <MemoryRouter>
+      <GestureToolbar
+        addAction={vi.fn()}
+        rightPaneActive={null}
+        onSelectPanel={vi.fn()}
+        aiAllowed={true}
+        onAiBlocked={vi.fn()}
+        onDisconnect={vi.fn()}
+        canUseKeyboard={canUseKeyboard}
+      />
+    </MemoryRouter>
+  );
+  const openMenu = () =>
+    fireEvent.click(screen.getByRole("button", { name: "mobile.toolbar.openControls" }));
+  const button = () => screen.getByRole("button", { name: /mobile\.toolbar\.keyboard/ });
+
+  it("cannot raise the keyboard while it cannot be used", () => {
+    const { container } = render(toolbar(false));
+    openMenu();
+    expect(button()).toHaveProperty("disabled", true);
+    fireEvent.click(button());
+    expect(document.activeElement).not.toBe(container.querySelector("input"));
+  });
+
+  it("raises it in the tap itself, and still lowers it after input was lost", () => {
+    const { container, rerender } = render(toolbar(true));
+    const input = container.querySelector("input");
+    openMenu();
+    fireEvent.click(button());
+    expect(document.activeElement).toBe(input);
+
+    rerender(toolbar(false));
+    expect(button()).toHaveProperty("disabled", false);
+    fireEvent.click(button());
+    expect(document.activeElement).not.toBe(input);
+    expect(button()).toHaveProperty("disabled", true);
+  });
+});
+
 // onKeyDown → keyDown + keyUp (control keys)
 
 describe("GestureToolbar — onKeyDown pipeline", () => {
