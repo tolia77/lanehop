@@ -39,7 +39,7 @@ RSpec.describe AiTools::KillProcess do
         device: device,
         payload: { command: "terminal.killProcess", payload: { pid: 1234 } },
         tool_call_id: anything
-      ).and_return({ id: "x", status: "ok", result: { killed: true } })
+      ).and_return({ id: "x", status: "success", result: { success: true } })
 
       expect(tool.call(pid: 1234)).to eq({ killed: true })
     end
@@ -72,9 +72,16 @@ RSpec.describe AiTools::KillProcess do
 
     it "returns killed: false plus desktop error when the kill fails" do
       allow(CommandBridge).to receive(:dispatch).and_return(
-        { id: "x", status: "ok", result: { killed: false, error: "no_such_pid" } }
+        { id: "x", status: "error", error: "Could not kill process 1234: Access is denied." }
       )
-      expect(tool.call(pid: 1234)).to eq({ killed: false, error: "no_such_pid" })
+      expect(tool.call(pid: 1234)).to eq(
+        { killed: false, error: "Could not kill process 1234: Access is denied." }
+      )
+    end
+
+    it "passes a tool timeout through" do
+      allow(CommandBridge).to receive(:dispatch).and_return({ error: "tool_timeout" })
+      expect(tool.call(pid: 1234)).to eq({ error: "tool_timeout" })
     end
   end
 
