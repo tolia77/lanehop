@@ -188,6 +188,13 @@ RSpec.describe ProcessLiqPayCallback, type: :model do
   # unsubscribe
 
   describe "unsubscribe callback" do
+    it "leaves a subscription the reconciliation job already expired as expired" do
+      subscription.update!(state: :expired)
+
+      expect { described_class.call(unsubscribe_payload) }.not_to change(SubscriptionEvent, :count)
+      expect(subscription.reload.state).to eq("expired")
+    end
+
     context "when subscription is upgrading (guard)" do
       before do
         subscription.update!(state: :upgrading)

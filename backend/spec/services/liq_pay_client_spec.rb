@@ -166,6 +166,45 @@ RSpec.describe LiqPayClient do
     end
   end
 
+  describe "#unsubscribe" do
+    def stub_response(body)
+      stub_request(:post, described_class::LIQPAY_API_URL).to_return(status: 200, body: body)
+    end
+
+    it "returns the response when LiqPay deactivates the subscription" do
+      stub_response({ "result" => "ok", "status" => "unsubscribed" }.to_json)
+
+      expect(client.unsubscribe("order-123")).to include("status" => "unsubscribed")
+    end
+
+    %w[payment_not_found payment_not_subscribed].each do |code|
+      it "treats #{code} as already unsubscribed" do
+        stub_response({ "status" => "error", "err_code" => code }.to_json)
+
+        expect { client.unsubscribe("order-123") }.not_to raise_error
+      end
+    end
+
+    [
+      { "status" => "error", "err_code" => "err_access" },
+      { "status" => "failure", "err_code" => "err_access" },
+      { "result" => "error", "err_code" => "err_access" }
+    ].each do |body|
+      it "raises with the error code for #{body.except('err_code')}" do
+        stub_response(body.to_json)
+
+        expect { client.unsubscribe("order-123") }
+          .to raise_error(described_class::UnsubscribeError, /err_access/)
+      end
+    end
+
+    it "raises when the response is not JSON" do
+      stub_response("<html>maintenance</html>")
+
+      expect { client.unsubscribe("order-123") }.to raise_error(described_class::UnsubscribeError)
+    end
+  end
+
   describe "#decode" do
     it "round-trips a hash: decode(Base64.strict_encode64(hash.to_json)) == hash with string keys" do
       original = { "order_id" => "test-123", "status" => "subscribed" }

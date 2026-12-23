@@ -187,7 +187,7 @@ class SubscriptionsController < ApplicationController
     subscription.mark_upgrading!
 
     begin
-      LiqPayClient.new.api_call("unsubscribe", "order_id" => subscription.liqpay_order_id)
+      LiqPayClient.new.unsubscribe(subscription.liqpay_order_id)
     rescue Faraday::Error => e
       Rails.logger.error "[LiqPay] upgrade unsubscribe error: #{e.class}: #{e.message}"
       # mark_upgrading! committed to the DB BEFORE the HTTP call; a DB transaction wrapping
@@ -218,7 +218,7 @@ class SubscriptionsController < ApplicationController
     subscription.update!(scheduled_plan: target)
 
     begin
-      LiqPayClient.new.api_call("unsubscribe", "order_id" => subscription.liqpay_order_id)
+      LiqPayClient.new.unsubscribe(subscription.liqpay_order_id)
     rescue Faraday::Error => e
       Rails.logger.error "[LiqPay] downgrade unsubscribe error: #{e.class}: #{e.message}"
       # scheduled_plan was committed before the HTTP call; cannot rely on transaction rollback.

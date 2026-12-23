@@ -197,6 +197,86 @@ RSpec.describe SubscriptionReconciliationJob, type: :job do
     end
   end
 
+  describe "unsubscribing from LiqPay before expiry" do
+    before do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("LIQPAY_PUBLIC_KEY").and_return("test_pub")
+      allow(ENV).to receive(:fetch).with("LIQPAY_PRIVATE_KEY").and_return("test_priv")
+    end
+
+    def lapsed_sub(state, token: "tok_test")
+      user, sub = subscribed_user_with([state], plan: pro_plan)
+      sub.update!(liqpay_order_id: SecureRandom.uuid, liqpay_token: token, period_end: 48.hours.ago)
+      past_due_event_for(sub, created_at: 8.days.ago) if state == :past_due
+      [user, sub]
+    end
+
+    # Answers each unsubscribe by order_id and returns the list of orders asked for.
+    def stub_liqpay(failing: {})
+      requested = []
+      stub_request(:post, LiqPayClient::LIQPAY_API_URL).to_return do |request|
+        data  = URI.decode_www_form(request.body).to_h.fetch("data")
+        order = JSON.parse(Base64.strict_decode64(data)).fetch("order_id")
+        requested << order
+        raise failing[order] if failing[order].is_a?(Class)
+
+        { status: 200, body: (failing[order] || { "result" => "ok", "status" => "unsubscribed" }).to_json }
+      end
+      requested
+    end
+
+    %i[active past_due].each do |state|
+      it "unsubscribes a lapsed paid #{state} sub and expires it" do
+        user, sub = lapsed_sub(state)
+        requested = stub_liqpay
+
+        described_class.new.perform
+
+        expect(requested).to eq([sub.liqpay_order_id])
+        expect(sub.reload.state).to eq("expired")
+        expect(user.reload.plan.name).to eq("free")
+      end
+
+      [Faraday::ConnectionFailed, { "status" => "error", "err_code" => "err_access" }].each do |failure|
+        it "keeps a #{state} sub on #{failure} but still expires the others" do
+          user, sub = lapsed_sub(state)
+          _other_user, other = lapsed_sub(state)
+          stub_liqpay(failing: { sub.liqpay_order_id => failure })
+
+          described_class.new.perform
+
+          expect(sub.reload.state).to eq(state.to_s)
+          expect(user.reload.plan.name).to eq("pro")
+          expect(sub.subscription_events.where(event_type: "expired")).to be_empty
+          expect(other.reload.state).to eq("expired")
+        end
+      end
+    end
+
+    it "retries on the next run" do
+      _user, sub = lapsed_sub(:active)
+      stub_liqpay(failing: { sub.liqpay_order_id => Faraday::ConnectionFailed })
+      described_class.new.perform
+      expect(sub.reload.state).to eq("active")
+      stub_liqpay
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("expired")
+    end
+
+    it "still runs the other passes when LiqPay keys are missing" do
+      _user, sub = lapsed_sub(:active)
+      _comp_user, comp = lapsed_sub(:active, token: nil)
+      allow(ENV).to receive(:fetch).with("LIQPAY_PUBLIC_KEY").and_raise(KeyError)
+
+      described_class.new.perform
+
+      expect(sub.reload.state).to eq("active")
+      expect(comp.reload.state).to eq("expired")
+    end
+  end
+
   # Pass 4 — send_dunning_emails
 
   describe "Pass 4: send_dunning_emails" do
