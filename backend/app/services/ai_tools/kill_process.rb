@@ -38,10 +38,11 @@ module AiTools
       { command: "kill", args: [ args[:pid] ] }
     end
 
+    # A failed kill is an error reply without a result.
     def parse_response(response)
       {
-        killed: response.dig(:result, :killed),
-        error:  response.dig(:result, :error)
+        killed: response[:error] ? false : response.dig(:result, :success),
+        error:  response[:error]
       }.compact
     end
   end

@@ -11,7 +11,7 @@ import { useGate } from "src/hooks/useGate";
 import UpgradeModal from "src/components/ui/UpgradeModal";
 import { getUserId } from "src/utils/auth";
 import { useToast } from "src/components/ui";
-import type { Mode } from "src/pages/DeviceControl/types";
+import type { Mode, ProcessInfo } from "src/pages/DeviceControl/types";
 import { devicesService } from "src/services/backend/devicesService";
 import { usePermissions } from "./hooks/state/usePermissions";
 import { useTerminalSession } from "./hooks/state/useTerminalSession";
@@ -73,6 +73,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     setProcesses,
     setProcessesLoading,
   } = terminalSession;
+  // Rows taken out of the process list by a kill that is not answered yet, by command id.
+  const killedRowsRef = useRef<Map<string, ProcessInfo>>(new Map());
 
   // stream stats and FPS state
   const {
@@ -131,6 +133,10 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     ),
     onCommandResult: useCallback(
       (id: string, status: string, result: string, command: string | undefined) => {
+        const killedRow = killedRowsRef.current.get(id);
+        killedRowsRef.current.delete(id);
+        if (killedRow && status === "error") setProcesses((prev) => [...prev, killedRow]);
+
         if (status === "error" && !command?.startsWith("terminal.")) {
           // Input errors stay silent: they can come with every key press. Once a stream was started,
           // the page says when input is unavailable. A reply without a command belongs to another tab.
@@ -141,10 +147,11 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
         }
         appendTerminalResult({ id, status, result });
       },
-      [appendTerminalResult, toast, t],
+      [appendTerminalResult, setProcesses, toast, t],
     ),
     onProcessList: useCallback(
       (procs: import("./hooks/state/useTerminalSession").ProcessInfo[], id: string) => {
+        killedRowsRef.current.clear(); // the new list already says what still runs
         setProcesses(procs);
         setProcessesLoading(false);
         void id;
@@ -515,9 +522,12 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
   const killProcess = (pid: number) => {
     if (!connected || !pid) return;
     if (!permissions?.access_terminal) return; // gate
+    const id = generateUUID();
+    const row = processes.find((p) => p.Pid === pid);
+    if (row) killedRowsRef.current.set(id, row);
     setProcesses((prev) => prev.filter((p) => p.Pid !== pid));
     sendSingleAction({
-      id: generateUUID(),
+      id,
       type: "terminal.killProcess",
       payload: { pid },
     });

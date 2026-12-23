@@ -132,6 +132,40 @@ describe("DeviceControl", () => {
     expect(screen.queryByText(/reported an error/)).toBeNull();
   });
 
+  it.each([
+    ["puts a process back in the list when its kill fails", { status: "error", error: "no" }, true],
+    ["keeps a killed process out of the list", { status: "success", result: { success: true } }, false],
+  ])("%s", async (_name, reply, listed) => {
+    await open();
+    click("Manual");
+    click("Terminal");
+    click("List All Processes");
+    receive({ id: sent().at(-1)!.id, status: "success", result: [{ Pid: 7, Name: "init" }] });
+    fireEvent.click(screen.getAllByRole("button", { name: "Kill" }).at(-1)!);
+    expect(screen.queryByRole("cell", { name: "init" })).toBeNull();
+
+    receive({ id: sent().at(-1)!.id, ...reply });
+
+    expect(screen.queryAllByRole("cell", { name: "init" })).toHaveLength(listed ? 1 : 0);
+  });
+
+  it("does not put a process back in a list that was refreshed after the kill", async () => {
+    await open();
+    click("Manual");
+    click("Terminal");
+    click("List All Processes");
+    receive({ id: sent().at(-1)!.id, status: "success", result: [{ Pid: 7, Name: "init" }] });
+    fireEvent.click(screen.getAllByRole("button", { name: "Kill" }).at(-1)!);
+    const kill = sent().at(-1)!;
+    click("Refresh");
+    receive({ id: sent().at(-1)!.id, status: "success", result: [{ Pid: 8, Name: "sshd" }] });
+
+    receive({ id: kill.id, status: "error", error: "not running" });
+
+    expect(screen.getByRole("cell", { name: "sshd" })).toBeTruthy();
+    expect(screen.queryByRole("cell", { name: "init" })).toBeNull();
+  });
+
   it("stops loading when the process list fails", async () => {
     await open();
     click("Manual");

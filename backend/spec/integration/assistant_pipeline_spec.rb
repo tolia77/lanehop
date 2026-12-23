@@ -58,7 +58,7 @@ RSpec.describe "Assistant pipeline" do
             elapsed_seconds: 0.01,
             processes: [],
             entries: [],
-            killed: true
+            success: true
           }
         }
       )
