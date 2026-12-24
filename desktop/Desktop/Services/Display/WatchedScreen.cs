@@ -9,11 +9,16 @@ namespace Desktop.Services.Display;
 /// <summary>
 /// Decides for every system when there is no real picture, and reports the screen as unavailable
 /// when that lasts. A picture is lost when capturing fails, or when the monitor sleeps and the
-/// picture is black or unchanged. Black or unchanged alone is a normal screen.
+/// picture is black or unchanged. Black or unchanged alone is a normal screen. After a reported
+/// loss a sleeping monitor has to keep changing its picture before it counts as back, so that a
+/// single redraw, such as a clock tick, does not.
 /// </summary>
 internal sealed class WatchedScreen : IScreenCaptureService
 {
-    /// <summary>Time without a picture after which the screen is reported as unavailable.</summary>
+    /// <summary>
+    /// Time without a picture after which the screen is reported as unavailable. A sleeping monitor
+    /// has to change its picture for as long, never this long apart, to be available again.
+    /// </summary>
     public const int ReportAfterMs = 2000;
 
     /// <summary>A longer pause between attempts means nobody was watching, so the time starts again.</summary>
@@ -28,11 +33,16 @@ internal sealed class WatchedScreen : IScreenCaptureService
     private readonly object _sync = new();
     private long? _lostSinceMs;
     private long? _lastAttemptMs;
-    // Layout of a black picture that was new but not passed on. The capture may call it unchanged
-    // later, and the caller has never seen it.
-    private (int Width, int Height, int Stride)? _withheld;
-    // The last picture passed on. The caller keeps it until the next one, so its pixels stay as they are.
-    private ScreenFrame? _shown;
+    // A picture that was new but not passed on. The capture may call it unchanged later, and the
+    // caller has never seen it.
+    private ScreenFrame? _withheld;
+    // The last picture taken, passed on or not. Nobody else may write to it.
+    private ScreenFrame? _last;
+    // Our own buffer, so that watching a sleeping monitor does not need a new one every time.
+    private ScreenFrame? _spare;
+    // Since when a sleeping monitor keeps changing its picture, and when it last did.
+    private long _changingSinceMs;
+    private long? _lastChangeMs;
     private volatile bool _reportedLost;
 
     /// <param name="power">Null when the system does not tell; the monitor then counts as on.</param>
@@ -80,32 +90,44 @@ internal sealed class WatchedScreen : IScreenCaptureService
 
     private ScreenCaptureResult TakePicture(ScreenFrame? recycled)
     {
-        var result = _screen.Capture(ReferenceEquals(recycled, _shown) ? null : recycled);
+        var callers = recycled;
+        if (recycled is null || ReferenceEquals(recycled, _last)) (recycled, _spare) = (_spare, null);
+        var result = _screen.Capture(recycled);
         switch (result.Outcome)
         {
             case ScreenCaptureOutcome.New:
                 var frame = result.Frame!;
-                bool black = IsBlack(frame);
                 // Some systems hand out the same picture as a new one every time.
-                if ((black || IsShown(frame)) && IsAsleep())
+                bool same = IsLast(frame);
+                bool still = same || IsBlack(frame);
+                if ((still || _reportedLost) && IsAsleep() && (still || !KeepsChanging()))
                 {
-                    _withheld = black ? (frame.Width, frame.Height, frame.Stride) : null;
+                    if (!same) _last = _withheld = frame;
+                    else if (!ReferenceEquals(frame, callers)) _spare = frame;
                     return ScreenCaptureResult.Lost;
                 }
+                _last = frame;
                 _withheld = null;
-                _shown = frame;
                 return result;
 
             case ScreenCaptureOutcome.Unchanged:
                 if (IsAsleep()) return ScreenCaptureResult.Lost;
-                if (_withheld is not var (width, height, stride)) return result;
+                if (_withheld is not { } withheld) return result;
                 _withheld = null;
-                _shown = new ScreenFrame(width, height, stride); // starts out black
-                return ScreenCaptureResult.New(_shown);
+                return ScreenCaptureResult.New(withheld);
 
             default:
                 return result;
         }
+    }
+
+    /// <summary>Call for every changed picture of a sleeping monitor after a reported loss.</summary>
+    private bool KeepsChanging()
+    {
+        long now = _nowMs();
+        if (_lastChangeMs is not { } last || now - last >= ReportAfterMs) _changingSinceMs = now;
+        _lastChangeMs = now;
+        return now - _changingSinceMs >= ReportAfterMs;
     }
 
     private bool IsAsleep() => _power is { IsAsleep: true };
@@ -136,10 +158,10 @@ internal sealed class WatchedScreen : IScreenCaptureService
     }
 
     /// <summary>Stops at the first difference, so a moving picture costs little.</summary>
-    private bool IsShown(ScreenFrame frame) =>
-        _shown is { } shown
-        && (shown.Width, shown.Height, shown.Stride) == (frame.Width, frame.Height, frame.Stride)
-        && frame.Pixels.AsSpan().SequenceEqual(shown.Pixels);
+    private bool IsLast(ScreenFrame frame) =>
+        _last is { } last
+        && (last.Width, last.Height, last.Stride) == (frame.Width, frame.Height, frame.Stride)
+        && frame.Pixels.AsSpan().SequenceEqual(last.Pixels);
 
     /// <summary>Stops at the first pixel that is not black, so an ordinary picture costs nothing.</summary>
     private static bool IsBlack(ScreenFrame frame)

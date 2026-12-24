@@ -137,14 +137,33 @@ public sealed class WatchedScreenTests
         current!.Pixels.Should().OnlyContain(b => b == 10);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Watching_a_sleeping_monitor_needs_no_new_buffers(bool callerHasSpare)
+    {
+        _power.IsAsleep = true;
+        var source = new RecyclingScreen();
+        var screen = new WatchedScreen(source, _power, TestLog.Create(), () => _now);
+        var spare = callerHasSpare ? new ScreenFrame(4, 4, 16) : null;
+
+        // Black, as most sleeping monitors are.
+        for (int i = 0; i < 100; i++, _now += StepMs)
+            screen.Capture(spare).Outcome.Should().Be(ScreenCaptureOutcome.Lost);
+
+        source.Buffers.Should().HaveCount(2);
+    }
+
     private sealed class RecyclingScreen : Desktop.Services.Interfaces.IScreenCaptureService
     {
         public byte Shade { get; set; }
+        public HashSet<ScreenFrame> Buffers { get; } = [];
 
         public ScreenCaptureResult Capture(ScreenFrame? recycled)
         {
             var frame = ScreenFrame.Reuse(recycled, 4, 4, 16);
             Array.Fill(frame.Pixels, Shade);
+            Buffers.Add(frame);
             return ScreenCaptureResult.New(frame);
         }
 
@@ -240,6 +259,80 @@ public sealed class WatchedScreenTests
         (frame!.Width, frame.Height).Should().Be((6, 5));
         frame.Pixels.Should().OnlyContain(b => b == 0);
         _screen.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Unchanged);
+    }
+
+    /// <summary>A desktop that redraws at the given interval, each time differently, and is still in between.</summary>
+    private void RedrawEvery(int ms, bool copies)
+    {
+        long start = _now;
+        long drawn = -1;
+        _source.Answer(() =>
+        {
+            long redraw = (_now - start) / ms;
+            if (!copies && redraw == drawn) return ScreenCaptureResult.Unchanged;
+            drawn = redraw;
+            return ScreenCaptureResult.New(ScriptedScreen.Frame(4, 4, (byte)(redraw % 200 + 20)));
+        });
+    }
+
+    /// <summary>Reports the loss of a picture that stands still on a sleeping monitor.</summary>
+    private void LoseToSleep()
+    {
+        _source.Answer(() => ScreenCaptureResult.New(ScriptedScreen.Frame(4, 4, 10)));
+        Watch(StepMs);
+        _power.IsAsleep = true;
+        Watch(3000);
+        _reports.Should().Equal("no_picture");
+    }
+
+    [Theory]
+    [InlineData(true)] // X11: every capture is a new copy
+    [InlineData(false)] // Windows: only a redraw is new
+    public void Single_redraws_do_not_end_a_loss_while_the_monitor_sleeps(bool copies)
+    {
+        LoseToSleep();
+        RedrawEvery(5000, copies);
+
+        Watch(30_000).Should().OnlyContain(o => o == ScreenCaptureOutcome.Lost);
+
+        _reports.Should().Equal("no_picture");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_desktop_that_keeps_drawing_returns_while_the_monitor_sleeps(bool copies)
+    {
+        LoseToSleep();
+        RedrawEvery(1000, copies);
+
+        Watch(1900).Should().OnlyContain(o => o == ScreenCaptureOutcome.Lost);
+        Watch(10_000);
+
+        _reports.Should().Equal("no_picture", "available");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_redraw_held_back_during_sleep_is_given_out_on_waking(bool copies)
+    {
+        LoseToSleep();
+        bool drawn = false;
+        _source.Answer(() =>
+        {
+            if (drawn && !copies) return ScreenCaptureResult.Unchanged;
+            drawn = true;
+            return ScreenCaptureResult.New(ScriptedScreen.Frame(6, 5, 30));
+        });
+        Watch(3000);
+        _power.IsAsleep = false;
+
+        var frame = _screen.Capture().Frame;
+
+        frame.Should().NotBeNull("the caller still has the picture from before");
+        (frame!.Width, frame.Height, frame.Pixels[0]).Should().Be((6, 5, (byte)30));
+        _reports.Should().Equal("no_picture", "available");
     }
 
     [Fact]
