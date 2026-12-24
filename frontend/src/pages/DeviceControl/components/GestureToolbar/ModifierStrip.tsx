@@ -53,6 +53,8 @@ interface ModifierStripProps {
   t: (key: string) => string;
 }
 
+const NO_STICKY: Record<StickyKey, boolean> = { ctrl: false, alt: false, win: false, shift: false };
+
 // Component
 
 /**
@@ -65,12 +67,9 @@ interface ModifierStripProps {
  */
 const ModifierStrip = forwardRef<ModifierStripHandle, ModifierStripProps>(
   function ModifierStrip({ addAction, disabled, keyboardHeightPx, t }, ref) {
-    const [sticky, setSticky] = useState<Record<StickyKey, boolean>>({
-      ctrl: false,
-      alt: false,
-      win: false,
-      shift: false,
-    });
+    const [sticky, setSticky] = useState(NO_STICKY);
+    // The device releases held keys by itself when it stops taking input.
+    if (disabled && sticky !== NO_STICKY) setSticky(NO_STICKY);
     const [fnPage, setFnPage] = useState(false);
 
     // Refs for unmount cleanup (so the cleanup closure captures the latest values)
@@ -208,7 +207,7 @@ const ModifierStrip = forwardRef<ModifierStripHandle, ModifierStripProps>(
           }
 
           // Clear all sticky state
-          setSticky({ ctrl: false, alt: false, win: false, shift: false });
+          setSticky(NO_STICKY);
         },
       }),
       [sticky, send],

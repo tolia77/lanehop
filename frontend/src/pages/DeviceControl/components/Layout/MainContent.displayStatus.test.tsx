@@ -112,6 +112,12 @@ describe.each([
   ["mobile", true],
 ])("display status on %s", (_layout, isMobile) => {
   let consumer: MockConsumer;
+  let view: ReturnType<typeof render>;
+  const tree = (permissions = PERMISSIONS) => (
+    <I18nextProvider i18n={i18n}>
+      <Harness consumer={consumer} isMobile={isMobile} permissions={permissions} />
+    </I18nextProvider>
+  );
 
   const report = (payload: unknown) =>
     act(() =>
@@ -138,12 +144,11 @@ describe.each([
     installRtcGlobals();
     await i18n.changeLanguage("en");
     consumer = makeMockConsumer();
-    render(
-      <I18nextProvider i18n={i18n}>
-        <Harness consumer={consumer} isMobile={isMobile} />
-      </I18nextProvider>,
-    );
+    view = render(tree());
   });
+
+  const NO_PICTURE = { screen: unavailable("no_picture"), input: AVAILABLE };
+  const wakeButton = () => screen.queryByRole("button", { name: /Wake screen|Розбудити екран/ });
 
   afterEach(() => {
     act(() => rtc.stopWebRtc());
@@ -195,6 +200,70 @@ describe.each([
     expect(screenNotice()).toBeNull();
     expect(video()).toBe(node);
     expect(document.querySelector(".overlay")).not.toBeNull();
+  });
+
+  it("covers the video without a picture and offers to wake it, in both languages", async () => {
+    await connect({ screen: AVAILABLE, input: AVAILABLE });
+    const node = video();
+
+    report(NO_PICTURE);
+    expectVideoCovered();
+    expect(screenNotice()?.textContent).toContain("may be asleep, switched off or disconnected");
+    expect(wakeButton()?.textContent).toBe("Wake screen");
+
+    await act(async () => {
+      await i18n.changeLanguage("uk");
+    });
+    expect(screenNotice()?.textContent).toContain("у режимі сну, вимкнений або від'єднаний");
+    expect(wakeButton()?.textContent).toBe("Розбудити екран");
+
+    report({ screen: AVAILABLE, input: AVAILABLE });
+    expect(screenNotice()).toBeNull();
+    expect(video()).toBe(node);
+    expect(inputLayer()).not.toBeNull();
+  });
+
+  it("wakes the screen by moving the pointer only, as often as asked", async () => {
+    // The video never had a size: the monitor slept before the viewer connected.
+    await connect(NO_PICTURE);
+    expect(addAction).not.toHaveBeenCalled();
+
+    for (let press = 1; press <= 2; press++) {
+      addAction.mockClear();
+      fireEvent.click(wakeButton()!);
+      const sent = addAction.mock.calls.map(([action]) => action);
+      expect(sent.map((action) => action.type)).toEqual(["mouse.move", "mouse.move"]);
+      expect(sent[0].payload).not.toEqual(sent[1].payload);
+      expect(sent.every(({ payload }) => payload.X > 50 && payload.Y > 50)).toBe(true);
+    }
+  });
+
+  it("offers no waking when it cannot work", async () => {
+    await connect({ screen: unavailable("no_picture"), input: unavailable("error") });
+    expect(screenNotice()).not.toBeNull();
+    expect(wakeButton()).toBeNull();
+
+    report({ screen: unavailable("error"), input: AVAILABLE });
+    expect(screenNotice()).not.toBeNull();
+    expect(wakeButton()).toBeNull();
+
+    report(NO_PICTURE);
+    expect(wakeButton()).not.toBeNull();
+  });
+
+  it("offers no waking next to a failed connection", async () => {
+    await start();
+    report(NO_PICTURE);
+    act(() => lastStub()!.emitConnectionState("failed"));
+    expect(screenNotice()).not.toBeNull();
+    expect(wakeButton()).toBeNull();
+  });
+
+  it("offers no waking without the mouse permission", async () => {
+    view.rerender(tree({ ...PERMISSIONS, access_mouse: false }));
+    await connect(NO_PICTURE);
+    expect(screenNotice()).not.toBeNull();
+    expect(wakeButton()).toBeNull();
   });
 
   it("does not claim control is lost when only the screen is unavailable", async () => {

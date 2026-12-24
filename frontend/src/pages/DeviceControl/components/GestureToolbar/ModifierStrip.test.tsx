@@ -84,6 +84,25 @@ describe("ModifierStrip — sticky modifier mechanics", () => {
     expect(ctrlBtn.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("forgets held modifiers when it becomes disabled, without sending anything", () => {
+    const addAction = vi.fn();
+    const strip = (disabled: boolean) => (
+      <ModifierStrip addAction={addAction} disabled={disabled} keyboardHeightPx={0} t={tMock} />
+    );
+    const { rerender, unmount } = render(strip(false));
+    const pressed = () => screen.getByText("Ctrl").closest("button")!.getAttribute("aria-pressed");
+    fireEvent.click(screen.getByText("Ctrl"));
+    expect(pressed()).toBe("true");
+    addAction.mockClear();
+
+    rerender(strip(true));
+    expect(pressed()).toBe("false");
+    rerender(strip(false));
+    expect(pressed()).toBe("false");
+    unmount();
+    expect(addAction).not.toHaveBeenCalled();
+  });
+
   it("tapping Ctrl twice (cancel) dispatches keyDown then keyUp(17), clears highlight", () => {
     const addAction = vi.fn();
     renderStrip(addAction);

@@ -167,10 +167,12 @@ export const deviceControl = {
     screenUnavailable: {
       title: "This device's screen can't be viewed",
       titleWithInput: "This device's screen can't be viewed or controlled",
+      wake: "Wake screen",
       reason: {
         unsupported_session:
           "It is running a Wayland session, and Wayland is not supported yet.",
         no_display: "No display was found on the device.",
+        no_picture: "Its monitor may be asleep, switched off or disconnected.",
         error: "Something went wrong with the screen on the device.",
       },
     },

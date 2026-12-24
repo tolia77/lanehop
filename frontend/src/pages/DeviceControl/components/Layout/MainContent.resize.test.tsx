@@ -1,6 +1,6 @@
 /** The remote screen changes its size while the viewer's pointer rests. */
 import { createRef, type ComponentProps } from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "src/i18n";
 import type { PermissionsSubset } from "src/types";
@@ -160,6 +160,26 @@ describe("mouse", () => {
 
     view.rerender(element({}));
     expect(moves()).toEqual([]);
+  });
+
+  it("returns the pointer to its visible place after waking the screen", async () => {
+    const noPicture = {
+      displayStatus: {
+        screen: { state: "unavailable", reason: "no_picture" },
+        input: { state: "available" },
+      },
+    } as Props;
+    const view = show();
+    await rest(240, 270);
+    view.rerender(element(noPicture));
+    const wake = screen.getByRole("button", { name: "Wake screen" });
+    fireEvent.pointerMove(wake, { clientX: 480, clientY: 270 });
+    fireEvent.click(wake);
+    addAction.mockClear();
+
+    view.rerender(element({}));
+    view.rerender(element({}));
+    expect(moves()).toEqual([[960, 540]]);
   });
 
   it("gives the 1:1 frame the new shape", () => {

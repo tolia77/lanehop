@@ -19,6 +19,15 @@ import { useVirtualCursor } from "src/pages/DeviceControl/hooks/useVirtualCursor
 import VirtualCursorOverlay from "src/pages/DeviceControl/components/GestureEngine/VirtualCursorOverlay";
 
 /**
+ * Where "Wake screen" moves the pointer. Two places, so that one of them always moves it, and away
+ * from the corners, which can have actions of their own. Without a picture the exact place is unknown.
+ */
+const WAKE_POINTS = [
+  { X: 100, Y: 100 },
+  { X: 110, Y: 110 },
+];
+
+/**
  * Main Content Area with WebRTC video stream
  */
 const MainContent: React.FC<
@@ -248,16 +257,16 @@ const MainContent: React.FC<
     [canPoint],
   );
 
-  // The remote screen changed its size. The video reports it by itself, so this counter only
-  // makes React render the new size and then run the effect below.
-  const [videoResizes, setVideoResizes] = useState(0);
-  const handledResizesRef = useRef(0);
+  // The remote screen changed its size, or waking it moved the remote pointer. The video reports its
+  // size by itself, so this counter only makes React render it and then run the effect below.
+  const [pictureChanges, setPictureChanges] = useState(0);
+  const handledChangesRef = useRef(0);
 
   // The same visible point is another remote position now, and a click carries no position: send
   // the new one, or the next click lands in the wrong place when the pointer has not moved.
   // A layout effect: the picture's frame already has its new shape, and no click came in between.
   useLayoutEffect(() => {
-    if (handledResizesRef.current === videoResizes) return;
+    if (handledChangesRef.current === pictureChanges) return;
 
     // A move still waiting to be sent is in pixels of the old picture.
     if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
@@ -278,7 +287,7 @@ const MainContent: React.FC<
     }
     // Stays unhandled until input is allowed: the render that allows it runs this again.
     if (!allowed) return;
-    handledResizesRef.current = videoResizes;
+    handledChangesRef.current = pictureChanges;
     if (isMobile) return;
 
     const hover = hoverRef.current;
@@ -297,6 +306,12 @@ const MainContent: React.FC<
       payload: { X: Math.round(coords.x), Y: Math.round(coords.y) },
     });
   });
+
+  const wakeScreen = () => {
+    for (const payload of WAKE_POINTS) addAction({ type: "mouse.move", payload });
+    // Once the picture is back, the pointer has to return to where the viewer sees it.
+    setPictureChanges((n) => n + 1);
+  };
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -419,7 +434,7 @@ const MainContent: React.FC<
           autoPlay
           playsInline
           muted
-          onResize={() => setVideoResizes((n) => n + 1)}
+          onResize={() => setPictureChanges((n) => n + 1)}
           className={`pointer-events-none z-[1] bg-black ${pixelPerfect ? "static h-auto w-auto object-none" : "absolute inset-0 h-full w-full object-contain"}`}
         />
         <StreamStatsOverlay stats={streamStats ?? null} visible={!!showStats} />
@@ -459,10 +474,18 @@ const MainContent: React.FC<
     </div>
   );
 
+  const canWake =
+    displayStatus?.screen.reason === "no_picture" &&
+    connectionState === "connected" &&
+    !inputUnavailable &&
+    hasMouse &&
+    !disabled;
+
   const screenNotice = screenUnavailable && (
     <ScreenUnavailableNotice
       reason={displayStatus.screen.reason}
       inputUnavailable={inputUnavailable}
+      onWake={canWake ? wakeScreen : undefined}
     />
   );
 

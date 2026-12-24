@@ -224,4 +224,35 @@ describe("DeviceControl", () => {
 
     expect(usable()).toBe(false);
   });
+
+  it("blocks the mobile keyboard while there is no picture", async () => {
+    await open({ isMobile: true });
+    click("Open controls");
+    const keyboard = () => screen.getByRole("button", { name: "Keyboard" }) as HTMLButtonElement;
+    const report = (state: unknown) =>
+      receive({
+        command: "webrtc.display_status",
+        payload: { screen: state, input: { state: "available" } },
+      });
+    expect(keyboard().disabled).toBe(false);
+
+    report({ state: "unavailable", reason: "no_picture" });
+    expect(keyboard().disabled).toBe(true);
+
+    report({ state: "available" });
+    expect(keyboard().disabled).toBe(false);
+  });
+
+  it("leaves manual input as it is while there is no picture", async () => {
+    await open();
+    click("Manual");
+    receive({
+      command: "webrtc.display_status",
+      payload: {
+        screen: { state: "unavailable", reason: "no_picture" },
+        input: { state: "available" },
+      },
+    });
+    expect((screen.getByRole("button", { name: "Scroll Up" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

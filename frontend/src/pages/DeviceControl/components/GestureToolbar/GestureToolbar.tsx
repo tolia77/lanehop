@@ -24,7 +24,8 @@ export interface Props {
   onDisconnect: () => void;
   deviceName?: string;
   /**
-   * Whether the user has `access_keyboard` permission and the device accepts input.
+   * Whether the user has `access_keyboard` permission and the device accepts input
+   * and shows its screen.
    * All keyboard.* dispatches are gated behind this flag, and so is raising the keyboard.
    * Threaded from DeviceControl.tsx.
    */
