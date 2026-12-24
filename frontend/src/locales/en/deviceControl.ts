@@ -172,7 +172,8 @@ export const deviceControl = {
         unsupported_session:
           "It is running a Wayland session, and Wayland is not supported yet.",
         no_display: "No display was found on the device.",
-        no_picture: "Its monitor may be asleep, switched off or disconnected.",
+        no_picture:
+          "Its monitor may be asleep, switched off or disconnected, or the device may be showing a sign-in or permission prompt.",
         error: "Something went wrong with the screen on the device.",
       },
     },

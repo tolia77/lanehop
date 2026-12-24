@@ -214,7 +214,7 @@ describe.each([
     await act(async () => {
       await i18n.changeLanguage("uk");
     });
-    expect(screenNotice()?.textContent).toContain("у режимі сну, вимкнений або від'єднаний");
+    expect(screenNotice()?.textContent).toContain("у режимі сну, вимкнений чи від'єднаний");
     expect(wakeButton()?.textContent).toBe("Розбудити екран");
 
     report({ screen: AVAILABLE, input: AVAILABLE });
