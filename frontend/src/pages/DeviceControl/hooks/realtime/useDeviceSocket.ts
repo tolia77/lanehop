@@ -38,7 +38,7 @@ export interface UseDeviceSocketCallbacks {
   onTerminalOutput: (chunk: string, sessionId: string, stream: string) => void;
   /**
    * `result` holds the error text when `status` is "error". `command` is the command this page sent
-   * under that id, or undefined when it sent none (every tab of the user gets every reply).
+   * under that id, or undefined when it sent none (every tab of the owner gets every reply).
    */
   onCommandResult: (
     id: string,

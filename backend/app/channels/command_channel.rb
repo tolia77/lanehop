@@ -17,6 +17,10 @@ class CommandChannel < ApplicationCable::Channel
   # with symbol keys so ActionCable serializes uniformly.
   PERMISSION_KEYS = %i[see_screen access_mouse access_keyboard access_terminal manage_power access_clipboard files_read files_write].freeze
 
+  # How many of a guest's own commands may wait for an answer. Older ones are
+  # forgotten, because not every command is answered.
+  MAX_AWAITED_ANSWERS = 200
+
   def subscribed
     connection.client_type == "desktop" ? subscribe_desktop : subscribe_web
   end
@@ -47,7 +51,14 @@ class CommandChannel < ApplicationCable::Channel
       return
     end
 
-    stream_from user_to_device_stream(connection.target_device)
+    # Commands arrive and answers leave on different threads.
+    @awaited_answers = {}
+    @awaited_answers_lock = Mutex.new
+    # All viewers of a device share this stream, so each message is checked here.
+    stream_from(user_to_device_stream(connection.target_device), coder: ActiveSupport::JSON) do |message|
+      visible = visible_to_viewer(message)
+      transmit(visible) if visible
+    end
     # Web "in-use" presence is TTL-tracked in Rails.cache. Mark on subscribe so
     # the very first /devices read sees "used", then refresh on each heartbeat.
     Device.mark_web_present(connection.target_device.id)
@@ -87,7 +98,7 @@ class CommandChannel < ApplicationCable::Channel
 
     envelope = {
       from: connection.current_user.username,
-      id: message_id,
+      id: viewer_is_owner? ? message_id : await_answer(message_id, command),
       command: command,
       payload: payload
     }
@@ -100,6 +111,39 @@ class CommandChannel < ApplicationCable::Channel
     end
 
     broadcast_to_device(connection.target_device, envelope)
+  end
+
+  # What this viewer gets of a message from the device, or nil. Owners see everything.
+  # Guests see what their permissions cover now: looked up for every message, so
+  # that a withdrawal counts at once. An answer names only the id of its command,
+  # so a guest gets answers to their own commands and no others.
+  def visible_to_viewer(message)
+    return message if viewer_is_owner?
+
+    if message["command"]
+      message if command_allowed_for_shared_user?(message["command"])
+    else
+      command, id = take_awaited(message["id"])
+      message.merge("id" => id) if command_allowed_for_shared_user?(command)
+    end
+  end
+
+  # Remembers a guest's command and returns the id to send it with. Never the
+  # guest's own id: with a known one, such as that of a scenario step, a guest
+  # could receive or replace the answer to somebody else's command.
+  def await_answer(id, command)
+    return if id.blank?
+
+    issued = SecureRandom.uuid
+    @awaited_answers_lock.synchronize do
+      @awaited_answers[issued] = [ command, id ]
+      @awaited_answers.shift if @awaited_answers.size > MAX_AWAITED_ANSWERS
+    end
+    issued
+  end
+
+  def take_awaited(issued_id)
+    @awaited_answers_lock.synchronize { @awaited_answers.delete(issued_id) }
   end
 
   def handle_desktop_message(data)
@@ -175,9 +219,7 @@ class CommandChannel < ApplicationCable::Channel
   # Permission Helpers
 
   def owner_or_allowed_command?(command)
-    return true if device_owner?(connection.target_device, connection.current_user)
-
-    command_allowed_for_shared_user?(command)
+    viewer_is_owner? || command_allowed_for_shared_user?(command)
   end
 
   def command_allowed_for_shared_user?(command)
@@ -214,6 +256,10 @@ class CommandChannel < ApplicationCable::Channel
   end
 
   # Device Access Helpers
+
+  def viewer_is_owner?
+    device_owner?(connection.target_device, connection.current_user)
+  end
 
   def device_owner?(device, user)
     device.user_id == user.id
