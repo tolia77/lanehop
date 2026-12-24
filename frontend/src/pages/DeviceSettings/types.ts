@@ -36,6 +36,7 @@ export interface EditShareFormState {
   shareId: string;
   permissionsGroupId: string;
   expiresAt: string;
+  originalExpiresAt: string;
   newGroup: PermissionsGroupAttributes;
 }
 

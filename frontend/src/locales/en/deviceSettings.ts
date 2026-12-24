@@ -26,6 +26,7 @@ export const deviceSettings = {
     removeError: "Failed to remove share",
     permissions: "Permissions",
     expires: "Expires",
+    expired: "Expired",
     defaultGroup: "Default",
     remove: "Remove",
     edit: "Edit",

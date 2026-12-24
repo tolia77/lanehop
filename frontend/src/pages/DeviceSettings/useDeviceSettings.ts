@@ -16,6 +16,7 @@ import type {
   PermissionsGroup,
   DeviceShareCreatePayload,
 } from "src/types";
+import { isoToLocalInput, localInputToIso } from "src/utils/localDateTime";
 
 /** Resolved boolean permission bits used in edit-share comparison. */
 export interface PermGroupBits {
@@ -267,7 +268,7 @@ export function useDeviceSettings(
       const payload: DeviceShareCreatePayload = {
         device_id: deviceId!,
         user_email: shareForm.userEmail || undefined,
-        expires_at: shareForm.expiresAt || undefined,
+        expires_at: localInputToIso(shareForm.expiresAt),
       };
       if (shareForm.permissionsGroupId) {
         payload.permissions_group_id = shareForm.permissionsGroupId;
@@ -340,7 +341,8 @@ export function useDeviceSettings(
     setEditForm({
       shareId: share.id,
       permissionsGroupId: share.permissions_group?.id || "",
-      expiresAt: share.expires_at ? share.expires_at.substring(0, 16) : "",
+      expiresAt: isoToLocalInput(share.expires_at),
+      originalExpiresAt: isoToLocalInput(share.expires_at),
       newGroup: {
         name: share.permissions_group?.name || "",
         ...originalPerms,
@@ -367,9 +369,12 @@ export function useDeviceSettings(
         };
       };
       const payload: PatchPayload = {
-        expires_at: editForm.expiresAt || undefined,
         device_id: deviceId!,
       };
+      // The field has no seconds, so an unchanged date would be sent slightly changed.
+      if (editForm.expiresAt !== editForm.originalExpiresAt) {
+        payload.expires_at = localInputToIso(editForm.expiresAt);
+      }
       const changed =
         editOriginalGroup &&
         (editOriginalGroup.see_screen !== editForm.newGroup.see_screen ||

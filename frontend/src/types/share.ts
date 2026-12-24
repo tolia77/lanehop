@@ -37,6 +37,7 @@ export interface DeviceShareCreatePayload {
   user_email?: string;
   permissions_group_id?: string;
   permissions_group_attributes?: PermissionsGroupAttributes;
-  expires_at?: string;
+  /** Null for no end. */
+  expires_at?: string | null;
   // status intentionally omitted from UI editing
 }

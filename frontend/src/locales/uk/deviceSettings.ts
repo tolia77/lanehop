@@ -26,6 +26,7 @@ export const deviceSettings = {
     removeError: "Не вдалося видалити доступ",
     permissions: "Дозволи",
     expires: "Діє до",
+    expired: "Термін дії закінчився",
     defaultGroup: "За замовчуванням",
     remove: "Видалити",
     edit: "Редагувати",

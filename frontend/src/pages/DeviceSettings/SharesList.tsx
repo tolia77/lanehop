@@ -28,7 +28,7 @@ const SharesList: React.FC<SharesListProps> = ({
                 {t("sharing.permissions")}:{" "}
                 {share.permissions_group?.name || t("sharing.defaultGroup")}
                 {share.expires_at &&
-                  ` • ${t("sharing.expires")}: ${new Date(share.expires_at).toLocaleDateString()}`}
+                  ` • ${t(new Date(share.expires_at) > new Date() ? "sharing.expires" : "sharing.expired")}: ${new Date(share.expires_at).toLocaleString()}`}
               </p>
             </div>
             <div className="flex gap-2">

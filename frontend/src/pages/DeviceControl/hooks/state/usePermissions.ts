@@ -29,6 +29,15 @@ export interface UsePermissionsReturn {
   canSend: (type: string) => boolean;
 }
 
+const NOTHING_SHARED = { permissions_group: {} } as DeviceShare;
+
+/** The share that counts, chosen as the backend does: not expired, and saved last. */
+export function grantingShare(shares: DeviceShare[]): DeviceShare | null {
+  const current = shares.filter((s) => !s.expires_at || new Date(s.expires_at) > new Date());
+  current.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  return current[0] ?? null;
+}
+
 /**
  * Owns all permission state for DeviceControl: the DevicePermissions slice,
  * ownership flag, fetchPermissions async flow, and canSend command-gating.
@@ -81,8 +90,10 @@ export function usePermissions(): UsePermissionsReturn {
           return;
         }
         const res = await deviceSharesService.mineForDevice(devId);
-        const share = res.items.length ? res.items[0] : null;
-        setPermissions(buildPermissions(share));
+        const share = grantingShare(res.items);
+        // Shares that all expired allow nothing.
+        const expired = !share && res.items.length > 0;
+        setPermissions(buildPermissions(expired ? NOTHING_SHARED : share));
       } catch (e) {
         console.warn("Failed to load device permissions", e);
         setPermissions(buildPermissions(null));
