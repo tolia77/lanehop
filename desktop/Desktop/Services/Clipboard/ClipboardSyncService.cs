@@ -37,6 +37,12 @@ public sealed class ClipboardSyncService
     private ClipboardCtlChannel? _channel;
     private string? _channelOriginId;
 
+    /// <summary>
+    /// Whether the connected viewer may use the clipboard, asked for every text. Null while nobody
+    /// is connected.
+    /// </summary>
+    private Func<bool>? _mayAccess;
+
     /// <summary>When true, inbound set envelopes are refused with reason PAUSED.</summary>
     private volatile bool _isPaused;
 
@@ -162,8 +168,13 @@ public sealed class ClipboardSyncService
     /// UI thread, fire-and-forget is still safe (the dispatcher just inlines), but DO NOT
     /// add blocking code here without first auditing every call site.
     /// </summary>
-    public void AttachChannel(ClipboardCtlChannel channel, string originId)
+    /// <param name="mayAccess">
+    /// Whether the viewer may use the clipboard now. Required, so that no caller can forget it:
+    /// without the permission no text leaves the device.
+    /// </param>
+    public void AttachChannel(ClipboardCtlChannel channel, string originId, Func<bool> mayAccess)
     {
+        ArgumentNullException.ThrowIfNull(mayAccess);
         if (channel is null) throw new ArgumentNullException(nameof(channel));
         if (string.IsNullOrEmpty(originId)) throw new ArgumentException("originId required", nameof(originId));
         // Defense in depth -- in DEBUG builds, flag a UI-thread caller. The current
@@ -172,6 +183,7 @@ public sealed class ClipboardSyncService
         System.Diagnostics.Debug.Assert(
             !Dispatcher.UIThread.CheckAccess(),
             "ClipboardSyncService.AttachChannel must run off the UI thread (SCTP worker)");
+        _mayAccess = mayAccess;
         _channel = channel;
         _channelOriginId = originId;
         _clipboardLoopGate.Reset();    // fresh loop-gate state per attach
@@ -200,6 +212,7 @@ public sealed class ClipboardSyncService
     /// </summary>
     public void TestAttachChannelMock(string originId)
     {
+        _mayAccess = () => true;
         _channel = null;
         _channelOriginId = originId;
         _clipboardLoopGate.Reset();
@@ -214,6 +227,7 @@ public sealed class ClipboardSyncService
 
     public void DetachChannel()
     {
+        _mayAccess = null;
         _channel = null;
         _channelOriginId = null;
         _clipboardLoopGate.Reset();
@@ -544,9 +558,13 @@ public sealed class ClipboardSyncService
         if (text is null) return;
         if (!_watcher.Status.IsAvailable) return;
 
-        // No-op without a channel (either real or test mock).
-        if (_channelOriginId is null) return;
-        if (_channel is null && TestSendOverride is null) return;
+        // No-op without a channel (either real or test mock). Read once, before the permission: the
+        // text must not go to a viewer who connects meanwhile.
+        var channel = _channel;
+        var originId = _channelOriginId;
+        if (originId is null) return;
+        if (channel is null && TestSendOverride is null) return;
+        if (_mayAccess?.Invoke() != true) return;
 
         var settings = _settings.Load();
         if (!settings.Master || !settings.AllowOutbound) return;
@@ -584,7 +602,7 @@ public sealed class ClipboardSyncService
         {
             Kind = SetEnvelopeKind.Set,
             Content = normalized,
-            OriginId = _channelOriginId,
+            OriginId = originId,
             ContentHash = hashHex,
             Seq = seq,
             Ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -598,7 +616,7 @@ public sealed class ClipboardSyncService
         }
         else
         {
-            try { _channel!.Send(envelope); }
+            try { channel!.Send(envelope); }
             catch (Exception ex) { _log.Warning($"clipboard: outbound send threw: {ex.Message}"); }
         }
     }

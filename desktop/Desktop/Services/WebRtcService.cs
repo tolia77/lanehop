@@ -398,10 +398,10 @@ public sealed class WebRtcService : IDisposable
                         break;
                     }
                     _clipboardOriginId = Guid.NewGuid().ToString();
+                    bool MayAccessClipboard() => _peerPermissions.Current.AccessClipboard;
                     _clipboardCtl = new ClipboardCtlChannel(
-                        rdc, _log, _clipboardSync,
-                        accessClipboard: () => _peerPermissions.Current.AccessClipboard);
-                    _clipboardSync.AttachChannel(_clipboardCtl, _clipboardOriginId);
+                        rdc, _log, _clipboardSync, accessClipboard: MayAccessClipboard);
+                    _clipboardSync.AttachChannel(_clipboardCtl, _clipboardOriginId, MayAccessClipboard);
                     rdc.onopen += () => _log.Info("clipboard: open");
                     rdc.onclose += () => _log.Info("clipboard: closed");
                     break;
