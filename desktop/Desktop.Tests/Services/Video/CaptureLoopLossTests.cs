@@ -89,8 +89,8 @@ public sealed class CaptureLoopLossTests : IAsyncLifetime
         _service.StartCaptureLoop();
         await Until(() => _sent.Any(s => s.Shade == 10), "the first picture");
 
-        _screen.Answer(() => ScreenCaptureResult.New(new ScreenFrame(64, 48, 64 * 4)));
         _power.IsAsleep = true;
+        _screen.Answer(() => ScreenCaptureResult.New(new ScreenFrame(64, 48, 64 * 4)));
         await Until(() => Reports().Count == 2, "the report of the loss");
         _sent.Should().NotContain(s => s.Shade == 0, "a sleeping monitor's black picture is not a picture");
 

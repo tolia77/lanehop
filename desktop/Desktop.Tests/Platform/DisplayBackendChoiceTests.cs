@@ -3,6 +3,8 @@ using Desktop.Platform.Linux;
 using Desktop.Platform.Windows;
 using Desktop.Services;
 using Desktop.Services.Display;
+using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 using Desktop.Tests.Commands.Fakes;
 using Desktop.Tests.Services.Display;
 using FluentAssertions;
@@ -121,6 +123,24 @@ public class DisplayBackendChoiceTests
         backend.Name.Should().Be("windows");
         backend.ScreenStatus.WireReason.Should().Be("error");
         backend.InputStatus.IsAvailable.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("x11")]
+    public void A_sleeping_monitor_is_noticed_through_the_provider(string name)
+    {
+        var power = new FakePower { IsAsleep = true };
+        IDisplayBackendProvider provider = name == "windows"
+            ? new WindowsDisplayBackendProvider(
+                _ => new FakeScreen(), _ => new FakeKeyboardService(), _ => new FakeMouseService(), _ => power)
+            : new X11DisplayBackendProvider(
+                LinuxSessionKind.X11,
+                _ => new FakeScreen(), _ => new FakeKeyboardService(), _ => new FakeMouseService(), _ => power);
+
+        using var backend = provider.Open(TestLog.Create());
+
+        backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Lost);
     }
 
     [Fact]
