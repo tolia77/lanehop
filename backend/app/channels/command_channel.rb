@@ -156,6 +156,11 @@ class CommandChannel < ApplicationCable::Channel
       return
     end
 
+    if command == "permissions.request"
+      answer_permissions_request(data["payload"])
+      return
+    end
+
     # AI-tool responses share the desktop response shape with operator
     # commands -- both deliver `{id, status, result|error}`. Disambiguate
     # by checking whether the id matches an outstanding AgentRunner dispatch.
@@ -171,6 +176,17 @@ class CommandChannel < ApplicationCable::Channel
     else
       broadcast_command_response(data)
     end
+  end
+
+  # The device asks after every reconnect, because it missed what was announced
+  # meanwhile. Only guests have permissions that can change; without a share the
+  # answer allows nothing, so it must never go out for the owner.
+  def answer_permissions_request(payload)
+    viewer_id = payload["viewer_id"] if payload.is_a?(Hash)
+    device = connection.current_device
+    return unless viewer_id.is_a?(String) && viewer_id.present? && viewer_id != device.user_id
+
+    PermissionsBroadcaster.answer(user_id: viewer_id, device_id: device.id)
   end
 
   def broadcast_screen_data(data)
