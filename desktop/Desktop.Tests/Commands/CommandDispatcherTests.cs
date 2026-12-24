@@ -288,6 +288,46 @@ public class CommandDispatcherTests
         power.Calls.Should().ContainSingle().Which.Should().Be("lock");
     }
 
+    [Theory]
+    [InlineData("shutdown")]
+    [InlineData("restart")]
+    [InlineData("sleep")]
+    [InlineData("hibernate")]
+    [InlineData("logOff")]
+    [InlineData("lock")]
+    public async Task A_refused_power_command_is_answered_with_an_error(string action)
+    {
+        var (dispatcher, _, _, power, _, sent) = BuildDispatcher();
+        using var _ = dispatcher;
+        power.Answer = () => Task.FromException(new InvalidOperationException("Could not do it: not supported"));
+
+        await dispatcher.HandleRequestAsync(new CommandJsonParser().ParseRequest(
+            "{\"id\":\"req-1\",\"command\":\"power." + action + "\",\"payload\":{}}"));
+
+        power.Calls.Should().Equal(action);
+        sent.Should().ContainSingle();
+        using var data = ExtractResponseData(sent[0]);
+        data.RootElement.GetProperty("status").GetString().Should().Be("error");
+        data.RootElement.GetProperty("error").GetString().Should().Be("Could not do it: not supported");
+    }
+
+    [Fact]
+    public async Task A_power_command_is_answered_only_when_the_system_has_decided()
+    {
+        var (dispatcher, _, _, power, _, sent) = BuildDispatcher();
+        using var _ = dispatcher;
+        var question = new TaskCompletionSource();
+        power.Answer = () => question.Task;
+
+        var handling = dispatcher.HandleRequestAsync(new CommandJsonParser().ParseRequest(
+            """{"id":"req-1","command":"power.shutdown","payload":{}}"""));
+        sent.Should().BeEmpty();
+
+        question.SetResult();
+        await handling;
+        sent.Should().ContainSingle();
+    }
+
     // -------------------------------------------------------------------------
     // Task 2: Unknown / malformed envelope tests
     // -------------------------------------------------------------------------

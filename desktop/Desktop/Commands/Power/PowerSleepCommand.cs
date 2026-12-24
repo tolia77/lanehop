@@ -4,7 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Puts the machine to sleep. Fire-and-forget -- no response sent on success.
+/// Puts the machine to sleep. Answers once the system accepted or refused.
 /// </summary>
 public class PowerSleepCommand : IAppCommand
 {
@@ -17,9 +17,6 @@ public class PowerSleepCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("sleep"))
-            return new { error = "Sleep is not supported on this platform" };
-
         await _power.SleepAsync();
         return null;
     }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Desktop.Services.Interfaces;
@@ -12,17 +13,24 @@ public class FakePowerService : IPowerService
 {
     public List<string> Calls { get; } = new();
 
-    public Task ShutdownAsync() { Calls.Add("shutdown"); return Task.CompletedTask; }
+    /// <summary>What the system answers; by default it accepts.</summary>
+    public Func<Task> Answer { get; set; } = () => Task.CompletedTask;
 
-    public Task RestartAsync() { Calls.Add("restart"); return Task.CompletedTask; }
+    public Task ShutdownAsync() => CallAsync("shutdown");
 
-    public Task SleepAsync() { Calls.Add("sleep"); return Task.CompletedTask; }
+    public Task RestartAsync() => CallAsync("restart");
 
-    public Task HibernateAsync() { Calls.Add("hibernate"); return Task.CompletedTask; }
+    public Task SleepAsync() => CallAsync("sleep");
 
-    public Task LogOffAsync() { Calls.Add("logOff"); return Task.CompletedTask; }
+    public Task HibernateAsync() => CallAsync("hibernate");
 
-    public Task LockAsync() { Calls.Add("lock"); return Task.CompletedTask; }
+    public Task LogOffAsync() => CallAsync("logOff");
 
-    public bool IsOperationSupported(string operation) => true;
+    public Task LockAsync() => CallAsync("lock");
+
+    private Task CallAsync(string call)
+    {
+        Calls.Add(call);
+        return Answer();
+    }
 }

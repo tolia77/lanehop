@@ -4,7 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Shuts down the machine. Fire-and-forget -- no response sent on success.
+/// Shuts down the machine. Answers once the system accepted or refused.
 /// </summary>
 public class PowerShutdownCommand : IAppCommand
 {
@@ -17,9 +17,6 @@ public class PowerShutdownCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("shutdown"))
-            return new { error = "Shutdown is not supported on this platform" };
-
         await _power.ShutdownAsync();
         return null;
     }

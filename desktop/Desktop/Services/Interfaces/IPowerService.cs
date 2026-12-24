@@ -1,23 +1,27 @@
+using System;
 using System.Threading.Tasks;
 
 namespace Desktop.Services.Interfaces;
 
 /// <summary>
-/// Power management abstraction for platform-specific implementations.
-/// Provides shutdown, restart, sleep, hibernate, logoff, and lock operations.
-/// Operations are fire-and-forget since the machine may become unreachable immediately.
+/// Shutdown, restart, sleep, hibernate, log-off and lock. Each call ends when the system has accepted
+/// the request, which can take as long as a password question on the device's screen stays open.
 /// </summary>
+/// <exception cref="InvalidOperationException">
+/// Thrown by every method when the system refuses; the message is fit for the user.
+/// </exception>
 public interface IPowerService
 {
     Task ShutdownAsync();
     Task RestartAsync();
-    Task SleepAsync();
-    Task HibernateAsync();
-    Task LogOffAsync();
-    Task LockAsync();
 
-    /// <summary>
-    /// Check whether a specific power operation is supported on the current platform.
-    /// </summary>
-    bool IsOperationSupported(string operation);
+    /// <summary>Only sleeps: a machine that cannot sleep reports that and does not hibernate.</summary>
+    Task SleepAsync();
+
+    Task HibernateAsync();
+
+    /// <summary>Ends the desktop session being controlled, and no other session of the user.</summary>
+    Task LogOffAsync();
+
+    Task LockAsync();
 }

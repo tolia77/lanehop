@@ -4,7 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Locks the workstation. Fire-and-forget -- no response sent on success.
+/// Locks the workstation. Answers once the system accepted or refused.
 /// </summary>
 public class PowerLockCommand : IAppCommand
 {
@@ -17,9 +17,6 @@ public class PowerLockCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("lock"))
-            return new { error = "Lock is not supported on this platform" };
-
         await _power.LockAsync();
         return null;
     }

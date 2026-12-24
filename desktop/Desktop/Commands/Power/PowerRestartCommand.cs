@@ -4,7 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Restarts the machine. Fire-and-forget -- no response sent on success.
+/// Restarts the machine. Answers once the system accepted or refused.
 /// </summary>
 public class PowerRestartCommand : IAppCommand
 {
@@ -17,9 +17,6 @@ public class PowerRestartCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("restart"))
-            return new { error = "Restart is not supported on this platform" };
-
         await _power.RestartAsync();
         return null;
     }

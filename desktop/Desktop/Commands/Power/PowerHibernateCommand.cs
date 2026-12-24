@@ -4,8 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Hibernates the machine. Fire-and-forget -- no response sent on success.
-/// Returns error if hibernate is unavailable (e.g., some Linux systems).
+/// Hibernates the machine. Answers once the system accepted or refused.
 /// </summary>
 public class PowerHibernateCommand : IAppCommand
 {
@@ -18,9 +17,6 @@ public class PowerHibernateCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("hibernate"))
-            return new { error = "Hibernate is not supported on this platform" };
-
         await _power.HibernateAsync();
         return null;
     }

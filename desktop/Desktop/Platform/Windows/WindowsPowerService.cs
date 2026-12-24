@@ -1,82 +1,125 @@
+using System;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Desktop.Services;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Platform.Windows;
 
-/// <summary>
-/// Windows power management via shutdown.exe and rundll32.exe.
-/// All operations are fire-and-forget with no window created.
-/// </summary>
-public class WindowsPowerService : IPowerService
+/// <summary>Power management through shutdown.exe and, for lock, sleep and hibernate, the system itself.</summary>
+internal sealed class WindowsPowerService : IPowerService
 {
     private readonly LogService _log;
+    private readonly Func<string, Task<int>> _shutdown;
+    private readonly Func<int> _lock;
+    private readonly Func<bool, int> _suspend;
 
-    public WindowsPowerService(LogService log)
+    /// <remarks>
+    /// Everything but the log is a test seam; production passes only the log. Each returns a system
+    /// error code, 0 for success.
+    /// </remarks>
+    public WindowsPowerService(
+        LogService log,
+        Func<string, Task<int>>? shutdown = null,
+        Func<int>? lockScreen = null,
+        Func<bool, int>? suspend = null)
     {
         _log = log;
+        _shutdown = shutdown ?? RunShutdownAsync;
+        _lock = lockScreen ?? LockScreen;
+        _suspend = suspend ?? Suspend;
     }
 
-    public Task ShutdownAsync()
-    {
-        _log.Info("PowerService: executing shutdown");
-        StartProcess("shutdown", "/s /t 0");
-        return Task.CompletedTask;
-    }
+    public Task ShutdownAsync() => RunAsync("shut down", "/s /t 0");
 
-    public Task RestartAsync()
-    {
-        _log.Info("PowerService: executing restart");
-        StartProcess("shutdown", "/r /t 0");
-        return Task.CompletedTask;
-    }
+    public Task RestartAsync() => RunAsync("restart", "/r /t 0");
 
-    public Task SleepAsync()
-    {
-        _log.Info("PowerService: executing sleep");
-        StartProcess("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0");
-        return Task.CompletedTask;
-    }
+    public Task LogOffAsync() => RunAsync("log off", "/l");
 
-    public Task HibernateAsync()
-    {
-        _log.Info("PowerService: executing hibernate");
-        StartProcess("rundll32.exe", "powrprof.dll,SetSuspendState");
-        return Task.CompletedTask;
-    }
+    public Task LockAsync() => Call("lock", _lock);
 
-    public Task LogOffAsync()
-    {
-        _log.Info("PowerService: executing logoff");
-        StartProcess("shutdown", "/l");
-        return Task.CompletedTask;
-    }
+    // Both end when the PC is awake again.
+    public Task SleepAsync() => Call("sleep", () => _suspend(false));
 
-    public Task LockAsync()
-    {
-        _log.Info("PowerService: executing lock");
-        StartProcess("rundll32.exe", "user32.dll,LockWorkStation");
-        return Task.CompletedTask;
-    }
+    public Task HibernateAsync() => Call("hibernate", () => _suspend(true));
 
-    public bool IsOperationSupported(string operation) => true;
-
-    private void StartProcess(string fileName, string arguments)
+    private async Task RunAsync(string action, string arguments)
     {
+        _log.Info($"PowerService: {action}");
+        int error;
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
+            error = await _shutdown(arguments);
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
-            _log.Error($"PowerService: failed to execute {fileName} {arguments}", ex);
+            throw Failure(action, $"shutdown.exe: {ProcessService.Reason(ex)}", ex);
         }
+
+        ThrowIfRefused(action, error);
     }
+
+    private Task Call(string action, Func<int> call)
+    {
+        _log.Info($"PowerService: {action}");
+        return Task.Run(() => ThrowIfRefused(action, call()));
+    }
+
+    private static void ThrowIfRefused(string action, int error)
+    {
+        if (error != 0) throw Failure(action, $"{new Win32Exception(error).Message} (error {error})");
+    }
+
+    private static InvalidOperationException Failure(string action, string reason, Exception? cause = null) =>
+        new($"Could not {action}: {reason}", cause);
+
+    /// <summary>Its exit code is the system's error code.</summary>
+    private static async Task<int> RunShutdownAsync(string arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo("shutdown", arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        }) ?? throw new InvalidOperationException("did not start");
+
+        await process.WaitForExitAsync();
+        return process.ExitCode;
+    }
+
+    private static int LockScreen() => LockWorkStation() ? 0 : LastError();
+
+    private static int Suspend(bool hibernate)
+    {
+        // Asked first, so that Windows cannot choose the other state when this one is off.
+        if (!(hibernate ? IsPwrHibernateAllowed() : IsPwrSuspendAllowed())) return ERROR_NOT_SUPPORTED;
+        return SetSuspendState(hibernate, force: false, wakeupEventsDisabled: false) ? 0 : LastError();
+    }
+
+    // A refusal must never look like a success, even if Windows gives no code for it.
+    private static int LastError() => Marshal.GetLastWin32Error() is var error and not 0 ? error : ERROR_GEN_FAILURE;
+
+    private const int ERROR_GEN_FAILURE = 31;
+    private const int ERROR_NOT_SUPPORTED = 50;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LockWorkStation();
+
+    // These use BOOLEAN, which is one byte.
+    [DllImport("powrprof.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool SetSuspendState(
+        [MarshalAs(UnmanagedType.U1)] bool hibernate,
+        [MarshalAs(UnmanagedType.U1)] bool force,
+        [MarshalAs(UnmanagedType.U1)] bool wakeupEventsDisabled);
+
+    [DllImport("powrprof.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool IsPwrSuspendAllowed();
+
+    [DllImport("powrprof.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool IsPwrHibernateAllowed();
 }

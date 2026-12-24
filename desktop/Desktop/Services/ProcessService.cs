@@ -110,7 +110,7 @@ public class ProcessService
     /// The system's own text for its error code: Process.Start wraps it in a long message with the
     /// working directory.
     /// </summary>
-    private static string Reason(Exception ex) =>
+    internal static string Reason(Exception ex) =>
         ex is Win32Exception { NativeErrorCode: not 0 } native
             ? new Win32Exception(native.NativeErrorCode).Message
             : ex.Message;

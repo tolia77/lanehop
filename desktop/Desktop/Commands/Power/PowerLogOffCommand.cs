@@ -4,7 +4,7 @@ using Desktop.Services.Interfaces;
 namespace Desktop.Commands.Power;
 
 /// <summary>
-/// Logs off the current user. Fire-and-forget -- no response sent on success.
+/// Logs off the current user. Answers once the system accepted or refused.
 /// </summary>
 public class PowerLogOffCommand : IAppCommand
 {
@@ -17,9 +17,6 @@ public class PowerLogOffCommand : IAppCommand
 
     public async Task<object?> ExecuteAsync()
     {
-        if (!_power.IsOperationSupported("logoff"))
-            return new { error = "Log off is not supported on this platform" };
-
         await _power.LogOffAsync();
         return null;
     }

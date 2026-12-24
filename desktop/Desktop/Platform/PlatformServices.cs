@@ -34,7 +34,8 @@ public static class PlatformServices
             services.AddSingleton<ITokenStorageService, Windows.WindowsTokenStorageService>();
             services.AddSingleton<ISystemInfoService, Windows.WindowsSystemInfoService>();
             services.AddSingleton<IAutoStartService, Windows.WindowsAutoStartService>();
-            services.AddSingleton<IPowerService, Windows.WindowsPowerService>();
+            services.AddSingleton<IPowerService>(sp =>
+                new Windows.WindowsPowerService(sp.GetRequiredService<LogService>()));
             services.AddSingleton<ITrayAvailability, Windows.WindowsTrayAvailability>();
 
             // Phase 45: real WASAPI loopback capture. ServiceCollectionExtensions registers the
@@ -47,7 +48,8 @@ public static class PlatformServices
             services.AddSingleton<ITokenStorageService, Linux.LinuxTokenStorageService>();
             services.AddSingleton<ISystemInfoService, Linux.LinuxSystemInfoService>();
             services.AddSingleton<IAutoStartService, Linux.LinuxAutoStartService>();
-            services.AddSingleton<IPowerService, Linux.LinuxPowerService>();
+            services.AddSingleton<IPowerService>(sp =>
+                new Linux.LinuxPowerService(sp.GetRequiredService<LogService>()));
             services.AddSingleton<ITrayAvailability>(sp =>
                 new Linux.LinuxTrayAvailability(sp.GetRequiredService<LogService>()));
 
