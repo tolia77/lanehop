@@ -132,6 +132,7 @@ public sealed class WebRtcService : IDisposable
     // ClipboardCtlChannel and FilesCtlChannel read this holder before
     // processing each inbound message.
     private readonly PeerPermissionsHolder _peerPermissions = new();
+    private readonly AccessEnd _accessEnd = new();
 
     /// <summary>
     /// The raw <see cref="RTCDataChannel"/> for files-data, exposed for the
@@ -156,10 +157,69 @@ public sealed class WebRtcService : IDisposable
     public PeerPermissions Permissions => _peerPermissions.Current;
 
     /// <summary>
-    /// Replace the active snapshot. Called by CommandDispatcher when a
-    /// `permissions.update` command arrives. Idempotent and thread-safe.
+    /// Applies a changed snapshot. Called when a `permissions.update` command arrives.
+    /// Idempotent and thread-safe. Waits for a connection request in progress, whose
+    /// own snapshot can be older.
     /// </summary>
-    public void UpdatePermissions(PeerPermissions snapshot) => _peerPermissions.Set(snapshot);
+    /// <param name="recipientId">
+    /// Whose permissions changed. A change for anybody but the connected viewer is ignored.
+    /// </param>
+    public async Task UpdatePermissionsAsync(PeerPermissions snapshot, string? recipientId)
+    {
+        await _offerLock.WaitAsync();
+        try
+        {
+            var viewerId = _peerPermissions.Current.ViewerId;
+            if (viewerId is not null && recipientId is not null && viewerId != recipientId) return;
+
+            ApplyPermissions(snapshot with { ViewerId = viewerId });
+            // Without the viewer's id the change may be meant for somebody else.
+            if (viewerId is not null && !snapshot.SeeScreen) EndAccess();
+        }
+        finally
+        {
+            _offerLock.Release();
+        }
+    }
+
+    /// <summary>Raised with the new snapshot whenever the viewer's permissions are set.</summary>
+    public event Action<PeerPermissions>? PermissionsChanged;
+
+    internal bool HasPeerForTest => _pc is not null;
+
+    private void ApplyPermissions(PeerPermissions snapshot)
+    {
+        _peerPermissions.Set(snapshot);
+        _accessEnd.Set(snapshot.ExpiresIn, () => _ = ExpireAsync(snapshot));
+        PermissionsChanged?.Invoke(snapshot);
+    }
+
+    private async Task ExpireAsync(PeerPermissions expired)
+    {
+        await _offerLock.WaitAsync();
+        try
+        {
+            // Somebody else connected, or the permissions changed, while this waited.
+            if (!ReferenceEquals(_peerPermissions.Current, expired)) return;
+
+            ApplyPermissions(PeerPermissions.None with { ViewerId = expired.ViewerId });
+            EndAccess();
+        }
+        catch (Exception ex)
+        {
+            _log.Error("WebRtcService: ending an expired session failed", ex);
+        }
+        finally
+        {
+            _offerLock.Release();
+        }
+    }
+
+    private void EndAccess()
+    {
+        _log.Info("WebRtcService: the viewer's access ended");
+        Stop();
+    }
 
     public WebRtcService(
         LogService log,
@@ -236,7 +296,15 @@ public sealed class WebRtcService : IDisposable
             ManagePower: Get("manage_power"),
             AccessClipboard: Get("access_clipboard"),
             FilesRead: Get("files_read"),
-            FilesWrite: Get("files_write"));
+            FilesWrite: Get("files_write"))
+        {
+            ViewerId = element.TryGetProperty("viewer_id", out var viewer) && viewer.ValueKind == JsonValueKind.String
+                ? viewer.GetString()
+                : null,
+            ExpiresIn = element.TryGetProperty("expires_in", out var expires) && expires.ValueKind == JsonValueKind.Number
+                ? TimeSpan.FromSeconds(expires.GetDouble())
+                : null,
+        };
     }
 
     public void SetTargetFps(int fps)
@@ -302,7 +370,12 @@ public sealed class WebRtcService : IDisposable
     {
         _log.Info("WebRtcService: handling offer");
         CleanupPeerConnection();
-        _peerPermissions.Set(ParsePermissionsSnapshot(permissions));
+        ApplyPermissions(ParsePermissionsSnapshot(permissions));
+        if (!_peerPermissions.Current.SeeScreen)
+        {
+            _log.Warning("WebRtcService: offer refused, the viewer may not see the screen");
+            return;
+        }
 
         // Before the slow part, so the browser can explain a missing picture even if the
         // connection then fails, and knows about the clipboard before its channel opens.
@@ -1107,6 +1180,7 @@ public sealed class WebRtcService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _log.Info("WebRtcService: disposing");
+        _accessEnd.Dispose();
         _displayStatus.Dispose();
         _clipboardStatus?.Dispose();
         // D-07: dispose is a hard exit path just like Stop() -- the remembered

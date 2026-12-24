@@ -1,3 +1,5 @@
+using System;
+
 namespace Desktop.Services.Permissions;
 
 /// <summary>
@@ -16,6 +18,18 @@ public sealed record PeerPermissions(
     bool FilesRead,
     bool FilesWrite)
 {
+    /// <summary>Who the permissions belong to; null when the backend does not say.</summary>
+    public string? ViewerId { get; init; }
+
+    /// <summary>How long they last from now on; null without an end.</summary>
+    public TimeSpan? ExpiresIn { get; init; }
+
+    /// <summary>Nothing is allowed.</summary>
+    public static PeerPermissions None { get; } = new(
+        SeeScreen: false, AccessMouse: false, AccessKeyboard: false,
+        AccessTerminal: false, ManagePower: false,
+        AccessClipboard: false, FilesRead: false, FilesWrite: false);
+
     /// <summary>
     /// Backward-compat default. Pre-migration backends do not send a
     /// snapshot; treat the peer as owner-equivalent so unmigrated hosts

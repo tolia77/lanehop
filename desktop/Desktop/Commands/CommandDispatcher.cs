@@ -109,6 +109,8 @@ public class CommandDispatcher : IDisposable
             await sender(channelMessage);
         }, display, createEncoder ?? (options => new FFmpegVideoEncoder(options)), screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
 
+        _webRtcService.PermissionsChanged += ReleaseWithdrawnInput;
+
         _display = display;
         _screenAvailable = display.ScreenStatus.IsAvailable;
         _display.StatusChanged += OnDisplayStatusChanged;
@@ -243,7 +245,11 @@ public class CommandDispatcher : IDisposable
                 {
                     perms = p;
                 }
-                return new PermissionsUpdateCommand(_webRtcService, perms, ReleaseWithdrawnInput);
+                string? recipientId = req.Payload.ValueKind == JsonValueKind.Object &&
+                    req.Payload.TryGetProperty("recipient_user_id", out var id) && id.ValueKind == JsonValueKind.String
+                    ? id.GetString()
+                    : null;
+                return new PermissionsUpdateCommand(_webRtcService, perms, recipientId);
             }},
             { "webrtc.ice_candidate", req =>
             {

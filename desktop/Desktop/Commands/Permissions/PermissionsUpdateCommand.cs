@@ -1,8 +1,6 @@
-using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Desktop.Services;
-using Desktop.Services.Permissions;
 
 namespace Desktop.Commands.Permissions;
 
@@ -10,30 +8,26 @@ namespace Desktop.Commands.Permissions;
 /// Applies a permissions snapshot pushed from the backend on owner-side
 /// edits. Backend payload shape:
 ///   { recipient_user_id: "...", permissions: { see_screen: true, ... } }
-/// We do not validate recipient_user_id against the active peer -- only one
-/// peer connection exists at a time per WebRtcService instance, so any
-/// update broadcast on this device's stream applies to it.
+/// Only one viewer is connected at a time, and the update reaches the device
+/// whoever that is, so WebRtcService ignores one that is for somebody else.
 /// </summary>
 public sealed class PermissionsUpdateCommand : IAppCommand
 {
     private readonly WebRtcService _service;
     private readonly JsonElement _permissionsElement;
-    private readonly Action<PeerPermissions> _onApplied;
+    private readonly string? _recipientId;
 
-    /// <param name="onApplied">Told the new permissions once they are in force.</param>
-    public PermissionsUpdateCommand(
-        WebRtcService service, JsonElement permissionsElement, Action<PeerPermissions> onApplied)
+    public PermissionsUpdateCommand(WebRtcService service, JsonElement permissionsElement, string? recipientId)
     {
         _service = service;
         _permissionsElement = permissionsElement;
-        _onApplied = onApplied;
+        _recipientId = recipientId;
     }
 
-    public Task<object?> ExecuteAsync()
+    public async Task<object?> ExecuteAsync()
     {
-        var snapshot = WebRtcService.ParsePermissionsSnapshot(_permissionsElement);
-        _service.UpdatePermissions(snapshot);
-        _onApplied(snapshot);
-        return Task.FromResult<object?>(null);
+        await _service.UpdatePermissionsAsync(
+            WebRtcService.ParsePermissionsSnapshot(_permissionsElement), _recipientId);
+        return null;
     }
 }

@@ -39,6 +39,15 @@ public partial class MainViewModel : ViewModelBase
             SingleWriter = false,
         });
 
+    // Connection requests and permission changes run in the order received too: a change that
+    // overtook the request before it would be replaced by the older permissions in that request.
+    private readonly Channel<BaseRequest> _accessQueue =
+        Channel.CreateUnbounded<BaseRequest>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+
     private bool _initialized;
 
     [ObservableProperty]
@@ -79,7 +88,8 @@ public partial class MainViewModel : ViewModelBase
         _logsViewModel = logsViewModel ?? throw new ArgumentNullException(nameof(logsViewModel));
 
         // Start the ordered input-command consumer (lives for the VM lifetime).
-        _ = ConsumeInputQueueAsync();
+        _ = ConsumeAsync(_inputQueue.Reader);
+        _ = ConsumeAsync(_accessQueue.Reader);
 
         // Wire WebSocket events
         _webSocket.ConnectionStatusChanged += OnConnectionStatusChanged;
@@ -206,6 +216,10 @@ public partial class MainViewModel : ViewModelBase
         {
             _inputQueue.Writer.TryWrite(request);
         }
+        else if (command is "webrtc.offer" or "permissions.update")
+        {
+            _accessQueue.Writer.TryWrite(request);
+        }
         else
         {
             _ = Task.Run(() => _dispatcher.HandleRequestAsync(request));
@@ -213,13 +227,13 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Drains the input-command queue one at a time, in order. Serializing
+    /// Drains a command queue one at a time, in order. For input, serializing
     /// mouse/keyboard dispatch guarantees down→move→up execute in the sequence
     /// they were received (a faster handler can no longer overtake a slower one).
     /// </summary>
-    private async Task ConsumeInputQueueAsync()
+    private async Task ConsumeAsync(ChannelReader<BaseRequest> queue)
     {
-        await foreach (var request in _inputQueue.Reader.ReadAllAsync())
+        await foreach (var request in queue.ReadAllAsync())
         {
             try
             {
@@ -227,7 +241,7 @@ public partial class MainViewModel : ViewModelBase
             }
             catch (Exception ex)
             {
-                _log.Error("MainViewModel: input command failed", ex);
+                _log.Error("MainViewModel: queued command failed", ex);
             }
         }
     }

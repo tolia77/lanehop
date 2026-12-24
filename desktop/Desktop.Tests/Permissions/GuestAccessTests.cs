@@ -13,10 +13,11 @@ using SIPSorcery.Net;
 namespace Desktop.Tests.Permissions;
 
 /// <summary>
-/// What a viewer receives from the device's clipboard, over a real connection between two peers.
+/// What a viewer receives from the device's clipboard, and when the session ends, over a real
+/// connection between two peers.
 /// </summary>
 [Collection(nameof(StartupTests))]
-public sealed class GuestClipboardTests : IDisposable
+public sealed class GuestAccessTests : IDisposable
 {
     private readonly string _settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
     private readonly FakeClipboardWatcher _watcher = new();
@@ -26,7 +27,7 @@ public sealed class GuestClipboardTests : IDisposable
     private readonly RTCPeerConnection _viewer = new(null);
     private readonly WebRtcService _service;
 
-    public GuestClipboardTests()
+    public GuestAccessTests()
     {
         var log = TestLog.Create();
         var clipboard = new ClipboardSyncService(
@@ -77,8 +78,16 @@ public sealed class GuestClipboardTests : IDisposable
         File.Delete(_settingsPath);
     }
 
-    private static JsonElement Permissions(bool clipboard) =>
-        JsonSerializer.SerializeToElement(new { see_screen = true, access_clipboard = clipboard });
+    private static JsonElement Permissions(bool clipboard, bool screen = true, double? expiresIn = null) =>
+        JsonSerializer.SerializeToElement(new
+        {
+            see_screen = screen, access_clipboard = clipboard, viewer_id = "guest", expires_in = expiresIn,
+        });
+
+    private Task UpdateAsync(JsonElement permissions, string recipient = "guest") =>
+        _service.UpdatePermissionsAsync(WebRtcService.ParsePermissionsSnapshot(permissions), recipient);
+
+    private Task UntilEndedAsync() => Until(() => _service.HasPeerForTest is false, "the end of the session");
 
     private List<string> Texts() => _received
         .Select(m => JsonDocument.Parse(m).RootElement)
@@ -98,7 +107,7 @@ public sealed class GuestClipboardTests : IDisposable
         }
     }
 
-    private async Task<RTCDataChannel> ConnectAsync(bool clipboardPermitted)
+    private async Task<RTCDataChannel> ConnectAsync(bool clipboardPermitted, double? expiresIn = null)
     {
         var channel = await _viewer.createDataChannel("clipboard");
         channel.onmessage += (_, _, data) => _received.Enqueue(Encoding.UTF8.GetString(data));
@@ -108,7 +117,7 @@ public sealed class GuestClipboardTests : IDisposable
         };
         var offer = _viewer.createOffer();
         await _viewer.setLocalDescription(offer);
-        await _service.HandleOfferAsync(offer.sdp, Permissions(clipboardPermitted));
+        await _service.HandleOfferAsync(offer.sdp, Permissions(clipboardPermitted, expiresIn: expiresIn));
         var answer = await _answer.Task.WaitAsync(TimeSpan.FromSeconds(10));
         _viewer.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = answer })
             .Should().Be(SetDescriptionResultEnum.OK);
@@ -160,12 +169,74 @@ public sealed class GuestClipboardTests : IDisposable
         var channel = await ConnectAsync(clipboardPermitted: false);
         _watcher.Raise("before");
 
-        _service.UpdatePermissions(WebRtcService.ParsePermissionsSnapshot(Permissions(clipboard: true)));
+        await UpdateAsync(Permissions(clipboard: true));
         _watcher.Raise("granted");
-        _service.UpdatePermissions(WebRtcService.ParsePermissionsSnapshot(Permissions(clipboard: false)));
+        await UpdateAsync(Permissions(clipboard: false));
         _watcher.Raise("withdrawn");
         await CatchUpAsync(channel);
 
         Texts().Should().Equal("granted");
+    });
+
+    [Fact]
+    public Task The_session_ends_when_the_access_expires() => WithAppAsync(async () =>
+    {
+        await ConnectAsync(clipboardPermitted: true, expiresIn: 1.5);
+        _service.HasPeerForTest.Should().BeTrue();
+
+        await UntilEndedAsync();
+
+        _service.Permissions.SeeScreen.Should().BeFalse();
+        _service.Permissions.AccessClipboard.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task A_new_end_replaces_the_old_one() => WithAppAsync(async () =>
+    {
+        await ConnectAsync(clipboardPermitted: true, expiresIn: 1.5);
+
+        await UpdateAsync(Permissions(clipboard: true, expiresIn: 3600));
+        await Task.Delay(2000);
+        _service.HasPeerForTest.Should().BeTrue();
+
+        await UpdateAsync(Permissions(clipboard: true, expiresIn: 0));
+        await UntilEndedAsync();
+    });
+
+    [Fact]
+    public Task The_session_ends_when_the_screen_may_no_longer_be_seen() => WithAppAsync(async () =>
+    {
+        await ConnectAsync(clipboardPermitted: true);
+
+        await UpdateAsync(Permissions(clipboard: false, screen: false));
+
+        _service.HasPeerForTest.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task A_change_for_somebody_else_does_not_count() => WithAppAsync(async () =>
+    {
+        var channel = await ConnectAsync(clipboardPermitted: false);
+
+        await UpdateAsync(Permissions(clipboard: true), recipient: "other");
+        _watcher.Raise("secret");
+        await CatchUpAsync(channel);
+        await UpdateAsync(Permissions(clipboard: false, screen: false), recipient: "other");
+
+        Texts().Should().BeEmpty();
+        _service.HasPeerForTest.Should().BeTrue();
+    });
+
+    [Fact]
+    public Task An_offer_without_the_permission_for_the_screen_gets_no_session() => WithAppAsync(async () =>
+    {
+        await _viewer.createDataChannel("clipboard");
+        var offer = _viewer.createOffer();
+        await _viewer.setLocalDescription(offer);
+
+        await _service.HandleOfferAsync(offer.sdp, Permissions(clipboard: false, screen: false));
+
+        _service.HasPeerForTest.Should().BeFalse();
+        _answer.Task.IsCompleted.Should().BeFalse();
     });
 }
