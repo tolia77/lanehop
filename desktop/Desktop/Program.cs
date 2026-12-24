@@ -20,9 +20,10 @@ class Program
         using var instance = PlatformServices.CreateSingleInstance(new LogService());
         if (!ShouldStart(instance, args)) return 0;
 
-        var services = AppServices.Build();
-        return args.Contains(WindowlessRun.Argument)
-            ? RunWithoutWindow(services, instance)
+        var mode = WindowlessRun.ModeFor(args);
+        var services = AppServices.Build(mode);
+        return WindowlessRun.IsRequested(args)
+            ? RunWithoutWindow(services, instance, mode)
             : BuildAvaloniaApp(services, instance).StartWithClassicDesktopLifetime(args);
     }
 
@@ -31,18 +32,18 @@ class Program
         if (instance.TryClaim()) return true;
 
         // These launches, such as autostart, have no window to show.
-        if (!args.Contains("--minimized") && !args.Contains(WindowlessRun.Argument)) instance.ActivateRunningCopy();
+        if (!args.Contains("--minimized") && !WindowlessRun.IsRequested(args)) instance.ActivateRunningCopy();
         return false;
     }
 
-    private static int RunWithoutWindow(IServiceProvider services, ISingleInstance instance)
+    private static int RunWithoutWindow(IServiceProvider services, ISingleInstance instance, HostMode mode)
     {
         var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var signals = new ExitSignals(_ => stop.TrySetResult());
 
         // On a worker thread: this one is set up for a window, and nothing serves its messages here.
         return Task.Run(() => WindowlessRun.RunAsync(
-            services.GetRequiredService<DeviceHost>(), instance, services.GetRequiredService<LogService>(), stop.Task))
+            services.GetRequiredService<DeviceHost>(), instance, services.GetRequiredService<LogService>(), stop.Task, mode))
             .GetAwaiter().GetResult();
     }
 

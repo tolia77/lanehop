@@ -8,6 +8,7 @@ using Desktop.Commands.Permissions;
 using Desktop.Commands.Power;
 using Desktop.Commands.Terminal;
 using Desktop.Commands.WebRtc;
+using Desktop.Host;
 using Desktop.Models;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
@@ -42,6 +43,7 @@ public class CommandDispatcher : IDisposable
     internal WebRtcService WebRtcForTest => _webRtcService;
     private readonly IDisplayBackend _display;
     private volatile bool _screenAvailable;
+    private readonly HostMode _mode;
 
     // File-transfer control-plane services. Constructed here so the
     // AllowlistService FileSystemWatcher lives for the whole process; PathCanonicalizer
@@ -61,8 +63,10 @@ public class CommandDispatcher : IDisposable
     private bool _disposed;
 
     /// <param name="createEncoder">Test seam: runs the video pipeline without the FFmpeg libraries.</param>
-    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IDisplayBackend display, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null, IAudioCaptureService? audioCapture = null, Func<Dictionary<string, string>, IVideoEncoder>? createEncoder = null)
+    /// <param name="mode">What may run at all; everything when null.</param>
+    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IDisplayBackend display, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null, IAudioCaptureService? audioCapture = null, Func<Dictionary<string, string>, IVideoEncoder>? createEncoder = null, HostMode? mode = null)
     {
+        _mode = mode ?? HostMode.UserSession;
         _jsonParser = jsonParser ?? throw new ArgumentNullException(nameof(jsonParser));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
@@ -97,8 +101,11 @@ public class CommandDispatcher : IDisposable
         // the new channels.
         Func<RTCDataChannel?> getFilesData = () => _webRtcService?.FilesDataChannel;
         Func<FilesCtlChannel?> getFilesCtl = () => _webRtcService?.FilesCtlChannel;
-        Func<IReadOnlyDictionary<string, Func<JsonElement, Task<object?>>>> filesHandlersFactory =
-            () => FilesCommandHandlers.Build(
+        // The permissions already refuse files in a mode without them. No handlers is a second
+        // barrier, for a handler that is missing from FilesPermissionMap.
+        Func<IReadOnlyDictionary<string, Func<JsonElement, Task<object?>>>>? filesHandlersFactory = !_mode.AllowsFiles
+            ? null
+            : () => FilesCommandHandlers.Build(
                 fileOps, registry, canonicalizer, _allowlist,
                 getFilesData, getFilesCtl, log);
 
@@ -107,7 +114,7 @@ public class CommandDispatcher : IDisposable
             var channelMessage = ActionCableProtocol.CreateChannelMessage(
                 JsonSerializer.Deserialize<JsonElement>(msg));
             await sender(channelMessage);
-        }, display, createEncoder ?? (options => new FFmpegVideoEncoder(options)), screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
+        }, display, createEncoder ?? (options => new FFmpegVideoEncoder(options)), screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture, _mode);
 
         _webRtcService.PermissionsChanged += ReleaseWithdrawnInput;
 
@@ -290,6 +297,12 @@ public class CommandDispatcher : IDisposable
             return;
         }
 
+        if (!_mode.Allows(request.Command))
+        {
+            await RefuseAsync(request);
+            return;
+        }
+
         if (!_commandFactories.TryGetValue(request.Command, out var factory))
         {
             _log.Warning($"CommandDispatcher: unsupported command '{request.Command}'");
@@ -343,6 +356,19 @@ public class CommandDispatcher : IDisposable
             int durationUs = (int)(sw.Elapsed.TotalMilliseconds * 1000);
             string redacted = RedactParams(request.Command, request.Payload);
             _log.Info($"command dispatch cmd={request.Command} outcome={outcome} durationUs={durationUs}{(redacted.Length > 0 ? " " + redacted : "")}");
+        }
+    }
+
+    /// <summary>Answers a command that the mode does not allow. Logs its name only, never its content.</summary>
+    private async Task RefuseAsync(BaseRequest request)
+    {
+        _log.Warning($"CommandDispatcher: '{request.Command}' refused, not allowed in {_mode} mode");
+        // The browser sends this one without an id and waits for a status instead.
+        if (request.Command == "audio.start") _webRtcService.RefuseAudio();
+        if (request.Id != null)
+        {
+            await SendResponseAsync(_jsonParser.SerializeError(
+                request.Id, $"Not available at the {_mode}: only the screen, mouse and keyboard work there"));
         }
     }
 

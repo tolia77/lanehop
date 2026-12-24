@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Desktop.Host;
 using Desktop.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,11 +11,11 @@ namespace Desktop.AppStart;
 /// <summary>What every start needs before the host can run, with or without a window.</summary>
 internal static class AppServices
 {
-    public static IServiceProvider Build()
+    public static IServiceProvider Build(HostMode mode)
     {
         // appsettings.json (+ Development overrides on Debug builds, + environment
         // variables) resolved once and handed to the container as a singleton.
-        var services = ServiceCollectionExtensions.BuildApplicationServices(AppConfig.Load());
+        var services = ServiceCollectionExtensions.BuildApplicationServices(AppConfig.Load(), mode);
 
         // Initialize FFmpeg for video encoding (uses system FFmpeg libraries)
         SIPSorceryMedia.FFmpeg.FFmpegInit.Initialise(
@@ -22,7 +23,7 @@ internal static class AppServices
             FindFFmpegLibPath());
 
         var log = services.GetRequiredService<LogService>();
-        log.Info("Starting up");
+        log.Info($"Starting up in {mode} mode");
 
         // Global safety net for unobserved Task exceptions — log and suppress
         // to prevent finalizer-thread crashes (.NET 6+ unobserved tasks throw by default).

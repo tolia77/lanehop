@@ -10,6 +10,7 @@ public class SecondLaunchTests
     [InlineData]
     [InlineData("--minimized")]
     [InlineData("--no-window")]
+    [InlineData("--login-screen")]
     public void The_first_copy_starts(params string[] args)
     {
         var instance = new Instance(isFirst: true);
@@ -30,6 +31,7 @@ public class SecondLaunchTests
     [Theory]
     [InlineData("--minimized")]
     [InlineData("--no-window")]
+    [InlineData("--login-screen")]
     public void A_second_copy_that_shows_no_window_only_exits(string argument)
     {
         var instance = new Instance(isFirst: false);

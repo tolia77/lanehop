@@ -20,6 +20,9 @@ namespace Desktop.Services.Audio;
 /// </summary>
 internal sealed class AudioStreamController : IDisposable
 {
+    private static readonly AudioCaptureStatus NotSupported =
+        AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported);
+
     private readonly IAudioCaptureService? _capture;
     private readonly LogService _log;
     private readonly Func<string, Task> _sendSignal;
@@ -128,7 +131,7 @@ internal sealed class AudioStreamController : IDisposable
         // current status. Sends happen outside _lock.
         if (enabled && _capture == null)
         {
-            SendStatus(AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported));
+            SendStatus(NotSupported);
         }
         else if (enabled && start is PumpStart.Rejected or PumpStart.Failed)
         {
@@ -143,6 +146,12 @@ internal sealed class AudioStreamController : IDisposable
             SendStatus(AudioCaptureStatus.Off);
         }
     }
+
+    /// <summary>
+    /// Answers an <c>audio.start</c> that is not allowed. Starts nothing and remembers nothing; the
+    /// browser asks again after a reconnect.
+    /// </summary>
+    public void RefuseStart() => SendStatus(NotSupported);
 
     /// <summary>
     /// D-07: audio resumes by itself after a reconnect if it was remembered enabled.
@@ -166,8 +175,7 @@ internal sealed class AudioStreamController : IDisposable
         // after the reconnect (R45-06).
         if (start != PumpStart.Started && _enabled)
         {
-            SendStatus(_capture?.Status
-                ?? AudioCaptureStatus.Unavailable(AudioUnavailableReason.NotSupported));
+            SendStatus(_capture?.Status ?? NotSupported);
         }
     }
 
@@ -246,8 +254,11 @@ internal sealed class AudioStreamController : IDisposable
     {
         lock (_statusLock)
         {
-            // While audio is being switched, the switch itself reports the new status.
-            if (_lastSendFailed && _enabled == (_lastStatus.State != AudioCaptureState.Off)) SendStatus(_lastStatus);
+            // While audio is being switched, the switch itself reports the new status. A refused
+            // start leaves audio off, so its status never matches the flag.
+            if (_lastSendFailed &&
+                (_lastStatus == NotSupported || _enabled == (_lastStatus.State != AudioCaptureState.Off)))
+                SendStatus(_lastStatus);
         }
     }
 

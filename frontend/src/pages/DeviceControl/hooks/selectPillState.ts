@@ -3,7 +3,7 @@ import type {
   ClipboardRefusalReason,
 } from "src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated";
 import type { CapabilityStatus } from "src/pages/DeviceControl/types";
-import { displayReasonKey } from "src/pages/DeviceControl/utils/displayReason";
+import { clipboardReasonKey } from "src/pages/DeviceControl/utils/displayReason";
 import type { ClipboardCapability } from "./useClipboardCapability";
 
 /**
@@ -77,7 +77,7 @@ export function selectPillState(input: SelectPillStateInput): PillStateResult {
   if (input.desktopStatus?.state === "unavailable") {
     return {
       state: "unavailable",
-      tooltipKey: `pill.tooltip.unavailable.${displayReasonKey(input.desktopStatus.reason)}`,
+      tooltipKey: `pill.tooltip.unavailable.${clipboardReasonKey(input.desktopStatus.reason)}`,
     };
   }
 

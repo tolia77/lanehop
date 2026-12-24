@@ -4,7 +4,7 @@ using FluentAssertions;
 
 namespace Desktop.Tests.Host;
 
-/// <summary>A start with <c>--no-window</c>: when it ends, and with which exit code.</summary>
+/// <summary>A start without a window: in which mode, when it ends, and with which exit code.</summary>
 public sealed class WindowlessRunTests
 {
     private sealed class Instance : ISingleInstance
@@ -20,12 +20,34 @@ public sealed class WindowlessRunTests
     private readonly TaskCompletionSource _stop = new();
 
     private Task<int> RunAsync(HostKit kit) =>
-        WindowlessRun.RunAsync(kit.Host, _instance, kit.Log, _stop.Task).WaitAsync(TimeSpan.FromSeconds(20));
+        WindowlessRun.RunAsync(kit.Host, _instance, kit.Log, _stop.Task, HostMode.UserSession).WaitAsync(TimeSpan.FromSeconds(20));
 
     private static void ShouldBeReleased(HostKit kit)
     {
         kit.Steps.All.Should().Contain("display");
         kit.Clipboard.Disposed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, false, "--minimized")]
+    [InlineData(true, false, "--no-window")]
+    [InlineData(true, true, "--login-screen")]
+    [InlineData(true, true, "--no-window", "--login-screen")]
+    public void The_arguments_decide_about_the_window_and_the_mode(bool windowless, bool loginScreen, params string[] args)
+    {
+        WindowlessRun.IsRequested(args).Should().Be(windowless);
+        WindowlessRun.ModeFor(args).Should().BeSameAs(loginScreen ? HostMode.LoginScreen : HostMode.UserSession);
+    }
+
+    [Fact]
+    public async Task The_mode_is_logged()
+    {
+        using var kit = new HostKit("ws://127.0.0.1:1/cable", signedIn: false);
+
+        await WindowlessRun.RunAsync(kit.Host, _instance, kit.Log, _stop.Task, HostMode.LoginScreen);
+
+        kit.Log.Snapshot().Should().Contain(l => l.Contains("without a window") && l.Contains("login screen mode"));
     }
 
     [Fact]

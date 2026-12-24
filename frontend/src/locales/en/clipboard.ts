@@ -28,6 +28,8 @@ export const clipboard = {
         unsupported_session:
           "The device is running a Wayland session, and Wayland is not supported yet",
         no_display: "No display was found on the device",
+        login_screen:
+          "The clipboard is not available until someone signs in to the device",
         error: "Something went wrong with the clipboard on the device",
       },
       disabled: "Desktop has clipboard sync turned off",

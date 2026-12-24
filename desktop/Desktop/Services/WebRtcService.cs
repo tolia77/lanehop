@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Desktop.Services.Audio;
+using Desktop.Host;
 using Desktop.Services.Clipboard;
 using Desktop.Services.Display;
 using Desktop.Services.Files;
@@ -132,6 +133,7 @@ public sealed class WebRtcService : IDisposable
     // ClipboardCtlChannel and FilesCtlChannel read this holder before
     // processing each inbound message.
     private readonly PeerPermissionsHolder _peerPermissions = new();
+    private readonly HostMode _mode;
     private readonly AccessEnd _accessEnd = new();
 
     /// <summary>
@@ -151,8 +153,8 @@ public sealed class WebRtcService : IDisposable
     public FilesCtlChannel? FilesCtlChannel => _filesCtl;
 
     /// <summary>
-    /// Live read-only view of the active peer's permissions. Returns
-    /// PeerPermissions.OwnerEquivalent before the first offer arrives.
+    /// Live read-only view of the active peer's permissions. Before the first offer arrives,
+    /// everything that the host's mode allows.
     /// </summary>
     public PeerPermissions Permissions => _peerPermissions.Current;
 
@@ -187,8 +189,10 @@ public sealed class WebRtcService : IDisposable
 
     internal bool HasPeerForTest => _pc is not null;
 
-    private void ApplyPermissions(PeerPermissions snapshot)
+    private void ApplyPermissions(PeerPermissions requested)
     {
+        // The only way into the holder, so the mode holds whatever the backend sends.
+        var snapshot = _mode.Limit(requested);
         _peerPermissions.Set(snapshot);
         _accessEnd.Set(snapshot.ExpiresIn, () => _ = ExpireAsync(snapshot));
         PermissionsChanged?.Invoke(snapshot);
@@ -231,9 +235,10 @@ public sealed class WebRtcService : IDisposable
         TransferRegistry? transferRegistry = null,
         ClipboardSyncService? clipboardSync = null,
         Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
-        IAudioCaptureService? audioCapture = null)
+        IAudioCaptureService? audioCapture = null,
+        HostMode? mode = null)
         : this(log, sendSignal, display, options => new FFmpegVideoEncoder(options), screenCapture, fileOps,
-            filesCommandHandlersFactory, transferRegistry, clipboardSync, fetchIceServers, audioCapture)
+            filesCommandHandlersFactory, transferRegistry, clipboardSync, fetchIceServers, audioCapture, mode)
     {
     }
 
@@ -249,12 +254,15 @@ public sealed class WebRtcService : IDisposable
         TransferRegistry? transferRegistry = null,
         ClipboardSyncService? clipboardSync = null,
         Func<Task<List<RTCIceServer>>>? fetchIceServers = null,
-        IAudioCaptureService? audioCapture = null)
+        IAudioCaptureService? audioCapture = null,
+        HostMode? mode = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _sendSignal = sendSignal ?? throw new ArgumentNullException(nameof(sendSignal));
         ArgumentNullException.ThrowIfNull(display);
         _createEncoder = createEncoder ?? throw new ArgumentNullException(nameof(createEncoder));
+        _mode = mode ?? HostMode.UserSession;
+        _peerPermissions.Set(_mode.Limit(_peerPermissions.Current));
         _screenCapture = screenCapture;
         _fileOps = fileOps;
         _fetchIceServers = fetchIceServers;
@@ -319,6 +327,9 @@ public sealed class WebRtcService : IDisposable
     /// Opus track itself is always on the peer connection (L-01). Survives reconnect (D-07).
     /// </summary>
     public void SetAudioEnabled(bool enabled) => _audio.SetEnabled(enabled);
+
+    /// <summary>Tells the browser that there is no sound, when the host's mode does not allow it.</summary>
+    public void RefuseAudio() => _audio.RefuseStart();
 
     public void SetTargetResolution(int resolution)
     {

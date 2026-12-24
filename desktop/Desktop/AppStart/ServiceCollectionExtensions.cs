@@ -16,7 +16,12 @@ namespace Desktop.AppStart;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceProvider BuildApplicationServices(AppConfig config)
+    public static IServiceProvider BuildApplicationServices(AppConfig config, HostMode mode) =>
+        BuildApplicationServices(config, mode, PlatformServices.Register);
+
+    /// <summary>Test seam: runs on a system without platform services of its own.</summary>
+    internal static ServiceProvider BuildApplicationServices(
+        AppConfig config, HostMode mode, Action<IServiceCollection> registerPlatform)
     {
         var services = new ServiceCollection();
 
@@ -42,7 +47,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ClipboardSyncService>();
 
         // Register platform-specific services
-        PlatformServices.Register(services);
+        registerPlatform(services);
+
+        // Replaces the real clipboard, which is then never created, so nothing can read it.
+        if (!mode.AllowsClipboard)
+            services.AddSingleton<ISystemClipboard>(_ => new UnavailableClipboard(UnavailableReason.LoginScreen));
 
         // D-08 hard rule: the fake audio source is a development/diagnostic opt-in ONLY,
         // gated behind an explicit config/env flag. It must never become an implicit
@@ -147,7 +156,7 @@ public static class ServiceCollectionExtensions
             var turnCreds = sp.GetRequiredService<TurnCredentialsService>();
             var audioCapture = sp.GetService<IAudioCaptureService>();
 
-            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture);
+            return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture, mode: mode);
         });
 
         // Owns the connection and everything behind it; windows only show its state

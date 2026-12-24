@@ -9,6 +9,9 @@ public enum UnavailableReason
 
     /// <summary>The monitor shows nothing now: asleep, switched off or removed. Usually temporary.</summary>
     NoPicture,
+
+    /// <summary>Withheld on purpose: nobody is signed in to the device yet.</summary>
+    LoginScreen,
     Error,
 }
 
@@ -36,6 +39,7 @@ public readonly record struct CapabilityStatus
         UnavailableReason.UnsupportedSession => "unsupported_session",
         UnavailableReason.NoDisplay => "no_display",
         UnavailableReason.NoPicture => "no_picture",
+        UnavailableReason.LoginScreen => "login_screen",
         _ => "error",
     };
 

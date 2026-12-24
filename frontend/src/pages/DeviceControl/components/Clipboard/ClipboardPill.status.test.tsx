@@ -139,17 +139,17 @@ describe("clipboard status on the pill", () => {
     await i18n.changeLanguage(language);
     show();
     await connect();
-    const titles = ["unsupported_session", "no_display", "error"].map((reason) => {
+    const titles = ["unsupported_session", "no_display", "login_screen", "error"].map((reason) => {
       report({ state: "unavailable", reason });
       return pill().title;
     });
-    expect(new Set(titles).size).toBe(3);
+    expect(new Set(titles).size).toBe(4);
     for (const title of titles) expect(title).not.toContain("pill.");
 
     // Unknown and missing reasons get the general text.
     for (const reason of ["gpu_on_fire", undefined]) {
       report({ state: "unavailable", reason });
-      expect(pill().title).toBe(titles[2]);
+      expect(pill().title).toBe(titles[3]);
     }
   });
 

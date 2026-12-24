@@ -21,7 +21,8 @@ internal sealed class HostKit : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
 
-    public HostKit(string cableUrl, bool signedIn = true, ITerminalService? terminal = null, string apiUrl = "http://127.0.0.1:1")
+    public HostKit(string cableUrl, bool signedIn = true, ITerminalService? terminal = null, string apiUrl = "http://127.0.0.1:1",
+        HostMode? mode = null)
     {
         Tokens.SignedIn = signedIn;
         Terminal = terminal ?? new RecordingTerminal(Steps);
@@ -33,11 +34,11 @@ internal sealed class HostKit : IDisposable
         var tracker = new InputStateTracker(Log);
         Dispatcher = new CommandDispatcher(
             new CommandJsonParser(), Log, WebSocket.SendAsync, Terminal, new ProcessService(Log),
-            new FakePowerService(), Display.Keyboard, Display.Mouse, tracker,
+            Power, Display.Keyboard, Display.Mouse, tracker,
             new AllowlistService(Log, Path.Combine(_dir, "allowlist.json")), Display,
             // Ends every offer before it needs FFmpeg; the status reports start before this.
             fetchIceServers: () => Task.FromException<List<RTCIceServer>>(new InvalidOperationException("no offer")),
-            audioCapture: Audio);
+            audioCapture: Audio, mode: mode);
         Clipboard.OnDispose = () => Steps.Add("clipboard");
         Host = new DeviceHost(auth, WebSocket, Dispatcher, Terminal, tracker, Display, Clipboard, Log, Audio);
     }
@@ -45,6 +46,7 @@ internal sealed class HostKit : IDisposable
     public LogService Log { get; } = TestLog.Create();
     public FakeTokens Tokens { get; } = new();
     public ITerminalService Terminal { get; }
+    public FakePowerService Power { get; } = new();
     public RecordingDisplay Display { get; }
     public RecordingAudio Audio { get; }
     public FakeClipboard Clipboard { get; } = new();

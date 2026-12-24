@@ -5,6 +5,8 @@
 //   - vitest.config.ts has `globals: false`, so describe/expect/it are explicit imports
 //     (mirrors useClipboardCapability.test.ts).
 import { describe, expect, it } from "vitest";
+import { clipboard as en } from "src/locales/en/clipboard";
+import { clipboard as uk } from "src/locales/uk/clipboard";
 import { selectPillState } from "./selectPillState";
 import type { SelectPillStateInput } from "./selectPillState";
 import type { ClipboardCapabilitiesEnvelope } from "src/pages/DeviceControl/services/clipboard/clipboardProtocol.generated";
@@ -60,6 +62,19 @@ describe("selectPillState precedence ladder", () => {
     );
     expect(r.state).toBe("unavailable");
     expect(r.tooltipKey).toBe("pill.tooltip.unavailable.no_display");
+  });
+
+  it.each([
+    ["login_screen", "login_screen"],
+    ["unsupported_session", "unsupported_session"],
+    ["added_later", "error"],
+    [undefined, "error"],
+  ])("rung 2: reason %s gets the text for %s", (reason, key) => {
+    const r = selectPillState(baseInput({ desktopStatus: { state: "unavailable", reason } }));
+    expect(r.state).toBe("unavailable");
+    expect(r.tooltipKey).toBe(`pill.tooltip.unavailable.${key}`);
+    expect(en.pill.tooltip.unavailable).toHaveProperty(key);
+    expect(uk.pill.tooltip.unavailable).toHaveProperty(key);
   });
 
   it("rung 2 falls through when the desktop's clipboard works", () => {

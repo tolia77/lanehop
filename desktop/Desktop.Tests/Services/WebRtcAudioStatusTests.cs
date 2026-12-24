@@ -268,6 +268,20 @@ public class WebRtcAudioStatusTests
         link.Received.AudioStatuses().Should().Equal(("capturing", (string?)null), ("off", (string?)null));
     }
 
+    [Fact]
+    public async Task A_refusal_starts_nothing_and_is_sent_again_if_it_did_not_get_out()
+    {
+        var link = new Link { Down = true };
+        using var service = Build(link, new ControllableCapture());
+        service.RefuseAudio();
+        link.Down = false;
+
+        await service.ResendFailedStatusAsync();
+
+        service.AudioEnabled.Should().BeFalse();
+        link.Received.AudioStatuses().Should().Equal(("unavailable", "not_supported"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
