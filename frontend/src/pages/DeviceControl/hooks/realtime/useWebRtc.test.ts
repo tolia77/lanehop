@@ -30,7 +30,10 @@ vi.mock("src/utils/logger", () => ({
   },
 }));
 
+import { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import { useWebRtc } from "./useWebRtc";
+
+const inputRouter = new InputRouter({ relay: () => {}, onAnswer: () => {} });
 
 // -----------------------------------------------------------------------
 // Suite
@@ -50,7 +53,7 @@ describe("useWebRtc (composer smoke test)", () => {
 
   it("returns the flat surface with all expected keys", () => {
     const sendMessage = vi.fn();
-    const { result } = renderHook(() => useWebRtc({ sendMessage }));
+    const { result } = renderHook(() => useWebRtc({ sendMessage, inputRouter }));
 
     const surface = result.current;
 
@@ -75,7 +78,7 @@ describe("useWebRtc (composer smoke test)", () => {
   });
 
   it("starts with audio off and reflects webrtc.audio_status", () => {
-    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn(), inputRouter }));
 
     expect(result.current.audioStatus).toEqual({ state: "off" });
 
@@ -93,7 +96,7 @@ describe("useWebRtc (composer smoke test)", () => {
   });
 
   it("resets audioStatus to off when the stream is stopped", () => {
-    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn(), inputRouter }));
 
     act(() => {
       result.current.handleSignalingMessage("webrtc.audio_status", { state: "capturing" });
@@ -111,7 +114,7 @@ describe("useWebRtc (composer smoke test)", () => {
     "%s forgets what the device reported before, and keeps its identity",
     (method) => {
       const sendMessage = vi.fn();
-      const { result } = renderHook(() => useWebRtc({ sendMessage }));
+      const { result } = renderHook(() => useWebRtc({ sendMessage, inputRouter }));
       const before = result.current[method];
       act(() => {
         result.current.handleSignalingMessage("webrtc.display_status", {
@@ -135,7 +138,7 @@ describe("useWebRtc (composer smoke test)", () => {
   );
 
   it("resetAudioStatus clears a stale desktop status back to off", () => {
-    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn() }));
+    const { result } = renderHook(() => useWebRtc({ sendMessage: vi.fn(), inputRouter }));
 
     act(() => {
       result.current.handleSignalingMessage("webrtc.audio_status", {

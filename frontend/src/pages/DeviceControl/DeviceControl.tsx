@@ -44,6 +44,8 @@ import ScenariosPanel from "./components/Scenarios/ScenariosPanel";
 import { TransferQueue } from "./services/transfer/TransferQueue";
 import { createRunUpload } from "./services/transfer/runUpload";
 import { createRunDownload } from "./services/transfer/runDownload";
+import { InputRouter, isInput } from "./services/input/InputRouter";
+import type { InputMessage } from "./services/input/InputRouter";
 import type { DownloadTransfer } from "./services/transfer/DownloadTransfer";
 
 interface CommandWebSocketProps {
@@ -115,6 +117,9 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     ((command: string, payload: Record<string, unknown>) => void) | null
   >(null);
 
+  // The same bridge for the answers to relayed input: the router below needs the socket.
+  const inputRouterRef = useRef<InputRouter | null>(null);
+
   // ActionCable consumer + the device command/signaling socket.
   const { consumer } = useCableConsumer(wsUrl, deviceId);
   const deviceSocket = useDeviceSocket(consumer, {
@@ -159,9 +164,21 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       },
       [setProcesses, setProcessesLoading],
     ),
+    onAnswer: useCallback((id: string) => inputRouterRef.current?.relayedAnswer(id), []),
   });
 
   const { connected } = deviceSocket;
+
+  // Decides for every mouse and keyboard command whether it goes over the data channel or the
+  // WebSocket. Both functions keep their identity for the life of the page.
+  const [inputRouter] = useState(
+    () =>
+      new InputRouter({
+        relay: deviceSocket.sendMessagePayload,
+        onAnswer: deviceSocket.handleAnswer,
+      }),
+  );
+  inputRouterRef.current = inputRouter;
 
   // Assistant conversation lives at page level, NOT inside AssistantPanel.
   // The panel unmounts on every right-pane switch (the right pane is a mutex);
@@ -232,7 +249,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     resetAudioStatus,
     displayStatus,
     clipboardStatus: desktopClipboardStatus,
-  } = useWebRtc({ sendMessage: webRtcSend });
+  } = useWebRtc({ sendMessage: webRtcSend, inputRouter });
 
   // Operator audio (Phase 47): toggle, volume/mute, indicator, reconnect
   // resume, and the session-exit audio.stop. Declared after useDeviceSocket on
@@ -466,7 +483,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       );
       return false;
     }
-    const msg: Record<string, unknown> = {
+    const msg: InputMessage = {
       command: action.type,
       payload: action.payload ?? {},
     };
@@ -474,7 +491,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       msg.id = action.id;
       deviceSocket.registerPendingCommand(action.id, action.type);
     }
-    deviceSocket.sendMessagePayload(msg);
+    if (isInput(action)) inputRouter.send(msg);
+    else deviceSocket.sendMessagePayload(msg);
     return true;
   };
   // sendSingleAction: the one way out for every command.

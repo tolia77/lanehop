@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProcessInfo } from "src/pages/DeviceControl/hooks/state/useTerminalSession";
 import type { CableConsumerLike } from "./useCableConsumer";
+import type { InputAnswer } from "src/pages/DeviceControl/services/input/InputRouter";
 import { frontendLogger } from "src/utils/logger";
 
 function stringifyResult(val: unknown): string {
@@ -47,6 +48,8 @@ export interface UseDeviceSocketCallbacks {
     command: string | undefined,
   ) => void;
   onProcessList: (procs: ProcessInfo[], id: string) => void;
+  /** Every answer that arrives over the WebSocket, also one without a result. */
+  onAnswer: (id: string) => void;
 }
 
 export interface UseDeviceSocketReturn {
@@ -54,6 +57,8 @@ export interface UseDeviceSocketReturn {
   sendMessage: (command: string, payload: Record<string, unknown>) => void;
   sendMessagePayload: (payloadObj: unknown) => void;
   registerPendingCommand: (id: string, type: string) => void;
+  /** Handles an answer that arrived on another way than the WebSocket. */
+  handleAnswer: (answer: InputAnswer) => void;
 }
 
 /**
@@ -67,7 +72,7 @@ export function useDeviceSocket(
   consumer: CableConsumerLike | null,
   callbacks: UseDeviceSocketCallbacks,
 ): UseDeviceSocketReturn {
-  const { onSignaling, onTerminalOutput, onCommandResult, onProcessList } = callbacks;
+  const { onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer } = callbacks;
 
   // Stale-closure ref mirrors so the router always calls the latest callbacks
   // without re-subscribing.
@@ -79,6 +84,9 @@ export function useDeviceSocket(
   useEffect(() => { onCommandResultRef.current = onCommandResult; }, [onCommandResult]);
   const onProcessListRef = useRef(onProcessList);
   useEffect(() => { onProcessListRef.current = onProcessList; }, [onProcessList]);
+
+  const onAnswerRef = useRef(onAnswer);
+  useEffect(() => { onAnswerRef.current = onAnswer; }, [onAnswer]);
 
   const pendingCommandsRef = useRef<Map<string, string>>(new Map());
   const subRef = useRef<CommandSubscription | null>(null);
@@ -166,7 +174,11 @@ export function useDeviceSocket(
             heartbeatInterval.current = null;
           }
         },
-        received: (data: unknown) => routeMessage(data),
+        received: (data: unknown) => {
+          routeMessage(data);
+          const { id, status } = (data ?? {}) as InnerMessage;
+          if (id && status) onAnswerRef.current(id);
+        },
       },
     ) as CommandSubscription;
     subRef.current = sub;
@@ -206,7 +218,13 @@ export function useDeviceSocket(
   }, []);
 
   return useMemo(
-    () => ({ connected, sendMessage, sendMessagePayload, registerPendingCommand }),
-    [connected, sendMessage, sendMessagePayload, registerPendingCommand],
+    () => ({
+      connected,
+      sendMessage,
+      sendMessagePayload,
+      registerPendingCommand,
+      handleAnswer: routeMessage,
+    }),
+    [connected, sendMessage, sendMessagePayload, registerPendingCommand, routeMessage],
   );
 }

@@ -22,6 +22,7 @@ vi.mock("src/utils/logger", () => ({
 import i18n from "i18next";
 import "src/i18n";
 import { useDeviceSocket } from "src/pages/DeviceControl/hooks/realtime/useDeviceSocket";
+import { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import { useWebRtc } from "src/pages/DeviceControl/hooks/realtime/useWebRtc";
 import {
   makeMockConsumer,
@@ -35,6 +36,7 @@ import {
 import ClipboardPill from "./ClipboardPill";
 
 const noop = () => {};
+const inputRouter = new InputRouter({ relay: noop, onAnswer: noop });
 const sendMessage = vi.fn();
 const togglePause = vi.fn();
 const NO_ACCESS = { canRead: false, canWrite: false, isSecureContext: false };
@@ -42,12 +44,13 @@ const FULL_ACCESS = { canRead: true, canWrite: true, isSecureContext: true };
 let rtc: ReturnType<typeof useWebRtc>;
 
 function Harness({ consumer, browserCaps }: { consumer: MockConsumer; browserCaps: typeof FULL_ACCESS }) {
-  rtc = useWebRtc({ sendMessage });
+  rtc = useWebRtc({ sendMessage, inputRouter });
   useDeviceSocket(consumer as never, {
     onSignaling: rtc.handleSignalingMessage,
     onTerminalOutput: noop,
     onCommandResult: noop,
     onProcessList: noop,
+    onAnswer: noop,
   });
   return (
     <ClipboardPill

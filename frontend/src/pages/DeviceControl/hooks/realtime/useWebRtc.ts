@@ -4,6 +4,7 @@ import type { AudioStatus, CapabilityStatus, DisplayStatus } from "src/pages/Dev
 import { FilesChannelClient } from "src/pages/DeviceControl/services/files/FilesChannelClient";
 import { FilesDataChannel } from "src/pages/DeviceControl/services/files/FilesDataChannel";
 import { ClipboardLoopGate } from "src/pages/DeviceControl/services/clipboard/clipboardLoopGate";
+import type { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import { useDataChannels } from "./useDataChannels";
 import { usePeerConnection, type UsePeerConnectionReturn } from "./usePeerConnection";
 import { useWebRtcSignaling } from "./useWebRtcSignaling";
@@ -17,6 +18,8 @@ export type WebRtcConnectionState =
 
 interface UseWebRtcOptions {
   sendMessage: (command: string, payload: Record<string, unknown>) => void;
+  /** Gets the `input` data channel of every connection. */
+  inputRouter: InputRouter;
 }
 
 export interface UseWebRtcReturn {
@@ -95,14 +98,14 @@ export interface UseWebRtcReturn {
  * Internal split:
  * - usePeerConnection: peer lifecycle, reconnect, video, stats
  * - useWebRtcSignaling: handleSignalingMessage
- * - useDataChannels: files + clipboard data-channel setup
+ * - useDataChannels: files + clipboard + input data-channel setup
  */
 const AUDIO_OFF: AudioStatus = { state: "off" };
 
-export function useWebRtc({ sendMessage }: UseWebRtcOptions): UseWebRtcReturn {
+export function useWebRtc({ sendMessage, inputRouter }: UseWebRtcOptions): UseWebRtcReturn {
   // Data channels owned by useDataChannels; provides setup/cleanup callbacks
   // for usePeerConnection to call during createPeerConnection / cleanupPeerConnection.
-  const dataChannels = useDataChannels();
+  const dataChannels = useDataChannels(inputRouter);
 
   // Peer connection lifecycle; calls setupDataChannels(pc) before createOffer
   // and cleanupDataChannels() before pc.close().

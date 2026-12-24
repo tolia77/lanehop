@@ -276,6 +276,91 @@ describe("DeviceControl", () => {
     expect(input()).toHaveLength(4);
   });
 
+  /** Starts the stream, and returns its input channel, confirmed if asked. */
+  const startStream = async (confirmed: boolean) => {
+    click(i18n.t("deviceControl:manual.quick.startStream"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const channel = lastStub()!.channels.input;
+    act(() => {
+      lastStub()!.emitConnectionState("connected");
+      channel.emitOpen();
+      if (confirmed) channel.emitMessage({ command: "input.ready" });
+    });
+    return channel;
+  };
+  const direct = (channel: { send: { mock: { calls: [string][] } } }) =>
+    channel.send.mock.calls.map(([text]) => JSON.parse(text) as Sent);
+
+  it("sends mouse and keyboard on the channel and everything else on the socket", async () => {
+    await open();
+    const channel = await startStream(true);
+    const layer = document.querySelector(".overlay")!;
+    const key = { key: "a", code: "KeyA", keyCode: 65 };
+    fireEvent.keyDown(layer, key);
+    fireEvent.keyUp(layer, key);
+    click("Manual");
+    click("Mouse");
+    click("Scroll Up");
+    click("Terminal");
+    click("Who Am I");
+
+    expect(direct(channel).map((m) => m.command)).toEqual([
+      "keyboard.keyDown", "keyboard.keyUp", "mouse.scroll",
+    ]);
+    expect(input()).toEqual([]);
+    expect(sent().at(-1)!.command).toBe("terminal.whoAmI");
+  });
+
+  it("keeps answers from the channel out of the terminal output and the toasts", async () => {
+    await open();
+    const channel = await startStream(true);
+    click("Manual");
+    click("Mouse");
+    click("Scroll Up");
+    click("Scroll Down");
+    const [first, second] = direct(channel);
+    act(() => {
+      channel.emitMessage({ id: first.id, status: "success", result: null });
+      channel.emitMessage({ id: second.id, status: "error", error: "input refused" });
+    });
+
+    click("Terminal");
+    expect(screen.queryByText(first.id, { exact: false })).toBeNull();
+    expect(screen.queryByText("null")).toBeNull();
+    expect(screen.queryByText(/input refused/)).toBeNull();
+  });
+
+  it("releases a key pressed over the socket there, and then moves to the channel", async () => {
+    await open();
+    const channel = await startStream(false);
+    const layer = document.querySelector(".overlay")!;
+    const shift = { key: "Shift", code: "ShiftLeft", keyCode: 16 };
+    fireEvent.keyDown(layer, shift);
+    act(() => channel.emitMessage({ command: "input.ready" }));
+    fireEvent.keyUp(layer, shift);
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(input()).toHaveLength(2);
+
+    receive({ id: sent().at(-1)!.id, status: "success" });
+    fireEvent.keyDown(layer, shift);
+    fireEvent.keyUp(layer, shift);
+
+    expect(direct(channel).map((m) => m.command)).toEqual(["keyboard.keyDown", "keyboard.keyUp"]);
+    expect(input()).toHaveLength(2);
+  });
+
+  it("goes on over the socket when the connection is lost", async () => {
+    await open();
+    const channel = await startStream(true);
+    act(() => lastStub()!.emitConnectionState("disconnected"));
+    click("Manual");
+    click("Mouse");
+    click("Scroll Up");
+
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(input()).toHaveLength(1);
+  });
+
   it("sends nothing at a loss when nothing is held", async () => {
     await open();
     reportScreen(NO_PICTURE);

@@ -7,10 +7,11 @@ import {
   createClipboardChannelHandle,
   type ClipboardChannelHandle,
 } from "src/pages/DeviceControl/services/clipboard/clipboardChannelHandle";
+import type { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import type React from "react";
 
 /**
- * Owns the files + clipboard data-channel refs, state, and setup/cleanup
+ * Owns the files + clipboard + input data-channel refs, state, and setup/cleanup
  * callbacks. Internal to useWebRtc. Provides setupDataChannels(pc) and
  * cleanupDataChannels() for usePeerConnection to call during
  * createPeerConnection / cleanupPeerConnection respectively.
@@ -40,7 +41,7 @@ export interface UseDataChannelsReturn {
   cleanupDataChannels: () => void;
 }
 
-export function useDataChannels(): UseDataChannelsReturn {
+export function useDataChannels(inputRouter: InputRouter): UseDataChannelsReturn {
   // files-ctl / files-data channels (created on this peer as offerer, BEFORE createOffer,
   // so they appear in the initial SDP offer's single SCTP m-section -- zero renegotiation).
   const filesCtlRef = useRef<RTCDataChannel | null>(null);
@@ -72,6 +73,7 @@ export function useDataChannels(): UseDataChannelsReturn {
   // listeners and reject pending requests.
   const cleanupDataChannels = useCallback(() => {
     frontendLogger.log('info', 'webrtc', 'data_channels_cleanup', {});
+    inputRouter.detach();
     filesClientRef.current?.dispose();
     filesClientRef.current = null;
     filesDataChannelRef.current?.dispose();
@@ -88,10 +90,10 @@ export function useDataChannels(): UseDataChannelsReturn {
     setFilesCtlOpen(false);
     delete (window as unknown as { __filesCtl?: FilesChannelClient })
       .__filesCtl;
-  }, []);
+  }, [inputRouter]);
 
   // Called by usePeerConnection inside createPeerConnection.
-  // Creates the two file-transfer data channels BEFORE createOffer so they
+  // Creates the file-transfer, clipboard and input data channels BEFORE createOffer so they
   // appear in the initial SDP offer's single SCTP m-section (frontend is the
   // offerer).
   //
@@ -180,8 +182,16 @@ export function useDataChannels(): UseDataChannelsReturn {
           err,
         );
       }
+
+      // Apart from the others, so that a failure of one leaves the rest working. Without this
+      // channel, input stays on the WebSocket.
+      try {
+        inputRouter.attach(pc.createDataChannel("input", { ordered: true }), pc);
+      } catch (err) {
+        console.error("[input] createDataChannel failed, input stays on the WebSocket:", err);
+      }
     },
-    [],
+    [inputRouter],
   );
 
   return {

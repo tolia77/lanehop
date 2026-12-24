@@ -20,7 +20,7 @@ hooks/
 │   ├── useWebRtc.ts                peer connection composer — returns flat UseWebRtcReturn (D-08)
 │   ├── usePeerConnection.ts        peer lifecycle sub-unit (D-09)
 │   ├── useWebRtcSignaling.ts       signaling sub-unit (D-09)
-│   ├── useDataChannels.ts          files + clipboard data-channel sub-unit (D-09)
+│   ├── useDataChannels.ts          files + clipboard + input data-channel sub-unit (D-09)
 │   ├── useClipboardSync.ts         clipboard RTCDataChannel sync; options-object signature
 │   ├── useFilesChannel.ts          derived files-channel status; documented exception (D-13)
 │   ├── useAssistantChannel.ts      AssistantChannel consumer subscription; options-object signature
@@ -52,6 +52,10 @@ hooks/
     ├── useRefusalToastThrottle.ts  throttled clipboard-refusal toast firing
     └── selectPillState.ts          pure selector (not a React hook) for clipboard pill state
 ```
+
+Mouse and keyboard commands leave through `services/input/InputRouter.ts`: over the `input` data
+channel once the device has confirmed it, otherwise over the WebSocket. `useDataChannels`
+gives it the channel, and `useDeviceSocket` handles the answers from both.
 
 ## Grouping Rules
 

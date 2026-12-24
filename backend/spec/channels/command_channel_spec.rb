@@ -57,6 +57,27 @@ RSpec.describe CommandChannel, type: :channel do
         perform :receive, { 'command' => 'keyboard.press', 'payload' => { 'key' => 'A' }, 'id' => '2' }
       end
 
+      it 'relays permitted input while another viewer holds the peer connection' do
+        pg = create(:permissions_group, user: owner, see_screen: true, access_mouse: true)
+        create(:device_share, user: shared_user, device: device, permissions_group: pg)
+        sent = []
+        allow(ActionCable.server).to receive(:broadcast) { |stream, message| sent << [ stream, message ] }
+
+        stub_connection current_user: owner, client_type: 'web', target_device: device
+        subscribe
+        perform :receive, { 'command' => 'webrtc.offer', 'payload' => { 'sdp' => 'v=0' }, 'id' => '1' }
+
+        stub_connection current_user: shared_user, client_type: 'web', target_device: device
+        subscribe
+        perform :receive, { 'command' => 'mouse.move', 'payload' => { 'X' => 1, 'Y' => 2 }, 'id' => '2' }
+        perform :receive, { 'command' => 'keyboard.keyDown', 'payload' => { 'Key' => 65 }, 'id' => '3' }
+
+        expect(sent.map { |stream, message| [ stream, message[:command] ] }).to eq(
+          [ [ "device_#{device.id}", 'webrtc.offer' ], [ "device_#{device.id}", 'mouse.move' ] ]
+        )
+        expect(sent.last.last).to include(from: shared_user.username, payload: { 'X' => 1, 'Y' => 2 })
+      end
+
       it 'allows audio.start based on see_screen permission' do
         pg = create(:permissions_group, user: owner, see_screen: true)
         create(:device_share, user: shared_user, device: device, permissions_group: pg)

@@ -21,6 +21,7 @@ vi.mock("src/utils/logger", () => ({
 import i18n from "i18next";
 import "src/i18n";
 import { useDeviceSocket } from "src/pages/DeviceControl/hooks/realtime/useDeviceSocket";
+import { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import { useWebRtc } from "src/pages/DeviceControl/hooks/realtime/useWebRtc";
 import {
   makeMockConsumer,
@@ -35,6 +36,7 @@ import type { PermissionsSubset } from "src/types";
 import MainContent from "./MainContent";
 
 const noop = () => {};
+const inputRouter = new InputRouter({ relay: noop, onAnswer: noop });
 const sendMessage = vi.fn();
 const addAction = vi.fn();
 const PERMISSIONS = {
@@ -56,12 +58,13 @@ function Harness({
   activeMode?: "interactive" | "manual";
   permissions?: PermissionsSubset;
 }) {
-  rtc = useWebRtc({ sendMessage });
+  rtc = useWebRtc({ sendMessage, inputRouter });
   useDeviceSocket(consumer as never, {
     onSignaling: rtc.handleSignalingMessage,
     onTerminalOutput: noop,
     onCommandResult: noop,
     onProcessList: noop,
+    onAnswer: noop,
   });
   return (
     <MainContent

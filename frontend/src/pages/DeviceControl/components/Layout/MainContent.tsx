@@ -339,7 +339,6 @@ const MainContent: React.FC<
       if (!hasKeyboard) return;
       e.preventDefault();
       const vk = mapToVirtualKey(e);
-      console.log("[keyboard] keyDown", { key: e.key, code: e.code, vk });
       if (typeof addAction === "function" && !disabled && vk) {
         addAction({ type: "keyboard.keyDown", payload: { Key: vk } });
       }
@@ -353,7 +352,6 @@ const MainContent: React.FC<
       if (!hasKeyboard) return;
       e.preventDefault();
       const vk = mapToVirtualKey(e);
-      console.log("[keyboard] keyUp", { key: e.key, code: e.code, vk });
       if (typeof addAction === "function" && !disabled && vk) {
         addAction({ type: "keyboard.keyUp", payload: { Key: vk } });
       }

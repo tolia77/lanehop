@@ -10,7 +10,9 @@
  * Members implemented are exactly those consumed by usePeerConnection.ts and
  * useWebRtcSignaling.ts (enumerated from source reads):
  *   methods:  addTransceiver, createOffer, setLocalDescription,
- *             setRemoteDescription, addIceCandidate, close
+ *             setRemoteDescription, addIceCandidate, close,
+ *             createDataChannel, addEventListener/removeEventListener
+ *             (connectionstatechange only)
  *   handlers: onicecandidate, ontrack, onconnectionstatechange, ondatachannel
  *   props:    connectionState (settable), remoteDescription (settable)
  *   static:   RTCRtpReceiver.getCapabilities (returns null by default)
@@ -28,6 +30,22 @@ export interface FakeTransceiver {
   setCodecPreferences: ReturnType<typeof vi.fn>;
 }
 
+/** One end of a data channel. Starts as "connecting", like a real one. */
+export interface ChannelStub {
+  label: string;
+  readyState: RTCDataChannelState;
+  binaryType: string;
+  send: ReturnType<typeof vi.fn<(data: string) => void>>;
+  close: ReturnType<typeof vi.fn>;
+  addEventListener: (type: string, listener: (event: unknown) => void) => void;
+  removeEventListener: (type: string, listener: (event: unknown) => void) => void;
+
+  // Test-only emit surface
+  emitOpen: () => void;
+  emitMessage: (message: unknown) => void;
+  emitClose: () => void;
+}
+
 export interface RtcStub {
   // Methods
   addTransceiver: ReturnType<typeof vi.fn>;
@@ -36,6 +54,12 @@ export interface RtcStub {
   setRemoteDescription: ReturnType<typeof vi.fn>;
   addIceCandidate: ReturnType<typeof vi.fn>;
   close: ReturnType<typeof vi.fn>;
+  createDataChannel: (label: string) => ChannelStub;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+
+  // Every channel created on this connection, by label
+  channels: Record<string, ChannelStub>;
 
   // Event handler slots
   onicecandidate: ((event: { candidate: RTCIceCandidate | null }) => void) | null;
@@ -62,6 +86,38 @@ export interface RtcStub {
 // Factory
 // ---------------------------------------------------------------------------
 
+export function makeChannelStub(label: string): ChannelStub {
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
+  const emit = (type: string, event: unknown = {}) =>
+    [...(listeners.get(type) ?? [])].forEach((listener) => listener(event));
+  const stub: ChannelStub = {
+    label,
+    readyState: "connecting",
+    binaryType: "blob",
+    send: vi.fn<(data: string) => void>(),
+    close: vi.fn(),
+    addEventListener(type, listener) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(listener);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    emitOpen() {
+      stub.readyState = "open";
+      emit("open");
+    },
+    emitMessage(message) {
+      emit("message", { data: typeof message === "string" ? message : JSON.stringify(message) });
+    },
+    emitClose() {
+      stub.readyState = "closed";
+      emit("close");
+    },
+  };
+  return stub;
+}
+
 /**
  * Create a fresh RtcStub. Most promise-returning methods resolve by default.
  * Make specific methods reject for rejection-path tests:
@@ -72,6 +128,8 @@ export function makeRtcStub(): RtcStub {
     setCodecPreferences: vi.fn(),
   };
 
+  const stateListeners = new Set<() => void>();
+
   const stub: RtcStub = {
     // --- methods ---
     addTransceiver: vi.fn(() => fakeTransceiver),
@@ -80,6 +138,16 @@ export function makeRtcStub(): RtcStub {
     setRemoteDescription: vi.fn(() => Promise.resolve()),
     addIceCandidate: vi.fn(() => Promise.resolve()),
     close: vi.fn(),
+    createDataChannel(label) {
+      return (stub.channels[label] = makeChannelStub(label));
+    },
+    addEventListener(type, listener) {
+      if (type === "connectionstatechange") stateListeners.add(listener);
+    },
+    removeEventListener(_type, listener) {
+      stateListeners.delete(listener);
+    },
+    channels: {},
 
     // --- handler slots ---
     onicecandidate: null,
@@ -102,6 +170,7 @@ export function makeRtcStub(): RtcStub {
     emitConnectionState(state: RTCPeerConnectionState) {
       stub.connectionState = state;
       stub.onconnectionstatechange?.();
+      [...stateListeners].forEach((listener) => listener());
     },
     emitDataChannel(channel: Partial<RTCDataChannel>) {
       stub.ondatachannel?.({ channel });

@@ -8,15 +8,17 @@ function setup(c: MockConsumer | null) {
   const onTerminalOutput = vi.fn();
   const onCommandResult = vi.fn();
   const onProcessList = vi.fn();
+  const onAnswer = vi.fn();
   const hook = renderHook(() =>
     useDeviceSocket(c as never, {
       onSignaling,
       onTerminalOutput,
       onCommandResult,
       onProcessList,
+      onAnswer,
     }),
   );
-  return { hook, onSignaling, onTerminalOutput, onCommandResult, onProcessList };
+  return { hook, onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer };
 }
 
 describe("useDeviceSocket (consumer)", () => {
@@ -126,6 +128,25 @@ describe("useDeviceSocket (consumer)", () => {
       act(() => c.emitReceived("CommandChannel", { id, status: "error", error: "late" }));
       expect(onCommandResult).toHaveBeenLastCalledWith(id, "error", "late", undefined);
     }
+  });
+
+  it("reports every answer by its id, with or without a result", () => {
+    const c = makeMockConsumer();
+    const { onAnswer } = setup(c);
+    act(() => {
+      c.emitReceived("CommandChannel", { id: "a", status: "success" });
+      c.emitReceived("CommandChannel", { id: "b", status: "error", error: "no" });
+      c.emitReceived("CommandChannel", { command: "terminal.output", payload: { data: "x" } });
+    });
+    expect(onAnswer.mock.calls).toEqual([["a"], ["b"]]);
+  });
+
+  it("handles an answer from another way like one from the socket, without reporting it", () => {
+    const { hook, onCommandResult, onAnswer } = setup(makeMockConsumer());
+    act(() => hook.result.current.registerPendingCommand("cmd-1", "mouse.move"));
+    act(() => hook.result.current.handleAnswer({ id: "cmd-1", status: "error", error: "refused" }));
+    expect(onCommandResult).toHaveBeenCalledExactlyOnceWith("cmd-1", "error", "refused", "mouse.move");
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 
   it("sends heartbeat every 15s while connected", () => {
