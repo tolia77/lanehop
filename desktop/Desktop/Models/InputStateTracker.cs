@@ -1,19 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Desktop.Services;
 using Desktop.Services.Interfaces;
 
 namespace Desktop.Models;
 
 /// <summary>
-/// Tracks currently held keyboard keys and mouse buttons.
+/// Tracks currently held keyboard keys and mouse buttons, and which source holds them.
 /// Releases them when the viewer no longer can: the connection or the picture is lost, or a
 /// permission is withdrawn. Thread-safe: that happens on other threads than command processing.
 /// </summary>
 public class InputStateTracker
 {
-    private readonly HashSet<ushort> _heldKeys = new();
-    private readonly HashSet<int> _heldButtons = new();
+    private readonly HashSet<(InputSource Source, ushort Item)> _heldKeys = new();
+    private readonly HashSet<(InputSource Source, int Item)> _heldButtons = new();
     private readonly object _lock = new();
     private readonly LogService _log;
 
@@ -25,42 +26,68 @@ public class InputStateTracker
     /// <summary>
     /// Presses a key. Pressed and recorded as one step, so that a release from another thread comes
     /// either before the press or after it, and never misses it. A press that fails is not recorded:
-    /// there is nothing to release.
+    /// there is nothing to release. The same step asks whether the source may still press, so that no
+    /// press follows the release at its end.
     /// </summary>
-    public void KeyDown(ushort vk, IKeyboardService keyboard)
+    /// <exception cref="InputRefusedException">The source has ended, or its viewer may not do this.</exception>
+    public void KeyDown(ushort vk, IKeyboardService keyboard, InputSource source)
     {
         lock (_lock)
         {
+            Require(source, "keyboard.keyDown");
             keyboard.KeyDown(vk);
-            _heldKeys.Add(vk);
+            _heldKeys.Add((source, vk));
         }
     }
 
-    public void KeyUp(ushort vk, IKeyboardService keyboard)
+    /// <summary>Releases a key, whoever pressed it.</summary>
+    /// <exception cref="InputRefusedException">See <see cref="KeyDown"/>.</exception>
+    public void KeyUp(ushort vk, IKeyboardService keyboard, InputSource source)
     {
         lock (_lock)
         {
-            _heldKeys.Remove(vk);
+            Require(source, "keyboard.keyUp");
+            _heldKeys.RemoveWhere(held => held.Item == vk);
             keyboard.KeyUp(vk);
         }
     }
 
     /// <summary>Presses a mouse button, as one step like <see cref="KeyDown"/>.</summary>
-    public void MouseDown(int button, IMouseService mouse)
+    public void MouseDown(int button, IMouseService mouse, InputSource source)
     {
         lock (_lock)
         {
+            Require(source, "mouse.down");
             mouse.MouseDown(button);
-            _heldButtons.Add(button);
+            _heldButtons.Add((source, button));
         }
     }
 
-    public void MouseUp(int button, IMouseService mouse)
+    /// <summary>Releases a mouse button, like <see cref="KeyUp"/>.</summary>
+    public void MouseUp(int button, IMouseService mouse, InputSource source)
     {
         lock (_lock)
         {
-            _heldButtons.Remove(button);
+            Require(source, "mouse.up");
+            _heldButtons.RemoveWhere(held => held.Item == button);
             mouse.MouseUp(button);
+        }
+    }
+
+    private static void Require(InputSource source, string command)
+    {
+        if (!source.Allows(command)) throw new InputRefusedException();
+    }
+
+    /// <summary>
+    /// Releases what one source holds. A key or button that another source holds too stays down.
+    /// </summary>
+    public void Release(InputSource source, IKeyboardService keyboard, IMouseService mouse)
+    {
+        lock (_lock)
+        {
+            Release(_heldKeys, keyboard.KeyUp, "keys", source);
+            Release(_heldButtons, mouse.MouseUp, "mouse buttons", source);
         }
     }
 
@@ -84,12 +111,16 @@ public class InputStateTracker
         lock (_lock) Release(_heldButtons, mouse.MouseUp, "mouse buttons");
     }
 
-    private void Release<T>(HashSet<T> held, Action<T> release, string what)
+    /// <param name="source">Whose; everybody's when null.</param>
+    private void Release<T>(
+        HashSet<(InputSource Source, T Item)> held, Action<T> release, string what, InputSource? source = null)
     {
-        if (held.Count == 0) return;
-        _log.Info($"InputStateTracker: releasing {held.Count} held {what}");
+        bool Ends((InputSource Source, T Item) h) => source is null || h.Source == source;
+        var items = held.Where(Ends).Select(h => h.Item).Distinct()
+            .Where(item => !held.Any(h => !Ends(h) && Equals(h.Item, item)));
+        if (items.Count() is > 0 and var count) _log.Info($"InputStateTracker: releasing {count} held {what}");
 
-        foreach (var item in held)
+        foreach (var item in items)
         {
             try
             {
@@ -101,6 +132,6 @@ public class InputStateTracker
             }
         }
 
-        held.Clear();
+        held.RemoveWhere(Ends);
     }
 }

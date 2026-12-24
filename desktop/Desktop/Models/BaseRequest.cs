@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Desktop.Models;
 
@@ -23,4 +24,8 @@ public class BaseRequest
     /// Undefined) for every other command -- consumers must handle that.
     /// </summary>
     public JsonElement Permissions { get; set; }
+
+    /// <summary>How the request arrived. Set by the receiver, never read from the message.</summary>
+    [JsonIgnore]
+    public InputSource Source { get; set; } = InputSource.Relayed;
 }

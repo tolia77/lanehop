@@ -166,7 +166,7 @@ public sealed class CommandDispatcherScreenLossTests : IDisposable
     public void A_failure_does_not_reach_the_other_listeners()
     {
         var tracker = new InputStateTracker(_log);
-        tracker.KeyDown(17, new FakeKeyboardService());
+        tracker.KeyDown(17, new FakeKeyboardService(), InputSource.Relayed);
         using var failing = Create(new DisruptiveKeyboard(tracker), tracker);
         int told = 0;
         _display.StatusChanged += () => told++;
@@ -213,7 +213,7 @@ public sealed class CommandDispatcherScreenLossTests : IDisposable
     /// <summary>Changes the held keys while they are being released, which the tracker does not survive.</summary>
     private sealed class DisruptiveKeyboard(InputStateTracker tracker) : IKeyboardService
     {
-        public void KeyUp(ushort vk) => tracker.KeyDown((ushort)(vk + 1), this);
+        public void KeyUp(ushort vk) => tracker.KeyDown((ushort)(vk + 1), this, InputSource.Relayed);
         public void KeyDown(ushort vk) { }
         public void Press(ushort vk, int holdMs = 30) { }
         public void TypeText(string text) { }

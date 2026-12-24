@@ -104,6 +104,7 @@ public sealed class DeviceHost
         _webSocket.MessageReceived += OnMessageReceived;
         _webSocket.Subscribed += OnSubscribed;
         _webSocket.SignInRejected += OnSignInRejected;
+        _dispatcher.DirectInputReceived += OnDirectInput;
     }
 
     public HostConnection Connection
@@ -119,6 +120,12 @@ public sealed class DeviceHost
 
     /// <summary>Raised after <see cref="Connection"/> changed, on any thread.</summary>
     public event Action? ConnectionChanged;
+
+    /// <summary>False from the start of a sign-out. What still waits then must not run.</summary>
+    private bool IsSignedIn
+    {
+        get { lock (_gate) return _started && !_signingOut; }
+    }
 
     /// <summary>
     /// Raised once the device is signed out and disconnected, on any thread. <see cref="Start"/>
@@ -172,6 +179,9 @@ public sealed class DeviceHost
         _log.Info($"DeviceHost: signing out ({reason})");
         try
         {
+            // Before the slow part, which waits for the backend. Can take a moment itself, and the
+            // caller may be a window.
+            await Task.Run(EndViewerSession);
             await _webSocket.DisconnectAsync();
             await _auth.LogoutAsync();
         }
@@ -189,10 +199,22 @@ public sealed class DeviceHost
         {
             // A sign-out ends the session itself, and may have done so already.
             if (_signingOut || !_started) return;
+            _signingOut = true; // no command runs from here on
         }
 
         _log.Warning("DeviceHost: the sign-in is no longer accepted");
+        EndViewerSession();
         EndSession(SignedOutReason.SignInRejected);
+    }
+
+    /// <summary>
+    /// A viewer connected directly would go on without the backend: with the picture, files,
+    /// clipboard and input.
+    /// </summary>
+    private void EndViewerSession()
+    {
+        Try("the viewer's session", _dispatcher.EndSession);
+        Try("held input", ReleaseHeldInput);
     }
 
     private void EndSession(SignedOutReason reason)
@@ -234,9 +256,10 @@ public sealed class DeviceHost
 
         // A failed attempt does not end the reconnecting.
         if (Connection != HostConnection.Reconnecting) SetConnection(HostConnection.Disconnected);
-        // The viewer can no longer stop or release anything.
+        // The viewers can no longer stop or release anything through the backend. One who is connected
+        // directly still releases their own input.
         Try("terminals after a disconnect", _terminal.DisposeAllSessions);
-        Try("held input after a disconnect", ReleaseHeldInput);
+        Try("held input after a disconnect", ReleaseRelayedInput);
     }
 
     private void OnStatusMessage(string message)
@@ -251,6 +274,12 @@ public sealed class DeviceHost
     {
         // Refused input never pressed anything, so there is nothing to release.
         if (_display.InputStatus.IsAvailable) _inputTracker.ReleaseAll(_display.Keyboard, _display.Mouse);
+    }
+
+    private void ReleaseRelayedInput()
+    {
+        if (_display.InputStatus.IsAvailable)
+            _inputTracker.Release(InputSource.Relayed, _display.Keyboard, _display.Mouse);
     }
 
     private void Try(string what, Action release)
@@ -318,6 +347,12 @@ public sealed class DeviceHost
     }
 
     /// <summary>
+    /// Joins the relayed input, so all of it runs one at a time. The dispatcher refuses what may not
+    /// run, in its turn: a permission can still be withdrawn while it waits.
+    /// </summary>
+    private void OnDirectInput(BaseRequest request) => _inputQueue.Writer.TryWrite(request);
+
+    /// <summary>
     /// Drains a command queue one at a time, in order. For input, serializing
     /// mouse/keyboard dispatch guarantees down→move→up execute in the sequence
     /// they were received (a faster handler can no longer overtake a slower one).
@@ -329,7 +364,7 @@ public sealed class DeviceHost
 
     private async Task HandleAsync(BaseRequest request)
     {
-        if (_stopping) return;
+        if (_stopping || !IsSignedIn) return;
         try { await _dispatcher.HandleRequestAsync(request); }
         catch (Exception ex) { _log.Error($"DeviceHost: command {request.Command} failed", ex); }
     }

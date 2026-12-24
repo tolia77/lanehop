@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Desktop.Services.Audio;
 using Desktop.Host;
+using Desktop.Models;
 using Desktop.Services.Clipboard;
 using Desktop.Services.Display;
 using Desktop.Services.Files;
@@ -127,6 +128,10 @@ public sealed class WebRtcService : IDisposable
     private ClipboardCtlChannel? _clipboardCtl;
     private ClipboardSyncService? _clipboardSync;
     private string? _clipboardOriginId;
+    // Mouse and keyboard straight from the viewer. The lock keeps a channel that arrives while its
+    // connection is being dropped from being taken for the next one.
+    private DirectInputChannel? _directInput;
+    private readonly object _directInputLock = new();
 
     // Active peer's permission snapshot. Seeded from the `permissions` field
     // of the inbound webrtc.offer envelope, refreshed by permissions.update.
@@ -186,6 +191,15 @@ public sealed class WebRtcService : IDisposable
 
     /// <summary>Raised with the new snapshot whenever the viewer's permissions are set.</summary>
     public event Action<PeerPermissions>? PermissionsChanged;
+
+    /// <summary>
+    /// Raised for everything that arrives on the viewer's input channel, in the order sent. Nothing
+    /// is checked yet: <see cref="BaseRequest.Source"/> tells what the viewer may do.
+    /// </summary>
+    public event Action<BaseRequest>? DirectInputReceived;
+
+    /// <summary>Raised when nothing more runs from a source, so what it holds has to be released.</summary>
+    public event Action<InputSource>? DirectInputEnded;
 
     internal bool HasPeerForTest => _pc is not null;
 
@@ -404,7 +418,8 @@ public sealed class WebRtcService : IDisposable
 
         var config = new RTCConfiguration { iceServers = iceServers };
 
-        _pc = new RTCPeerConnection(config);
+        var peer = new RTCPeerConnection(config);
+        _pc = peer;
 
         // Wrap everything after _pc allocation so any failure path
         // (setRemoteDescription, data-channel setup, setLocalDescription, SendSignalSafe)
@@ -489,6 +504,9 @@ public sealed class WebRtcService : IDisposable
                     rdc.onopen += () => _log.Info("clipboard: open");
                     rdc.onclose += () => _log.Info("clipboard: closed");
                     break;
+                case "input":
+                    TryStep("input.open", () => OpenDirectInput(peer, rdc));
+                    break;
                 default:
                     _log.Warning($"WebRtcService: unknown data channel label '{rdc.label}' -- ignoring");
                     break;
@@ -554,7 +572,6 @@ public sealed class WebRtcService : IDisposable
             _ = SendSignalSafe(System.Text.Json.JsonSerializer.Serialize(payload));
         };
 
-        var peer = _pc;
         peer.onconnectionstatechange += (state) =>
         {
             // A dropped peer keeps reporting while it shuts down, even "connected" again. Acting on
@@ -574,6 +591,12 @@ public sealed class WebRtcService : IDisposable
                      state == RTCPeerConnectionState.failed ||
                      state == RTCPeerConnectionState.closed)
             {
+                // First, because a key that stays down harms the user most.
+                TryStep("input.end", () =>
+                {
+                    if (state == RTCPeerConnectionState.disconnected) _directInput?.Interrupt();
+                    else _directInput?.Close();
+                });
                 TryStep("video.stop", () => StopCaptureLoop());
                 // The pump stops but the audio enable flag is deliberately
                 // preserved here (D-07) — only Stop()/Dispose() clear it.
@@ -624,6 +647,38 @@ public sealed class WebRtcService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes the viewer's input channel into use. Without a confirmation the browser keeps sending
+    /// input through the backend, which checks the permissions itself.
+    /// </summary>
+    private void OpenDirectInput(RTCPeerConnection peer, RTCDataChannel channel)
+    {
+        DirectInputChannel input;
+        lock (_directInputLock)
+        {
+            if (!ReferenceEquals(peer, _pc)) return;
+            if (_directInput is not null)
+            {
+                _log.Warning("input: ignored a second channel");
+                return;
+            }
+            // Missing permissions count as an owner's elsewhere. They have no viewer either.
+            if (string.IsNullOrEmpty(_peerPermissions.Current.ViewerId))
+            {
+                _log.Warning("input: not used, the backend did not say who connects");
+                return;
+            }
+
+            input = new DirectInputChannel(
+                channel, _log, () => _peerPermissions.Current,
+                request => DirectInputReceived?.Invoke(request),
+                source => DirectInputEnded?.Invoke(source));
+            _directInput = input;
+        }
+
+        input.Open();
+    }
+
     public void HandleIceCandidate(string candidate, string? sdpMid, ushort? sdpMLineIndex)
     {
         var iceCandidate = new RTCIceCandidateInit
@@ -661,6 +716,23 @@ public sealed class WebRtcService : IDisposable
         _audio.ResendFailedStatus();
         await _displayStatus.ResendFailedAsync();
         if (_clipboardStatus is not null) await _clipboardStatus.ResendFailedAsync();
+    }
+
+    /// <summary>
+    /// Ends the session at once, and again after a connection request in progress, which could still
+    /// start one. Returns after the first; never throws.
+    /// </summary>
+    public void EndSession()
+    {
+        TryStep("session.end", Stop);
+        _ = EndAfterOfferAsync(_offerLock.WaitAsync());
+    }
+
+    private async Task EndAfterOfferAsync(Task turn)
+    {
+        await turn;
+        try { if (_pc is not null) TryStep("session.end", Stop); }
+        finally { _offerLock.Release(); }
     }
 
     public void Stop()
@@ -1120,6 +1192,14 @@ public sealed class WebRtcService : IDisposable
         // First, so state changes raised from here on are recognised as coming from a dropped peer.
         var pc = _pc;
         _pc = null;
+
+        DirectInputChannel? directInput;
+        lock (_directInputLock)
+        {
+            directInput = _directInput;
+            _directInput = null;
+        }
+        TryStep("input.close", () => directInput?.Close());
 
         TryStep("video.stop", () => StopCaptureLoop(wait: true));
         TryStep("audio.disconnected", _audio.OnPeerDisconnected);

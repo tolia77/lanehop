@@ -117,6 +117,7 @@ public class CommandDispatcher : IDisposable
         }, display, createEncoder ?? (options => new FFmpegVideoEncoder(options)), screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture, _mode);
 
         _webRtcService.PermissionsChanged += ReleaseWithdrawnInput;
+        _webRtcService.DirectInputEnded += ReleaseInputOf;
 
         _display = display;
         _screenAvailable = display.ScreenStatus.IsAvailable;
@@ -128,12 +129,12 @@ public class CommandDispatcher : IDisposable
             { "keyboard.keyDown", req =>
             {
                 var args = _jsonParser.DeserializePayload<KeyPayload>(req.Payload);
-                return new KeyDownCommand(_keyboard, _inputTracker, args);
+                return new KeyDownCommand(_keyboard, _inputTracker, args, req.Source);
             }},
             { "keyboard.keyUp", req =>
             {
                 var args = _jsonParser.DeserializePayload<KeyPayload>(req.Payload);
-                return new KeyUpCommand(_keyboard, _inputTracker, args);
+                return new KeyUpCommand(_keyboard, _inputTracker, args, req.Source);
             }},
             { "keyboard.press", req =>
             {
@@ -155,12 +156,12 @@ public class CommandDispatcher : IDisposable
             { "mouse.down", req =>
             {
                 var args = _jsonParser.DeserializePayload<MouseButtonPayload>(req.Payload);
-                return new MouseDownCommand(_mouse, _inputTracker, args);
+                return new MouseDownCommand(_mouse, _inputTracker, args, req.Source);
             }},
             { "mouse.up", req =>
             {
                 var args = _jsonParser.DeserializePayload<MouseButtonPayload>(req.Payload);
-                return new MouseUpCommand(_mouse, _inputTracker, args);
+                return new MouseUpCommand(_mouse, _inputTracker, args, req.Source);
             }},
             { "mouse.scroll", req =>
             {
@@ -286,7 +287,7 @@ public class CommandDispatcher : IDisposable
 
     /// <summary>
     /// Handle a parsed request by creating and executing the corresponding command.
-    /// Sends the response back through the WebSocket channel.
+    /// Sends the response back the way the request came.
     /// Every dispatched command produces one structured timing log line.
     /// </summary>
     public async Task HandleRequestAsync(BaseRequest request)
@@ -294,6 +295,15 @@ public class CommandDispatcher : IDisposable
         if (request == null || string.IsNullOrEmpty(request.Command))
         {
             _log.Warning("CommandDispatcher: invalid request or missing command");
+            return;
+        }
+
+        // The backend has not seen this one, so its checks are made here. First of all, because what
+        // follows may already have an effect.
+        if (request.Source.IsDirect && RefusalOfDirect(request) is { } refusal)
+        {
+            _log.Warning($"CommandDispatcher: {NameForLog(request)} refused on the input channel");
+            if (request.Id != null) await SendResponseAsync(request, _jsonParser.SerializeError(request.Id, refusal));
             return;
         }
 
@@ -305,11 +315,11 @@ public class CommandDispatcher : IDisposable
 
         if (!_commandFactories.TryGetValue(request.Command, out var factory))
         {
-            _log.Warning($"CommandDispatcher: unsupported command '{request.Command}'");
+            _log.Warning($"CommandDispatcher: unsupported command {NameForLog(request)}");
             if (request.Id != null)
             {
                 var errorResponse = _jsonParser.SerializeError(request.Id, $"Unsupported command: {request.Command}");
-                await SendResponseAsync(errorResponse);
+                await SendResponseAsync(request, errorResponse);
             }
             return;
         }
@@ -326,7 +336,7 @@ public class CommandDispatcher : IDisposable
             if (request.Id != null)
             {
                 var responsePayload = _jsonParser.SerializeSuccess(request.Id, result);
-                await SendResponseAsync(responsePayload);
+                await SendResponseAsync(request, responsePayload);
             }
         }
         catch (DisplayUnavailableException ex)
@@ -337,17 +347,29 @@ public class CommandDispatcher : IDisposable
             if (request.Id != null)
             {
                 var errorResponse = _jsonParser.SerializeError(request.Id, ex.Message);
-                await SendResponseAsync(errorResponse);
+                await SendResponseAsync(request, errorResponse);
+            }
+        }
+        catch (InputRefusedException ex)
+        {
+            // The permission or the channel ended just before the press.
+            outcome = "refused";
+            if (request.Id != null)
+            {
+                var errorResponse = _jsonParser.SerializeError(request.Id, ex.Message);
+                await SendResponseAsync(request, errorResponse);
             }
         }
         catch (Exception ex)
         {
             outcome = "error";
-            _log.Error($"CommandDispatcher: error processing '{request.Command}'", ex);
+            // The message of a failed input command could quote what was typed.
+            if (IsInput(request.Command)) _log.Error($"CommandDispatcher: error processing '{request.Command}': {ex.GetType().Name}");
+            else _log.Error($"CommandDispatcher: error processing '{request.Command}'", ex);
             if (request.Id != null)
             {
                 var errorResponse = _jsonParser.SerializeError(request.Id, ex.Message);
-                await SendResponseAsync(errorResponse);
+                await SendResponseAsync(request, errorResponse);
             }
         }
         finally
@@ -359,6 +381,20 @@ public class CommandDispatcher : IDisposable
         }
     }
 
+    private static bool IsInput(string command) =>
+        command.StartsWith("mouse.", StringComparison.Ordinal) || command.StartsWith("keyboard.", StringComparison.Ordinal);
+
+    /// <summary>Why a command from an input channel may not run, for its sender; null when it may.</summary>
+    private static string? RefusalOfDirect(BaseRequest request)
+    {
+        if (!IsInput(request.Command)) return "Only mouse and keyboard commands run on the input channel";
+        return request.Source.Allows(request.Command) ? null : "Not permitted";
+    }
+
+    /// <summary>A viewer can write anything in place of a command, so only known names are logged.</summary>
+    private string NameForLog(BaseRequest request) =>
+        !request.Source.IsDirect || _commandFactories.ContainsKey(request.Command) ? $"'{request.Command}'" : "an unknown command";
+
     /// <summary>Answers a command that the mode does not allow. Logs its name only, never its content.</summary>
     private async Task RefuseAsync(BaseRequest request)
     {
@@ -367,7 +403,7 @@ public class CommandDispatcher : IDisposable
         if (request.Command == "audio.start") _webRtcService.RefuseAudio();
         if (request.Id != null)
         {
-            await SendResponseAsync(_jsonParser.SerializeError(
+            await SendResponseAsync(request, _jsonParser.SerializeError(
                 request.Id, $"Not available at the {_mode}: only the screen, mouse and keyboard work there"));
         }
     }
@@ -381,14 +417,9 @@ public class CommandDispatcher : IDisposable
     {
         try
         {
-            // Keyboard: log key name/code only (not text typed — typeText body is PII-adjacent)
+            // Keyboard: never the key. One after the other they spell what is typed.
             if (commandType is "keyboard.keyDown" or "keyboard.keyUp" or "keyboard.press")
-            {
-                if (payload.ValueKind == JsonValueKind.Object &&
-                    payload.TryGetProperty("key", out var keyEl))
-                    return $"key={keyEl.GetString()}";
                 return string.Empty;
-            }
 
             // keyboard.typeText: log only the byte length, never the text content
             if (commandType == "keyboard.typeText")
@@ -407,7 +438,7 @@ public class CommandDispatcher : IDisposable
             {
                 if (payload.ValueKind == JsonValueKind.Object &&
                     payload.TryGetProperty("button", out var btnEl))
-                    return $"button={btnEl.GetString()}";
+                    return $"button={btnEl.GetInt32()}";
                 return string.Empty;
             }
             if (commandType == "mouse.scroll")
@@ -455,8 +486,14 @@ public class CommandDispatcher : IDisposable
         }
     }
 
-    private async Task SendResponseAsync(string responsePayload)
+    private async Task SendResponseAsync(BaseRequest request, string responsePayload)
     {
+        if (request.Source.IsDirect)
+        {
+            request.Source.Answer(responsePayload);
+            return;
+        }
+
         try
         {
             var channelMessage = ActionCableProtocol.CreateChannelMessage(
@@ -489,6 +526,22 @@ public class CommandDispatcher : IDisposable
             _log.Error("CommandDispatcher: releasing held input failed", ex);
         }
     }
+
+    /// <summary>The viewer's input channel ended, so the release of what it holds never arrives.</summary>
+    private void ReleaseInputOf(InputSource source)
+    {
+        if (_display.InputStatus.IsAvailable) _inputTracker.Release(source, _keyboard, _mouse);
+    }
+
+    /// <summary>Raised for everything that arrives on a viewer's input channel, in the order sent.</summary>
+    public event Action<BaseRequest>? DirectInputReceived
+    {
+        add => _webRtcService.DirectInputReceived += value;
+        remove => _webRtcService.DirectInputReceived -= value;
+    }
+
+    /// <summary>Ends the running session with a viewer: picture, sound, files, clipboard and input.</summary>
+    public void EndSession() => _webRtcService.EndSession();
 
     /// <summary>
     /// The backend stops passing on what is no longer permitted, so the release of a key or button

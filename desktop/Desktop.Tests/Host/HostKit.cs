@@ -22,7 +22,7 @@ internal sealed class HostKit : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
 
     public HostKit(string cableUrl, bool signedIn = true, ITerminalService? terminal = null, string apiUrl = "http://127.0.0.1:1",
-        HostMode? mode = null)
+        HostMode? mode = null, bool acceptsOffers = false)
     {
         Tokens.SignedIn = signedIn;
         Terminal = terminal ?? new RecordingTerminal(Steps);
@@ -36,8 +36,10 @@ internal sealed class HostKit : IDisposable
             new CommandJsonParser(), Log, WebSocket.SendAsync, Terminal, new ProcessService(Log),
             Power, Display.Keyboard, Display.Mouse, tracker,
             new AllowlistService(Log, Path.Combine(_dir, "allowlist.json")), Display,
-            // Ends every offer before it needs FFmpeg; the status reports start before this.
-            fetchIceServers: () => Task.FromException<List<RTCIceServer>>(new InvalidOperationException("no offer")),
+            // Unless a test connects a viewer: ends every offer; the status reports start before this.
+            fetchIceServers: () => acceptsOffers
+                ? Task.FromResult(new List<RTCIceServer>())
+                : Task.FromException<List<RTCIceServer>>(new InvalidOperationException("no offer")),
             audioCapture: Audio, mode: mode);
         Clipboard.OnDispose = () => Steps.Add("clipboard");
         Host = new DeviceHost(auth, WebSocket, Dispatcher, Terminal, tracker, Display, Clipboard, Log, Audio);
@@ -159,7 +161,15 @@ internal sealed class HostKit : IDisposable
             steps.Add($"pressed {vk}");
         }
 
-        public void TypeText(string text) { }
+        public void TypeText(string text)
+        {
+            lock (_typed) _typed.Append(text);
+            if (TypeFailure is not null) throw TypeFailure;
+        }
+
+        private readonly System.Text.StringBuilder _typed = new();
+        public string Typed { get { lock (_typed) return _typed.ToString(); } }
+        public Exception? TypeFailure { get; set; }
     }
 
     internal sealed class FakeTokens : ITokenStorageService

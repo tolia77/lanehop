@@ -156,7 +156,7 @@ internal class WindowsKeyboardService : IKeyboardService
         if (sent == 0)
         {
             int err = Marshal.GetLastWin32Error();
-            _log.Warning($"WindowsKeyboardService: SendInput failed. Win32Error={err}, vk=0x{vk:X2}, flags=0x{flags:X4}");
+            _log.Warning($"WindowsKeyboardService: SendInput failed. Win32Error={err}, flags=0x{flags:X4}");
         }
     }
 

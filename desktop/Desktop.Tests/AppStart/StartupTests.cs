@@ -238,7 +238,7 @@ public sealed class StartupTests : IDisposable
         {
             var display = services.GetRequiredService<IDisplayBackend>();
             keyboard = (FakeKeyboardService)display.Keyboard;
-            services.GetRequiredService<InputStateTracker>().KeyDown(0x10, keyboard);
+            services.GetRequiredService<InputStateTracker>().KeyDown(0x10, keyboard, InputSource.Relayed);
             // As App does.
             Application.Current!.ApplicationLifetime.Should().BeOfType<ClassicDesktopStyleApplicationLifetime>()
                 .Which.Exit += (_, _) => services.GetRequiredService<DeviceHost>().Shutdown();
@@ -301,9 +301,9 @@ public sealed class StartupTests : IDisposable
         {
             var tracker = services.GetRequiredService<InputStateTracker>();
             var display = services.GetRequiredService<IDisplayBackend>();
-            tracker.KeyDown(0x10, display.Keyboard);
-            tracker.KeyDown(0x41, display.Keyboard);
-            tracker.MouseDown(0, display.Mouse);
+            tracker.KeyDown(0x10, display.Keyboard, InputSource.Relayed);
+            tracker.KeyDown(0x41, display.Keyboard, InputSource.Relayed);
+            tracker.MouseDown(0, display.Mouse, InputSource.Relayed);
 
             Raise(services.GetRequiredService<WebSocketClient>(), nameof(WebSocketClient.ConnectionStatusChanged), false);
 

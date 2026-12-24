@@ -9,17 +9,19 @@ internal sealed class MouseUpCommand : IAppCommand
     private readonly IMouseService _mouse;
     private readonly InputStateTracker _tracker;
     private readonly MouseButtonPayload _args;
+    private readonly InputSource _source;
 
-    public MouseUpCommand(IMouseService mouse, InputStateTracker tracker, MouseButtonPayload args)
+    public MouseUpCommand(IMouseService mouse, InputStateTracker tracker, MouseButtonPayload args, InputSource source)
     {
         _mouse = mouse;
         _tracker = tracker;
         _args = args;
+        _source = source;
     }
 
     public Task<object?> ExecuteAsync()
     {
-        _tracker.MouseUp(_args.Button, _mouse);
+        _tracker.MouseUp(_args.Button, _mouse, _source);
         return Task.FromResult<object?>(null);
     }
 }

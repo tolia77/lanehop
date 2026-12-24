@@ -51,14 +51,14 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
     {
         if (!VkToKeysymMap.TryGetKeysym(vk, out var keysym))
         {
-            _log.Warning($"LinuxKeyboardService: Unmapped VK code: 0x{vk:X2}");
+            _log.Warning("LinuxKeyboardService: a key without a mapping was ignored");
             return;
         }
 
         var keycode = X11Interop.XKeysymToKeycode(_display, keysym);
         if (keycode == 0)
         {
-            _log.Warning($"LinuxKeyboardService: No keycode for keysym 0x{keysym:X4} (VK 0x{vk:X2})");
+            _log.Warning("LinuxKeyboardService: the keyboard layout has no key for this input"); // which one would be typed text
             return;
         }
 
@@ -70,14 +70,14 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
     {
         if (!VkToKeysymMap.TryGetKeysym(vk, out var keysym))
         {
-            _log.Warning($"LinuxKeyboardService: Unmapped VK code: 0x{vk:X2}");
+            _log.Warning("LinuxKeyboardService: a key without a mapping was ignored");
             return;
         }
 
         var keycode = X11Interop.XKeysymToKeycode(_display, keysym);
         if (keycode == 0)
         {
-            _log.Warning($"LinuxKeyboardService: No keycode for keysym 0x{keysym:X4} (VK 0x{vk:X2})");
+            _log.Warning("LinuxKeyboardService: the keyboard layout has no key for this input"); // which one would be typed text
             return;
         }
 
