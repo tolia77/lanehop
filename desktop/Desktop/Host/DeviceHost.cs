@@ -57,11 +57,12 @@ public sealed class DeviceHost
     // The receive path enqueues them synchronously (preserving order); a single
     // consumer drains FIFO. This prevents a fast mouse.up from overtaking a slow
     // mouse.down on the thread pool, which left the button stuck down (drag-on-tap).
-    private readonly Channel<BaseRequest> _inputQueue = NewQueue();
+    private readonly Channel<BaseRequest> _inputQueue = NewQueue<BaseRequest>();
 
     // Connection requests and permission changes run in the order received too: a change that
-    // overtook the request before it would be replaced by the older permissions in that request.
-    private readonly Channel<BaseRequest> _accessQueue = NewQueue();
+    // overtook the request before it would be replaced by the older permissions in that request. The
+    // suspension of a guest's input waits here too, so that no older change can lift it.
+    private readonly Channel<Func<Task>> _accessQueue = NewQueue<Func<Task>>();
 
     private readonly Task _inputLoop;
     private readonly Task _accessLoop;
@@ -95,14 +96,15 @@ public sealed class DeviceHost
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _audio = audio;
 
-        _inputLoop = Task.Run(() => ConsumeAsync(_inputQueue.Reader));
-        _accessLoop = Task.Run(() => ConsumeAsync(_accessQueue.Reader));
+        _inputLoop = Task.Run(() => ConsumeAsync(_inputQueue.Reader, HandleAsync));
+        _accessLoop = Task.Run(() => ConsumeAsync(_accessQueue.Reader, step => step()));
         _shutdown = new Lazy<Task>(() => Task.Run(ReleaseEverythingAsync));
 
         _webSocket.ConnectionStatusChanged += OnConnectionStatusChanged;
         _webSocket.StatusMessage += OnStatusMessage;
         _webSocket.MessageReceived += OnMessageReceived;
         _webSocket.Subscribed += OnSubscribed;
+        _webSocket.BackendSilent += SuspendGuestInput;
         _webSocket.SignInRejected += OnSignInRejected;
         _dispatcher.DirectInputReceived += OnDirectInput;
     }
@@ -250,6 +252,8 @@ public sealed class DeviceHost
 
         if (connected)
         {
+            // Whatever was announced while there was no connection never arrived.
+            SuspendGuestInput();
             SetConnection(HostConnection.Connected);
             return;
         }
@@ -268,7 +272,22 @@ public sealed class DeviceHost
         if (message.StartsWith("Reconnecting", StringComparison.Ordinal)) SetConnection(HostConnection.Reconnecting);
     }
 
-    private void OnSubscribed() => _ = _dispatcher.ResendFailedStatusAsync();
+    private void OnSubscribed()
+    {
+        _ = _dispatcher.ResendFailedStatusAsync();
+        // Behind the suspension that came with the connection.
+        _accessQueue.Writer.TryWrite(() => RunAsync("asking for permissions", _dispatcher.RequestSuspendedPermissionsAsync));
+    }
+
+    private void SuspendGuestInput() => _accessQueue.Writer.TryWrite(
+        () => RunAsync("suspending a guest's input", () => _dispatcher.SuspendGuestInputAsync(_auth.GetUserId())));
+
+    private async Task RunAsync(string what, Func<Task> step)
+    {
+        if (_stopping) return;
+        try { await step(); }
+        catch (Exception ex) { _log.Error($"DeviceHost: {what} failed", ex); }
+    }
 
     private void ReleaseHeldInput()
     {
@@ -338,7 +357,7 @@ public sealed class DeviceHost
         }
         else if (command is "webrtc.offer" or "permissions.update")
         {
-            _accessQueue.Writer.TryWrite(request);
+            _accessQueue.Writer.TryWrite(() => HandleAsync(request));
         }
         else
         {
@@ -353,13 +372,13 @@ public sealed class DeviceHost
     private void OnDirectInput(BaseRequest request) => _inputQueue.Writer.TryWrite(request);
 
     /// <summary>
-    /// Drains a command queue one at a time, in order. For input, serializing
+    /// Drains a queue one at a time, in order. For input, serializing
     /// mouse/keyboard dispatch guarantees down→move→up execute in the sequence
     /// they were received (a faster handler can no longer overtake a slower one).
     /// </summary>
-    private async Task ConsumeAsync(ChannelReader<BaseRequest> queue)
+    private static async Task ConsumeAsync<T>(ChannelReader<T> queue, Func<T, Task> run)
     {
-        await foreach (var request in queue.ReadAllAsync()) await HandleAsync(request);
+        await foreach (var item in queue.ReadAllAsync()) await run(item);
     }
 
     private async Task HandleAsync(BaseRequest request)
@@ -369,7 +388,7 @@ public sealed class DeviceHost
         catch (Exception ex) { _log.Error($"DeviceHost: command {request.Command} failed", ex); }
     }
 
-    private static Channel<BaseRequest> NewQueue() => Channel.CreateUnbounded<BaseRequest>(
+    private static Channel<T> NewQueue<T>() => Channel.CreateUnbounded<T>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
     /// <summary>

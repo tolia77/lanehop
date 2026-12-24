@@ -132,6 +132,9 @@ public sealed class WebRtcService : IDisposable
     // connection is being dropped from being taken for the next one.
     private DirectInputChannel? _directInput;
     private readonly object _directInputLock = new();
+    // While set, nothing runs from the input channel: the viewer is a guest, and what they may do now
+    // is unknown. Changed under _offerLock.
+    private volatile bool _directInputSuspended;
 
     // Active peer's permission snapshot. Seeded from the `permissions` field
     // of the inbound webrtc.offer envelope, refreshed by permissions.update.
@@ -180,6 +183,8 @@ public sealed class WebRtcService : IDisposable
             if (viewerId is not null && recipientId is not null && viewerId != recipientId) return;
 
             ApplyPermissions(snapshot with { ViewerId = viewerId });
+            // An update that names nobody can be about somebody else.
+            if (recipientId is not null) _directInputSuspended = false;
             // Without the viewer's id the change may be meant for somebody else.
             if (viewerId is not null && !snapshot.SeeScreen) EndAccess();
         }
@@ -187,6 +192,54 @@ public sealed class WebRtcService : IDisposable
         {
             _offerLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Stops a guest's input channel until their permissions arrive again, in an update or with a new
+    /// offer: without the backend nobody can say whether they changed. What the guest holds is
+    /// released. The picture, files and clipboard go on.
+    /// </summary>
+    /// <param name="ownerId">The owner of the device, who is left alone. Null when unknown.</param>
+    public async Task SuspendGuestInputAsync(string? ownerId)
+    {
+        await _offerLock.WaitAsync();
+        try
+        {
+            if (ownerId is not null && _peerPermissions.Current.ViewerId == ownerId) return;
+
+            _directInputSuspended = true; // before the interruption, which lets new input in
+            DirectInputChannel? input;
+            lock (_directInputLock) input = _directInput;
+            if (input is null) return;
+            _log.Info("WebRtcService: a guest's direct input is suspended until their permissions are known");
+            input.Interrupt();
+        }
+        finally
+        {
+            _offerLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Asks the backend for the permissions of a guest whose input is suspended. They come as a usual
+    /// update. Never throws; without an answer the input stays suspended.
+    /// </summary>
+    public async Task RequestSuspendedPermissionsAsync()
+    {
+        string? viewerId;
+        await _offerLock.WaitAsync();
+        try
+        {
+            viewerId = _peerPermissions.Current.ViewerId;
+            if (!_directInputSuspended || _pc is null || viewerId is null) return;
+        }
+        finally
+        {
+            _offerLock.Release();
+        }
+
+        await SendSignalSafe(JsonSerializer.Serialize(
+            new { command = "permissions.request", payload = new { viewer_id = viewerId } }));
     }
 
     /// <summary>Raised with the new snapshot whenever the viewer's permissions are set.</summary>
@@ -396,6 +449,7 @@ public sealed class WebRtcService : IDisposable
         _log.Info("WebRtcService: handling offer");
         CleanupPeerConnection();
         ApplyPermissions(ParsePermissionsSnapshot(permissions));
+        _directInputSuspended = false;
         if (!_peerPermissions.Current.SeeScreen)
         {
             _log.Warning("WebRtcService: offer refused, the viewer may not see the screen");
@@ -670,7 +724,7 @@ public sealed class WebRtcService : IDisposable
             }
 
             input = new DirectInputChannel(
-                channel, _log, () => _peerPermissions.Current,
+                channel, _log, () => _directInputSuspended ? PeerPermissions.None : _peerPermissions.Current,
                 request => DirectInputReceived?.Invoke(request),
                 source => DirectInputEnded?.Invoke(source));
             _directInput = input;

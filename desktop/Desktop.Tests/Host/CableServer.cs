@@ -14,6 +14,8 @@ internal sealed class CableServer : IDisposable
     private readonly HttpListener _listener = new();
     private readonly ConcurrentDictionary<Socket, bool> _live = new();
     private readonly BlockingCollection<JsonElement> _received = new();
+    private readonly SemaphoreSlim _sending = new(1, 1);
+    private readonly Timer _ping;
     private int _connections;
 
     public CableServer(int? port = null)
@@ -22,7 +24,11 @@ internal sealed class CableServer : IDisposable
         _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
         _listener.Start();
         _ = AcceptAsync();
+        _ping = new Timer(_ => _ = PingAsync(), null, PingInterval, PingInterval);
     }
+
+    /// <summary>More often than the real backend, so that tests can use a short silence limit.</summary>
+    private static readonly TimeSpan PingInterval = TimeSpan.FromMilliseconds(100);
 
     public int Port { get; }
     public string CableUrl => $"ws://127.0.0.1:{Port}/cable";
@@ -33,6 +39,10 @@ internal sealed class CableServer : IDisposable
 
     /// <summary>Whether a subscription is confirmed. Until then the real backend drops messages.</summary>
     public bool Confirms { get; set; } = true;
+    /// <summary>Whether the backend hangs: connections open and stay open, but nothing comes until it ends.</summary>
+    public bool Frozen { get; set; }
+    /// <summary>Whether new connections are refused.</summary>
+    public bool Down { get; set; }
     /// <summary>Whether connections are turned away as signed out.</summary>
     public bool RejectsSignIn { get; set; }
     /// <summary>The answer to every web API request.</summary>
@@ -55,13 +65,13 @@ internal sealed class CableServer : IDisposable
             try { context = await _listener.GetContextAsync(); }
             catch { return; }
 
-            if (context.Request.IsWebSocketRequest)
+            if (context.Request.IsWebSocketRequest && !Down)
             {
                 _ = ServeAsync(context);
                 continue;
             }
 
-            context.Response.StatusCode = (int)ApiStatus;
+            context.Response.StatusCode = Down ? 503 : (int)ApiStatus;
             context.Response.Close();
         }
     }
@@ -94,6 +104,7 @@ internal sealed class CableServer : IDisposable
                 using var message = JsonDocument.Parse(buffer.AsMemory(0, length));
                 if (message.RootElement.GetProperty("command").GetString() == "subscribe")
                 {
+                    while (Frozen) await Task.Delay(20);
                     if (Confirms) await SendAsync(socket, """{"type":"confirm_subscription"}""");
                 }
                 else
@@ -116,8 +127,22 @@ internal sealed class CableServer : IDisposable
         }
     }
 
-    private static Task SendAsync(Socket socket, string text) =>
-        socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default);
+    private async Task SendAsync(Socket socket, string text)
+    {
+        await _sending.WaitAsync();
+        try { await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default); }
+        finally { _sending.Release(); }
+    }
+
+    private async Task PingAsync()
+    {
+        foreach (var socket in _live.Keys)
+        {
+            if (Frozen) return;
+            try { await SendAsync(socket, """{"type":"ping","message":1}"""); }
+            catch { /* The device or the test closed the connection. */ }
+        }
+    }
 
     /// <summary>Sends the device a command, as the backend passes it on from a browser.</summary>
     public async Task CommandAsync(string command, object? payload = null, string? id = null, object? permissions = null)
@@ -127,9 +152,9 @@ internal sealed class CableServer : IDisposable
     }
 
     /// <summary>The next message from the device that matches; earlier ones are dropped.</summary>
-    public Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> matches) => Task.Run(() =>
+    public Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> matches, TimeSpan? limit = null) => Task.Run(() =>
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var timeout = new CancellationTokenSource(limit ?? TimeSpan.FromSeconds(10));
         while (true)
         {
             var message = _received.Take(timeout.Token);
@@ -146,6 +171,7 @@ internal sealed class CableServer : IDisposable
 
     public void Dispose()
     {
+        _ping.Dispose();
         foreach (var socket in _live.Keys) socket.Abort();
         _listener.Close();
     }

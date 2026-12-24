@@ -252,6 +252,47 @@ public sealed class DeviceHostTests
         status.GetProperty("payload").GetProperty("screen").GetProperty("reason").GetString().Should().Be("no_display");
     }
 
+    [Fact]
+    public async Task A_connection_that_falls_silent_is_replaced_although_nobody_closes_it()
+    {
+        using var server = new CableServer();
+        using var kit = new HostKit(server.CableUrl, silenceLimit: TimeSpan.FromSeconds(1));
+        var silences = 0;
+        kit.WebSocket.BackendSilent += () => silences++;
+        kit.Host.Start();
+        await kit.ConnectedAsync();
+        await Task.Delay(1500);
+        server.Connections.Should().Be(1, "pings count as messages");
+
+        server.Frozen = true;
+        await HostKit.UntilAsync(() => kit.Steps.All.Contains("terminals"), "dropped");
+        // The new connection brings no message at all.
+        await HostKit.UntilAsync(() => server.Connections == 3, "both dropped");
+        silences.Should().Be(1);
+
+        server.Frozen = false;
+        await HostKit.UntilAsync(
+            () => kit.Log.Snapshot().Count(l => l.Contains("subscription confirmed")) == 2, "subscribed again");
+        await server.CommandAsync("terminal.whoAmI", id: "1");
+        await server.ReceiveAsync(m => HasId(m, "1"));
+    }
+
+    [Fact]
+    public async Task A_connection_attempt_without_an_answer_is_given_up_and_repeated()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start(); // accepts, and never says anything
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var kit = new HostKit($"ws://127.0.0.1:{port}/cable", silenceLimit: TimeSpan.FromMilliseconds(300));
+        kit.Host.Start();
+
+        await HostKit.UntilAsync(() => kit.Log.Snapshot().Any(l => l.Contains("attempt 2")), "a second attempt");
+
+        listener.Stop();
+        using var server = new CableServer(port);
+        await kit.ConnectedAsync();
+    }
+
     // Exit
 
     [Fact]

@@ -21,10 +21,11 @@ namespace Desktop.Tests.Host;
 public sealed class DirectInputTests : IDisposable
 {
     private const string Secret = "do-not-log-this";
-    private static readonly object Owner = Permissions();
+    private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(2);
+    private static readonly object Owner = Permissions(viewer: "user"); // as in HostKit.FakeTokens
 
     private readonly CableServer _server = new();
-    private readonly RTCPeerConnection _viewer = new(null);
+    private RTCPeerConnection _viewer = new(null);
     private readonly ConcurrentQueue<JsonElement> _answers = new();
     private HostKit _kit = null!;
     private RTCDataChannel _input = null!;
@@ -38,9 +39,10 @@ public sealed class DirectInputTests : IDisposable
     }
 
     private static Dictionary<string, object?> Permissions(
-        bool mouse = true, bool keyboard = true, string? viewer = "viewer", double? expiresIn = null) => new()
+        bool mouse = true, bool keyboard = true, string? viewer = "viewer", double? expiresIn = null,
+        bool screen = true) => new()
     {
-        ["see_screen"] = true, ["access_mouse"] = mouse, ["access_keyboard"] = keyboard, ["access_terminal"] = true,
+        ["see_screen"] = screen, ["access_mouse"] = mouse, ["access_keyboard"] = keyboard, ["access_terminal"] = true,
         ["manage_power"] = true, ["viewer_id"] = viewer, ["expires_in"] = expiresIn,
     };
 
@@ -49,9 +51,11 @@ public sealed class DirectInputTests : IDisposable
     private string[] Keys => _kit.Steps.All.Where(s => char.IsDigit(s[^1])).ToArray();
 
     /// <summary>Connects the viewer. Returns once the device has the channel and, if expected, confirmed it.</summary>
-    private async Task ConnectAsync(object? permissions, HostMode? mode = null, bool confirmed = true)
+    private async Task ConnectAsync(object? permissions, HostMode? mode = null, bool confirmed = true,
+        TimeSpan? silenceLimit = null)
     {
-        _kit = new HostKit(_server.CableUrl, mode: mode, acceptsOffers: true, apiUrl: $"http://127.0.0.1:{_server.Port}");
+        _kit = new HostKit(_server.CableUrl, mode: mode, acceptsOffers: true, apiUrl: $"http://127.0.0.1:{_server.Port}",
+            silenceLimit: silenceLimit);
         // An answer sent before the subscription is confirmed would be lost.
         var subscribed = new TaskCompletionSource();
         _kit.WebSocket.Subscribed += () => subscribed.TrySetResult();
@@ -59,7 +63,12 @@ public sealed class DirectInputTests : IDisposable
         _kit.Dispatcher.DirectInputReceived += _ => Interlocked.Increment(ref _arrived);
         _kit.Host.Start();
         await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await OfferAsync(permissions, confirmed);
+    }
 
+    private async Task OfferAsync(object? permissions, bool confirmed = true)
+    {
+        var channels = Channels();
         _input = await _viewer.createDataChannel("input");
         _input.onmessage += (_, _, data) => _answers.Enqueue(JsonSerializer.Deserialize<JsonElement>(data));
         _viewer.onicecandidate += c =>
@@ -70,17 +79,26 @@ public sealed class DirectInputTests : IDisposable
         await _viewer.setLocalDescription(offer);
         await _server.CommandAsync("webrtc.offer", new { offer.sdp }, permissions: permissions);
 
-        var answered = false;
-        while (true)
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (_viewer.connectionState != RTCPeerConnectionState.connected)
         {
-            var message = await _server.ReceiveAsync(m => m.TryGetProperty("command", out var c)
-                && c.GetString() is "webrtc.answer" or "webrtc.ice_candidate");
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Never happened: the connection");
+            JsonElement message;
+            try
+            {
+                message = await _server.ReceiveAsync(m => m.TryGetProperty("command", out var c)
+                    && c.GetString() is "webrtc.answer" or "webrtc.ice_candidate", TimeSpan.FromMilliseconds(100));
+            }
+            catch (OperationCanceledException)
+            {
+                continue; // the last candidate may have come, and connecting takes longer
+            }
+
             var payload = message.GetProperty("payload");
             if (payload.TryGetProperty("sdp", out var sdp))
             {
                 _viewer.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = sdp.GetString() })
                     .Should().Be(SetDescriptionResultEnum.OK);
-                answered = true;
             }
             else
             {
@@ -89,14 +107,13 @@ public sealed class DirectInputTests : IDisposable
                     candidate = payload.GetProperty("candidate").GetString(), sdpMid = "0",
                 });
             }
-            if (answered && _viewer.iceConnectionState is RTCIceConnectionState.connected) break;
-            if (answered) await Task.Delay(100);
-            if (answered && _viewer.connectionState == RTCPeerConnectionState.connected) break;
         }
 
-        await HostKit.UntilAsync(() => _kit.Log.Snapshot().Any(l => l.Contains("ondatachannel label=input")), "the channel");
+        await HostKit.UntilAsync(() => Channels() > channels, "the channel");
         if (confirmed) await HostKit.UntilAsync(() => _answers.Any(IsReady), "the confirmation");
     }
+
+    private int Channels() => _kit.Log.Snapshot().Count(l => l.Contains("ondatachannel label=input"));
 
     private static bool IsReady(JsonElement message) =>
         message.TryGetProperty("command", out var command) && command.GetString() == "input.ready";
@@ -298,7 +315,7 @@ public sealed class DirectInputTests : IDisposable
     [InlineData(true)]
     public async Task A_withdrawn_or_expired_permission_stops_waiting_presses_and_releases_held_keys(bool expires)
     {
-        await ConnectAsync(expires ? Permissions(expiresIn: 4) : Owner);
+        await ConnectAsync(Permissions(expiresIn: expires ? 4 : null));
         Send("keyboard.keyDown", new { Key = 17 });
         await CatchUpAsync();
         using var release = await HoldQueueAsync();
@@ -460,6 +477,199 @@ public sealed class DirectInputTests : IDisposable
         Send("keyboard.keyUp", new { Key = 17 }, "own");
         Status(await AnswerAsync("own")).Should().Be("success");
         Keys.Should().Equal("down 17", "down 16", "up 16", "up 17");
+    }
+
+    // Without the backend
+
+    private Task UpdateAsync(string? recipient, object permissions) =>
+        _server.CommandAsync("permissions.update", new { recipient_user_id = recipient, permissions });
+
+    private async Task<string> StatusOfAsync(string command, object payload)
+    {
+        var id = Guid.NewGuid().ToString();
+        Send(command, payload, id);
+        return Status(await AnswerAsync(id));
+    }
+
+    private Task<string> ScrollAsync() => StatusOfAsync("mouse.scroll", new { Clicks = 1 });
+    private Task<string> PressAsync() => StatusOfAsync("keyboard.press", new { Key = 70, HoldMs = 1 });
+
+    /// <summary>Connects a guest and cuts the device off until the guest's input is refused.</summary>
+    private async Task CutOffGuestAsync()
+    {
+        await ConnectAsync(Permissions(), silenceLimit: SilenceLimit);
+        Send("keyboard.keyDown", new { Key = 17 });
+        await CatchUpAsync();
+        _server.Frozen = true;
+        await HostKit.UntilAsync(() => Keys.Contains("up 17"), "released");
+    }
+
+    /// <summary>Brings the backend back. Returns who the device asks about.</summary>
+    private async Task<string?> ReturnAsync()
+    {
+        _server.Frozen = false;
+        var request = await _server.ReceiveAsync(m =>
+            m.TryGetProperty("command", out var c) && c.GetString() == "permissions.request");
+        return request.GetProperty("payload").GetProperty("viewer_id").GetString();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_guest_is_stopped_once_the_backend_was_silent_for_too_long(bool connectionLost)
+    {
+        await ConnectAsync(Permissions(), silenceLimit: SilenceLimit);
+        Send("keyboard.keyDown", new { Key = 17 });
+        Send("mouse.down", new { Button = 0 });
+        await CatchUpAsync();
+
+        if (connectionLost)
+        {
+            _server.Down = true;
+            await _server.DropAsync();
+            await HostKit.UntilAsync(() => _kit.Host.Connection != HostConnection.Connected, "disconnected");
+        }
+        else
+        {
+            _server.Frozen = true;
+        }
+        (await ScrollAsync()).Should().Be("success");
+        Keys.Should().Equal("down 17");
+
+        await HostKit.UntilAsync(() => Keys.Contains("up 17"), "released");
+        (await PressAsync()).Should().Be("error");
+        (await ScrollAsync()).Should().Be("error");
+        Send("keyboard.press", new { Key = 71 });
+        (await ScrollAsync()).Should().Be("error");
+        Keys.Should().Equal("down 17", "up 17");
+        Mouse.MouseUpCalls.Should().Equal(0);
+        _kit.Dispatcher.WebRtcForTest.HasPeerForTest.Should().BeTrue();
+        _kit.Dispatcher.WebRtcForTest.Permissions.AccessClipboard.Should().BeFalse("nothing but input changes");
+        _kit.Dispatcher.WebRtcForTest.Permissions.SeeScreen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_guest_goes_on_through_a_short_silence()
+    {
+        await ConnectAsync(Permissions(), silenceLimit: SilenceLimit);
+        Send("keyboard.keyDown", new { Key = 17 });
+        await CatchUpAsync();
+
+        _server.Frozen = true;
+        await Task.Delay(SilenceLimit / 2);
+        _server.Frozen = false;
+        await Task.Delay(SilenceLimit);
+
+        (await ScrollAsync()).Should().Be("success");
+        Keys.Should().Equal("down 17");
+        _server.Connections.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_owner_goes_on_without_the_backend()
+    {
+        await ConnectAsync(Owner, silenceLimit: SilenceLimit);
+        Send("keyboard.keyDown", new { Key = 17 });
+        await CatchUpAsync();
+
+        _server.Frozen = true;
+        await HostKit.UntilAsync(() => _server.Connections == 2, "a new connection");
+
+        (await PressAsync()).Should().Be("success");
+        _server.Frozen = false;
+        await HostKit.UntilAsync(
+            () => _kit.Log.Snapshot().Count(l => l.Contains("subscription confirmed")) == 2, "subscribed again");
+        await _server.CommandAsync("mouse.scroll", new { clicks = 1 }, id: "back");
+        var asked = false;
+        await _server.ReceiveAsync(m =>
+        {
+            asked |= m.TryGetProperty("command", out var c) && c.GetString() == "permissions.request";
+            return m.TryGetProperty("id", out var id) && id.GetString() == "back";
+        });
+        asked.Should().BeFalse();
+        (await ScrollAsync()).Should().Be("success");
+        Keys.Should().Equal("down 17", "press 70", "pressed 70");
+    }
+
+    [Fact]
+    public async Task A_guest_goes_on_with_the_permissions_that_count_when_the_backend_is_back()
+    {
+        await CutOffGuestAsync();
+
+        (await ReturnAsync()).Should().Be("viewer");
+        (await ScrollAsync()).Should().Be("error");
+        await UpdateAsync("somebody else", Permissions());
+        await UpdateAsync(null, Permissions());
+        await _server.CommandAsync("webrtc.set_fps", new { fps = 30 }, id: "arrived");
+        await RelayedAnswerAsync("arrived");
+        await Task.Delay(100); // the updates run in a queue of their own
+        (await ScrollAsync()).Should().Be("error");
+
+        await UpdateAsync("viewer", Permissions(keyboard: false));
+        await HostKit.UntilAsync(() => !_kit.Dispatcher.WebRtcForTest.Permissions.AccessKeyboard, "updated");
+        await Task.Delay(100);
+        (await ScrollAsync()).Should().Be("success");
+        (await PressAsync()).Should().Be("error");
+        Keys.Should().Equal("down 17", "up 17");
+    }
+
+    [Fact]
+    public async Task A_guest_waits_for_the_permissions_after_a_short_loss_of_the_connection_too()
+    {
+        await ConnectAsync(Permissions());
+
+        await _server.DropAsync();
+
+        (await ReturnAsync()).Should().Be("viewer");
+        (await ScrollAsync()).Should().Be("error");
+        await UpdateAsync("viewer", Permissions());
+        await HostKit.UntilAsync(() => ScrollAsync().Result == "success", "accepted");
+    }
+
+    [Fact]
+    public async Task A_guest_whose_share_was_removed_meanwhile_is_disconnected()
+    {
+        await CutOffGuestAsync();
+        await ReturnAsync();
+
+        await UpdateAsync("viewer", Permissions(mouse: false, keyboard: false, screen: false));
+
+        await HostKit.UntilAsync(() => !_kit.Dispatcher.WebRtcForTest.HasPeerForTest, "the end of the session");
+    }
+
+    [Fact]
+    public async Task A_new_offer_brings_the_permissions_too()
+    {
+        await CutOffGuestAsync();
+        await ReturnAsync();
+        _viewer.Dispose();
+        _viewer = new RTCPeerConnection(null);
+        _answers.Clear();
+
+        await OfferAsync(Permissions());
+
+        (await ScrollAsync()).Should().Be("success");
+    }
+
+    [Fact]
+    public async Task An_older_change_that_still_waits_does_not_let_the_guest_go_on()
+    {
+        await ConnectAsync(Permissions(), silenceLimit: SilenceLimit);
+        var turn = (SemaphoreSlim)typeof(WebRtcService)
+            .GetField("_offerLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_kit.Dispatcher.WebRtcForTest)!;
+        await turn.WaitAsync();
+        await UpdateAsync("viewer", Permissions());
+        await _server.CommandAsync("webrtc.set_fps", new { fps = 30 }, id: "arrived");
+        await RelayedAnswerAsync("arrived");
+        var silent = new TaskCompletionSource();
+        _kit.WebSocket.BackendSilent += () => silent.TrySetResult();
+        _server.Frozen = true;
+        await silent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        turn.Release();
+
+        await HostKit.UntilAsync(() => _kit.Log.Snapshot().Any(l => l.Contains("input is suspended")), "suspended");
+        (await ScrollAsync()).Should().Be("error");
     }
 
     [Theory]

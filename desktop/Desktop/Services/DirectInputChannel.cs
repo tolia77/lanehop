@@ -52,8 +52,8 @@ internal sealed class DirectInputChannel
     }
 
     /// <summary>
-    /// Ends what was sent so far, because the viewer cannot be reached: held input is released and
-    /// waiting input dropped. The channel stays usable, since the connection can recover.
+    /// Ends what was sent so far, because the viewer cannot be reached or may not go on for now: held
+    /// input is released and waiting input dropped. The channel stays usable for when that is over.
     /// </summary>
     public void Interrupt() => EndSource(NewSource());
 

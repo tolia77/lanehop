@@ -36,6 +36,19 @@ public class WebSocketClient : IDisposable
     private readonly SemaphoreSlim _connectLock = new(1, 1);
     // The backend drops everything sent before it confirmed the subscription.
     private volatile bool _subscribed;
+    /// <summary>
+    /// The backend pings every 3 seconds, so after this long without a message it is out of reach,
+    /// also when the connection still looks open. One connection attempt takes no longer either.
+    /// </summary>
+    internal static readonly TimeSpan DefaultSilenceLimit = TimeSpan.FromSeconds(10);
+    private readonly TimeSpan _silenceLimit;
+    // Runs from the last message, whether or not there is a connection.
+    private readonly Timer _silenceTimer;
+    private readonly object _silenceLock = new();
+    private long _lastHeardAt;
+    private ClientWebSocket? _heardOn; // the connection of the last message; null once it fell silent
+    private ClientWebSocket? _silentWs; // nothing from it counts any more
+
     // Recurring application-level heartbeat. The backend CommandChannel's
     // "heartbeat" handler is the ONLY recurring writer of devices.last_active_at;
     // SweepStaleDevicesJob marks devices inactive after 60s of silence, so
@@ -58,6 +71,11 @@ public class WebSocketClient : IDisposable
     public event Action<string>? StatusMessage;
     /// <summary>Raised when the backend confirmed the subscription: from now on it gets our messages.</summary>
     public event Action? Subscribed;
+    /// <summary>
+    /// Raised once when nothing was heard from the backend for the silence limit, connected or not.
+    /// Handlers must be quick: what the backend sends next waits for them.
+    /// </summary>
+    public event Action? BackendSilent;
     /// <summary>Raised when the backend no longer accepts the sign-in. The client then stops trying.</summary>
     public event Action? SignInRejected;
 
@@ -65,13 +83,16 @@ public class WebSocketClient : IDisposable
         LogService log,
         string wsUrl,
         Func<Task<string?>> getAccessToken,
-        Func<Task<bool>> refreshTokens)
+        Func<Task<bool>> refreshTokens,
+        TimeSpan? silenceLimit = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _wsUrl = wsUrl;
         _getAccessToken = getAccessToken ?? throw new ArgumentNullException(nameof(getAccessToken));
         _refreshTokens = refreshTokens ?? throw new ArgumentNullException(nameof(refreshTokens));
         _reconnectionPolicy = new ReconnectionPolicy(_log);
+        _silenceLimit = silenceLimit ?? DefaultSilenceLimit;
+        _silenceTimer = new Timer(_ => OnSilence());
         StartResourceSampler();
     }
 
@@ -124,7 +145,17 @@ public class WebSocketClient : IDisposable
             var uri = new Uri($"{wsUrl}?access_token={Uri.EscapeDataString(token)}");
             _log.Info($"WebSocketClient.ConnectAsync: connecting to {wsUrl}");
 
-            await _ws.ConnectAsync(uri, _cts.Token);
+            // A backend that is out of reach may not even refuse.
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            attempt.CancelAfter(_silenceLimit);
+            try
+            {
+                await _ws.ConnectAsync(uri, attempt.Token);
+            }
+            catch (Exception) when (attempt.IsCancellationRequested && !_cts.IsCancellationRequested)
+            {
+                throw new TimeoutException($"no answer within {_silenceLimit.TotalSeconds} s");
+            }
 
             ConnectionStatusChanged?.Invoke(true);
             NotifyStatus("Connected");
@@ -164,27 +195,30 @@ public class WebSocketClient : IDisposable
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
     {
         var buffer = new byte[8192];
+        // Also ends a connection that never brings a message, which the silence timer does not see.
+        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            while (!ct.IsCancellationRequested)
             {
                 var sb = new StringBuilder();
                 WebSocketReceiveResult? result;
                 do
                 {
-                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    quiet.CancelAfter(_silenceLimit);
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), quiet.Token);
+                    quiet.CancelAfter(Timeout.InfiniteTimeSpan);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         _log.Info("WebSocketClient.ReceiveLoop: server sent close frame");
                         _log.Info("socket_disconnected reason=close_frame");
-                        ConnectionStatusChanged?.Invoke(false);
-                        if (!_intentionalDisconnect)
-                        {
-                            _ = HandleDisconnectAsync(reason: null)
-                                .ContinueWith(
-                                    t => _log.Error($"WebSocketClient.HandleDisconnect faulted: {t.Exception?.GetBaseException().Message}"),
-                                    TaskContinuationOptions.OnlyOnFaulted);
-                        }
+                        OnConnectionLost();
+                        return;
+                    }
+
+                    if (!Heard(ws))
+                    {
+                        OnFellSilent(ws);
                         return;
                     }
 
@@ -204,41 +238,96 @@ public class WebSocketClient : IDisposable
                 MessageReceived?.Invoke(text);
             }
         }
-        catch (OperationCanceledException)
-        {
-            _log.Info("WebSocketClient.ReceiveLoop: cancelled");
-        }
         catch (Exception) when (ct.IsCancellationRequested)
         {
             // We closed this connection ourselves; a new one may already be open.
             _log.Info("WebSocketClient.ReceiveLoop: closed");
         }
+        catch (Exception) when (quiet.IsCancellationRequested || IsSilent(ws))
+        {
+            OnFellSilent(ws);
+        }
         catch (WebSocketException ex) when (ex.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely)
         {
             _log.Warning($"WebSocketClient.ReceiveLoop: connection closed prematurely");
             _log.Info($"socket_disconnected reason=connection_closed_prematurely exType={ex.GetType().Name}");
-            ConnectionStatusChanged?.Invoke(false);
-            if (!_intentionalDisconnect)
-            {
-                _ = HandleDisconnectAsync(reason: null)
-                    .ContinueWith(
-                        t => _log.Error($"WebSocketClient.HandleDisconnect faulted: {t.Exception?.GetBaseException().Message}"),
-                        TaskContinuationOptions.OnlyOnFaulted);
-            }
+            OnConnectionLost();
         }
         catch (Exception ex)
         {
             _log.Error("WebSocketClient.ReceiveLoop", ex);
             _log.Info($"socket_disconnected reason=receive_error exType={ex.GetType().Name}");
-            ConnectionStatusChanged?.Invoke(false);
-            if (!_intentionalDisconnect)
-            {
-                _ = HandleDisconnectAsync(reason: null)
-                    .ContinueWith(
-                        t => _log.Error($"WebSocketClient.HandleDisconnect faulted: {t.Exception?.GetBaseException().Message}"),
-                        TaskContinuationOptions.OnlyOnFaulted);
-            }
+            OnConnectionLost();
         }
+    }
+
+    private void OnFellSilent(ClientWebSocket ws)
+    {
+        _log.Warning($"WebSocketClient.ReceiveLoop: nothing heard for {_silenceLimit.TotalSeconds} s, dropping the connection");
+        _log.Info("socket_disconnected reason=silence");
+        ws.Abort(); // closing it properly would wait for an answer
+        OnConnectionLost();
+    }
+
+    private void OnConnectionLost()
+    {
+        ConnectionStatusChanged?.Invoke(false);
+        if (_intentionalDisconnect) return;
+        _ = HandleDisconnectAsync(reason: null)
+            .ContinueWith(
+                t => _log.Error($"WebSocketClient.HandleDisconnect faulted: {t.Exception?.GetBaseException().Message}"),
+                TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>
+    /// Call for everything that arrives. False when the connection was already reported as silent:
+    /// what still arrives on it must not count, because the listeners were told that nothing does.
+    /// </summary>
+    private bool Heard(ClientWebSocket ws)
+    {
+        lock (_silenceLock)
+        {
+            if (ReferenceEquals(ws, _silentWs)) return false;
+            _heardOn = ws;
+            _lastHeardAt = Environment.TickCount64;
+            WatchSilence(_silenceLimit);
+            return true;
+        }
+    }
+
+    private bool IsSilent(ClientWebSocket ws)
+    {
+        lock (_silenceLock) return ReferenceEquals(ws, _silentWs);
+    }
+
+    private void OnSilence()
+    {
+        ClientWebSocket ws;
+        lock (_silenceLock)
+        {
+            if (_heardOn is null || _disposed) return;
+            // A message can arrive while this waits for the lock, and a timer can be early.
+            var left = _silenceLimit - TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastHeardAt);
+            if (left > TimeSpan.Zero)
+            {
+                WatchSilence(left);
+                return;
+            }
+
+            ws = _silentWs = _heardOn;
+            _heardOn = null;
+            // Under the lock, so that listeners hear of the silence before anything that ends it.
+            try { BackendSilent?.Invoke(); }
+            catch (Exception ex) { _log.Error("WebSocketClient: a listener of the silence failed", ex); }
+        }
+
+        ws.Abort(); // ends the receive loop, which reconnects; does nothing when already closed
+    }
+
+    private void WatchSilence(TimeSpan time)
+    {
+        try { _silenceTimer.Change(time, Timeout.InfiniteTimeSpan); }
+        catch (ObjectDisposedException) { } // the exit won
     }
 
     private void HandleControlMessage(ControlMessageResult control)
@@ -421,6 +510,7 @@ public class WebSocketClient : IDisposable
         _log.Info("WebSocketClient.DisconnectAsync called");
         try { _reconnectCts.Cancel(); } catch { }
         try { _cts.Cancel(); } catch { } // ends an attempt that holds the lock
+        lock (_silenceLock) _heardOn = null; // from now on silence is expected
 
         await _connectLock.WaitAsync();
         try { await CloseInternalAsync(); }
@@ -565,6 +655,7 @@ public class WebSocketClient : IDisposable
 
         StopHeartbeat();
         StopResourceSampler();
+        _silenceTimer.Dispose();
         try { _reconnectCts.Cancel(); } catch { }
         try { _reconnectCts.Dispose(); } catch { }
         try { _cts.Cancel(); } catch { }

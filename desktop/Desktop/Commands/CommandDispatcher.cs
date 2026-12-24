@@ -554,6 +554,14 @@ public class CommandDispatcher : IDisposable
         if (!permissions.AccessMouse) _inputTracker.ReleaseButtons(_mouse);
     }
 
+    /// <summary>
+    /// Stops the direct input of a viewer who is not the owner until their permissions are known again.
+    /// </summary>
+    public Task SuspendGuestInputAsync(string? ownerId) => _webRtcService.SuspendGuestInputAsync(ownerId);
+
+    /// <summary>Call once messages reach the backend again, after the suspension. Never throws.</summary>
+    public Task RequestSuspendedPermissionsAsync() => _webRtcService.RequestSuspendedPermissionsAsync();
+
     /// <summary>Call once messages reach the backend again. Never throws.</summary>
     public Task ResendFailedStatusAsync() => _webRtcService.ResendFailedStatusAsync();
 
