@@ -261,33 +261,39 @@ RSpec.describe ScenarioRunner do
 
   describe "aborts on DeviceShare revocation for non-owner" do
     let(:recipient) { create(:user) }
-    let!(:share) { create(:device_share, device: device, user: recipient) }
+    let(:permissions) { create(:permissions_group, user: owner, access_terminal: true) }
+    let!(:share) { create(:device_share, device: device, user: recipient, permissions_group: permissions) }
 
-    it "after step 1 succeeds, mid-run share revocation aborts the run before step 2 with done(access_revoked)" do
-      runner = runner_for(user_override: recipient)
+    {
+      "share revocation" => ->(example) { example.share.destroy! },
+      "withdrawal of terminal access" => ->(example) { example.permissions.update!(access_terminal: false) }
+    }.each do |change, revoke|
+      it "after step 1 succeeds, mid-run #{change} aborts the run before step 2 with done(access_revoked)" do
+        runner = runner_for(user_override: recipient)
 
-      call_count = 0
-      # Use a side_effect that revokes the share AFTER the first dispatch returns.
-      allow(CommandBridge).to receive(:dispatch) do
-        call_count += 1
-        DeviceShare.where(user_id: recipient.id, device_id: device.id).delete_all if call_count == 1
-        success_result
+        call_count = 0
+        # Use a side_effect that revokes access AFTER the first dispatch returns.
+        allow(CommandBridge).to receive(:dispatch) do
+          call_count += 1
+          revoke.call(self) if call_count == 1
+          success_result
+        end
+
+        runner.run
+
+        starts  = captured.select { |_, p| p[:type] == "tool_call_start" }
+        skipped = captured.select { |_, p| p[:type] == "scenario_step_skipped" }
+        dones   = captured.select { |_, p| p[:type] == "done" }
+
+        expect(starts.length).to eq(1)
+        expect(skipped.length).to eq(2)
+        expect(skipped.map { |_, p| p[:reason] }.uniq).to eq([ "access_revoked" ])
+        expect(dones.length).to eq(1)
+        expect(dones.first[1][:stop_reason]).to eq("access_revoked")
+
+        scenario_run.reload
+        expect(scenario_run.status).to eq("access_revoked")
       end
-
-      runner.run
-
-      starts  = captured.select { |_, p| p[:type] == "tool_call_start" }
-      skipped = captured.select { |_, p| p[:type] == "scenario_step_skipped" }
-      dones   = captured.select { |_, p| p[:type] == "done" }
-
-      expect(starts.length).to eq(1)
-      expect(skipped.length).to eq(2)
-      expect(skipped.map { |_, p| p[:reason] }.uniq).to eq([ "access_revoked" ])
-      expect(dones.length).to eq(1)
-      expect(dones.first[1][:stop_reason]).to eq("access_revoked")
-
-      scenario_run.reload
-      expect(scenario_run.status).to eq("access_revoked")
     end
   end
 

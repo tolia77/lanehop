@@ -19,7 +19,7 @@ require "securerandom"
 #   - Dispatches steps sequentially through CommandBridge.dispatch.
 #   - Re-evaluates CommandPolicy.evaluate at every step with the resolved
 #     device (TOCTOU defense-in-depth) and, for non-owner runs, re-checks
-#     DeviceShare.exists? before each step (mid-run revocation handling).
+#     their terminal access before each step (mid-run revocation handling).
 #   - Supports cooperative user_stopped halt at the next step boundary.
 #   - Wraps every raw result via ToolResultSanitiser.call and writes a
 #     scenario_run_steps row per step in real time — both dispatched and
@@ -103,8 +103,8 @@ class ScenarioRunner
           return
         end
 
-        # Mid-run DeviceShare re-check for non-owner runs.
-        if @device.user_id != @user.id && !DeviceShare.exists?(user_id: @user.id, device_id: @device.id)
+        # Mid-run re-check for non-owner runs: the share or its terminal access can be gone.
+        unless terminal_access?
           mark_remaining_skipped(idx, reason: "access_revoked")
           broadcast_done(:access_revoked, failed_step_index: idx)
           return
@@ -174,6 +174,14 @@ class ScenarioRunner
   end
 
   private
+
+  # Same rule as ScenarioRunChannel applies at the start of a run.
+  def terminal_access?
+    return true if @device.user_id == @user.id
+
+    share = DeviceShare.includes(:permissions_group).find_by(user_id: @user.id, device_id: @device.id)
+    !!share&.permissions_group&.access_terminal
+  end
 
   # Per-step dispatch.
   def dispatch_step(step, idx, verdict)
