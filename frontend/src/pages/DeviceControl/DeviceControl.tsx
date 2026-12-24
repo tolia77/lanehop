@@ -11,13 +11,14 @@ import { useGate } from "src/hooks/useGate";
 import UpgradeModal from "src/components/ui/UpgradeModal";
 import { getUserId } from "src/utils/auth";
 import { useToast } from "src/components/ui";
-import type { Mode, ProcessInfo } from "src/pages/DeviceControl/types";
+import type { CommandAction, Mode, ProcessInfo } from "src/pages/DeviceControl/types";
 import { devicesService } from "src/services/backend/devicesService";
 import { usePermissions } from "./hooks/state/usePermissions";
 import { useTerminalSession } from "./hooks/state/useTerminalSession";
 import { useStreamControls } from "./hooks/state/useStreamControls";
 import { useCableConsumer } from "./hooks/realtime/useCableConsumer";
 import { useDeviceSocket } from "./hooks/realtime/useDeviceSocket";
+import { useHeldInput } from "./hooks/useHeldInput";
 import { useWebRtc } from "./hooks/realtime/useWebRtc";
 import { prefetchIceServers } from "./hooks/realtime/usePeerConnection";
 import { useStreamStats } from "./hooks/realtime/useStreamStats";
@@ -456,18 +457,14 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // sendSingleAction: thin orchestrator combining permission gating (canSend),
-  // pending command registration (registerPendingCommand), and send.
-  const sendSingleAction = (action: {
-    id?: string;
-    type: string;
-    payload?: Record<string, unknown>;
-  }) => {
+  // Thin orchestrator combining permission gating (canSend), pending command
+  // registration (registerPendingCommand), and send. Returns false when blocked.
+  const sendIfPermitted = (action: CommandAction): boolean => {
     if (!canSend(action.type)) {
       console.warn(
         `Blocked command '${action.type}' due to insufficient permissions`,
       );
-      return;
+      return false;
     }
     const msg: Record<string, unknown> = {
       command: action.type,
@@ -478,7 +475,13 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       deviceSocket.registerPendingCommand(action.id, action.type);
     }
     deviceSocket.sendMessagePayload(msg);
+    return true;
   };
+  // sendSingleAction: the one way out for every command.
+  const sendSingleAction = useHeldInput({
+    send: sendIfPermitted,
+    screenUnavailable: displayStatus?.screen.state === "unavailable",
+  });
 
   const handleFpsChange = (fps: number) => {
     setCurrentFps(fps);

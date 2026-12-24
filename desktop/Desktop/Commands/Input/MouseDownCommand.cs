@@ -19,8 +19,7 @@ internal sealed class MouseDownCommand : IAppCommand
 
     public Task<object?> ExecuteAsync()
     {
-        _tracker.OnMouseDown(_args.Button);
-        _mouse.MouseDown(_args.Button);
+        _tracker.MouseDown(_args.Button, _mouse);
         return Task.FromResult<object?>(null);
     }
 }

@@ -19,8 +19,7 @@ internal sealed class KeyDownCommand : IAppCommand
 
     public Task<object?> ExecuteAsync()
     {
-        _tracker.OnKeyDown((ushort)_args.Key);
-        _keyboard.KeyDown((ushort)_args.Key);
+        _tracker.KeyDown((ushort)_args.Key, _keyboard);
         return Task.FromResult<object?>(null);
     }
 }

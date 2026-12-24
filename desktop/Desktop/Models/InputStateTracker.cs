@@ -7,8 +7,8 @@ namespace Desktop.Models;
 
 /// <summary>
 /// Tracks currently held keyboard keys and mouse buttons.
-/// On WebSocket disconnect, releases all held inputs to prevent stuck keys/buttons.
-/// Thread-safe: disconnect can occur on a different thread than command processing.
+/// Releases them when the viewer no longer can: the connection or the picture is lost, or a
+/// permission is withdrawn. Thread-safe: that happens on other threads than command processing.
 /// </summary>
 public class InputStateTracker
 {
@@ -22,80 +22,84 @@ public class InputStateTracker
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void OnKeyDown(ushort vk)
+    /// <summary>
+    /// Presses a key. Recorded and pressed as one step, so that a release from another thread comes
+    /// either before the press or after it, and never misses it.
+    /// </summary>
+    public void KeyDown(ushort vk, IKeyboardService keyboard)
     {
         lock (_lock)
         {
             _heldKeys.Add(vk);
+            keyboard.KeyDown(vk);
         }
     }
 
-    public void OnKeyUp(ushort vk)
+    public void KeyUp(ushort vk, IKeyboardService keyboard)
     {
         lock (_lock)
         {
             _heldKeys.Remove(vk);
+            keyboard.KeyUp(vk);
         }
     }
 
-    public void OnMouseDown(int button)
+    /// <summary>Presses a mouse button, as one step like <see cref="KeyDown"/>.</summary>
+    public void MouseDown(int button, IMouseService mouse)
     {
         lock (_lock)
         {
             _heldButtons.Add(button);
+            mouse.MouseDown(button);
         }
     }
 
-    public void OnMouseUp(int button)
+    public void MouseUp(int button, IMouseService mouse)
     {
         lock (_lock)
         {
             _heldButtons.Remove(button);
+            mouse.MouseUp(button);
         }
     }
 
     /// <summary>
-    /// Release all held keys and mouse buttons. Called on WebSocket disconnect
+    /// Release all held keys and mouse buttons. Called when the viewer can no longer release them,
     /// to prevent stuck inputs on the remote machine.
     /// </summary>
     public void ReleaseAll(IKeyboardService keyboard, IMouseService mouse)
     {
-        lock (_lock)
+        ReleaseKeys(keyboard);
+        ReleaseButtons(mouse);
+    }
+
+    public void ReleaseKeys(IKeyboardService keyboard)
+    {
+        lock (_lock) Release(_heldKeys, keyboard.KeyUp, "keys");
+    }
+
+    public void ReleaseButtons(IMouseService mouse)
+    {
+        lock (_lock) Release(_heldButtons, mouse.MouseUp, "mouse buttons");
+    }
+
+    private void Release<T>(HashSet<T> held, Action<T> release, string what)
+    {
+        if (held.Count == 0) return;
+        _log.Info($"InputStateTracker: releasing {held.Count} held {what}");
+
+        foreach (var item in held)
         {
-            var keyCount = _heldKeys.Count;
-            var buttonCount = _heldButtons.Count;
-
-            if (keyCount > 0 || buttonCount > 0)
+            try
             {
-                _log.Info($"InputStateTracker: releasing {keyCount} held keys and {buttonCount} held mouse buttons");
+                release(item);
             }
-
-            foreach (var vk in _heldKeys)
+            catch (Exception ex)
             {
-                try
-                {
-                    keyboard.KeyUp(vk);
-                }
-                catch (Exception ex)
-                {
-                    _log.Warning($"InputStateTracker: failed to release key 0x{vk:X2}: {ex.Message}");
-                }
+                _log.Warning($"InputStateTracker: failed to release one of the held {what} ({item}): {ex.Message}");
             }
-
-            foreach (var button in _heldButtons)
-            {
-                try
-                {
-                    mouse.MouseUp(button);
-                }
-                catch (Exception ex)
-                {
-                    _log.Warning($"InputStateTracker: failed to release mouse button {button}: {ex.Message}");
-                }
-            }
-
-            _heldKeys.Clear();
-            _heldButtons.Clear();
         }
+
+        held.Clear();
     }
 }

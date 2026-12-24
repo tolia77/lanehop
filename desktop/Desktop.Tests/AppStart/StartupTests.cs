@@ -230,13 +230,13 @@ public sealed class StartupTests : IDisposable
         await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (services, _) =>
         {
             var tracker = services.GetRequiredService<InputStateTracker>();
-            tracker.OnKeyDown(0x10);
-            tracker.OnKeyDown(0x41);
-            tracker.OnMouseDown(0);
+            var display = services.GetRequiredService<IDisplayBackend>();
+            tracker.KeyDown(0x10, display.Keyboard);
+            tracker.KeyDown(0x41, display.Keyboard);
+            tracker.MouseDown(0, display.Mouse);
 
             Raise(services.GetRequiredService<WebSocketClient>(), nameof(WebSocketClient.ConnectionStatusChanged), false);
 
-            var display = services.GetRequiredService<IDisplayBackend>();
             ((FakeKeyboardService)display.Keyboard).KeyUpCalls.Should().BeEquivalentTo(new ushort[] { 0x10, 0x41 });
             ((FakeMouseService)display.Mouse).MouseUpCalls.Should().Equal(0);
             return Task.CompletedTask;

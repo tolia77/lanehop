@@ -15,8 +15,11 @@ using Desktop.Services.Display;
 using Desktop.Services.Files;
 using Desktop.Services.Files.FilesProtocol;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Permissions;
 using Desktop.WebSocket;
 using SIPSorcery.Net;
+using SIPSorceryMedia.Abstractions;
+using SIPSorceryMedia.FFmpeg;
 
 namespace Desktop.Commands;
 
@@ -36,6 +39,7 @@ public class CommandDispatcher : IDisposable
     private readonly IMouseService _mouse;
     private readonly InputStateTracker _inputTracker;
     private readonly WebRtcService _webRtcService;
+    internal WebRtcService WebRtcForTest => _webRtcService;
     private readonly IDisplayBackend _display;
     private volatile bool _screenAvailable;
 
@@ -56,7 +60,8 @@ public class CommandDispatcher : IDisposable
 
     private bool _disposed;
 
-    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IDisplayBackend display, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null, IAudioCaptureService? audioCapture = null)
+    /// <param name="createEncoder">Test seam: runs the video pipeline without the FFmpeg libraries.</param>
+    public CommandDispatcher(CommandJsonParser jsonParser, LogService log, Func<string, Task> sender, ITerminalService terminal, ProcessService processService, IPowerService power, IKeyboardService keyboard, IMouseService mouse, InputStateTracker inputTracker, AllowlistService allowlist, IDisplayBackend display, IScreenCaptureService? screenCapture = null, ClipboardSyncService? clipboardSync = null, Func<Task<List<RTCIceServer>>>? fetchIceServers = null, IAudioCaptureService? audioCapture = null, Func<Dictionary<string, string>, IVideoEncoder>? createEncoder = null)
     {
         _jsonParser = jsonParser ?? throw new ArgumentNullException(nameof(jsonParser));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -102,7 +107,7 @@ public class CommandDispatcher : IDisposable
             var channelMessage = ActionCableProtocol.CreateChannelMessage(
                 JsonSerializer.Deserialize<JsonElement>(msg));
             await sender(channelMessage);
-        }, display, screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
+        }, display, createEncoder ?? (options => new FFmpegVideoEncoder(options)), screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
 
         _display = display;
         _screenAvailable = display.ScreenStatus.IsAvailable;
@@ -238,7 +243,7 @@ public class CommandDispatcher : IDisposable
                 {
                     perms = p;
                 }
-                return new PermissionsUpdateCommand(_webRtcService, perms);
+                return new PermissionsUpdateCommand(_webRtcService, perms, ReleaseWithdrawnInput);
             }},
             { "webrtc.ice_candidate", req =>
             {
@@ -433,8 +438,9 @@ public class CommandDispatcher : IDisposable
     }
 
     /// <summary>
-    /// The browser takes its input layer away when the screen is lost, so the release of a key or
-    /// button held at that moment never arrives.
+    /// The browser takes its input layer away when the screen is lost, so the viewer can no longer
+    /// release a held key or button. The browser releases them too, after its last press; this
+    /// covers the case that it cannot.
     /// </summary>
     private void OnDisplayStatusChanged()
     {
@@ -450,6 +456,17 @@ public class CommandDispatcher : IDisposable
         {
             _log.Error("CommandDispatcher: releasing held input failed", ex);
         }
+    }
+
+    /// <summary>
+    /// The backend stops passing on what is no longer permitted, so the release of a key or button
+    /// held at that moment never arrives.
+    /// </summary>
+    private void ReleaseWithdrawnInput(PeerPermissions permissions)
+    {
+        if (!_display.InputStatus.IsAvailable) return;
+        if (!permissions.AccessKeyboard) _inputTracker.ReleaseKeys(_keyboard);
+        if (!permissions.AccessMouse) _inputTracker.ReleaseButtons(_mouse);
     }
 
     public void Dispose()

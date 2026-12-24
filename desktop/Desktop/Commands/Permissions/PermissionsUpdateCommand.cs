@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Desktop.Services;
@@ -17,17 +18,22 @@ public sealed class PermissionsUpdateCommand : IAppCommand
 {
     private readonly WebRtcService _service;
     private readonly JsonElement _permissionsElement;
+    private readonly Action<PeerPermissions> _onApplied;
 
-    public PermissionsUpdateCommand(WebRtcService service, JsonElement permissionsElement)
+    /// <param name="onApplied">Told the new permissions once they are in force.</param>
+    public PermissionsUpdateCommand(
+        WebRtcService service, JsonElement permissionsElement, Action<PeerPermissions> onApplied)
     {
         _service = service;
         _permissionsElement = permissionsElement;
+        _onApplied = onApplied;
     }
 
     public Task<object?> ExecuteAsync()
     {
         var snapshot = WebRtcService.ParsePermissionsSnapshot(_permissionsElement);
         _service.UpdatePermissions(snapshot);
+        _onApplied(snapshot);
         return Task.FromResult<object?>(null);
     }
 }

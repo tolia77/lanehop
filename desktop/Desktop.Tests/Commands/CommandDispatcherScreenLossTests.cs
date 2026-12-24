@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Desktop.Commands;
 using Desktop.Models;
 using Desktop.Services;
@@ -9,7 +11,9 @@ using FluentAssertions;
 
 namespace Desktop.Tests.Commands;
 
-/// <summary>Input held by the viewer is let go when the picture is lost.</summary>
+/// <summary>
+/// Input held by the viewer is let go when the picture is lost or the permission is withdrawn.
+/// </summary>
 public sealed class CommandDispatcherScreenLossTests : IDisposable
 {
     private static readonly CapabilityStatus NoPicture = CapabilityStatus.Unavailable(UnavailableReason.NoPicture);
@@ -41,15 +45,25 @@ public sealed class CommandDispatcherScreenLossTests : IDisposable
     private List<ushort> KeysUp => ((FakeKeyboardService)_display.Keyboard).KeyUpCalls;
     private List<int> ButtonsUp => ((FakeMouseService)_display.Mouse).MouseUpCalls;
 
+    private Task SendAsync(string request, CommandDispatcher? to = null) =>
+        (to ?? _dispatcher).HandleRequestAsync(new CommandJsonParser().ParseRequest(request));
+
     private async Task HoldAsync()
     {
-        foreach (var request in new[]
-        {
-            """{"command":"keyboard.keyDown","payload":{"Key":17}}""",
-            """{"command":"mouse.down","payload":{"Button":0}}""",
-        })
-            await _dispatcher.HandleRequestAsync(new CommandJsonParser().ParseRequest(request));
+        await SendAsync("""{"command":"keyboard.keyDown","payload":{"Key":17}}""");
+        await SendAsync("""{"command":"mouse.down","payload":{"Button":0}}""");
     }
+
+    /// <summary>What the backend sends when the owner edits the permissions of a share.</summary>
+    private Task PermitAsync(bool mouse, bool keyboard) => SendAsync(JsonSerializer.Serialize(new
+    {
+        command = "permissions.update",
+        payload = new
+        {
+            recipient_user_id = "u-1",
+            permissions = new { see_screen = true, access_mouse = mouse, access_keyboard = keyboard },
+        },
+    }));
 
     [Fact]
     public async Task A_lost_picture_releases_held_input_once()
@@ -80,10 +94,79 @@ public sealed class CommandDispatcherScreenLossTests : IDisposable
     }
 
     [Fact]
+    public async Task A_loss_during_a_press_releases_after_it()
+    {
+        using var keyboard = new SlowKeyboard();
+        using var dispatcher = Create(keyboard);
+
+        var press = Task.Run(() => SendAsync("""{"command":"keyboard.keyDown","payload":{"Key":17}}""", dispatcher));
+        keyboard.Pressing.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        var loss = Task.Run(() => _display.Change(screen: NoPicture));
+        await Task.WhenAny(loss, Task.Delay(200));
+        keyboard.Finish.Set();
+        await Task.WhenAll(press, loss).WaitAsync(TimeSpan.FromSeconds(10));
+
+        keyboard.Events.Should().Equal("down 17", "up 17");
+    }
+
+    [Fact]
+    public async Task A_key_that_repeats_after_the_loss_is_let_go_by_the_viewers_release()
+    {
+        await HoldAsync();
+        _display.Change(screen: NoPicture);
+
+        await HoldAsync();
+        await SendAsync("""{"command":"keyboard.keyUp","payload":{"Key":17}}""");
+        await SendAsync("""{"command":"mouse.up","payload":{"Button":0}}""");
+
+        KeysUp.Should().HaveCount(2);
+        ButtonsUp.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_move_is_accepted_without_a_picture()
+    {
+        _display.Change(screen: NoPicture);
+
+        await SendAsync("""{"command":"mouse.move","payload":{"X":100,"Y":110}}""");
+
+        ((FakeMouseService)_display.Mouse).MoveToCalls.Should().Equal((100, 110, null));
+    }
+
+    [Theory]
+    [InlineData(true, true, 0, 0)]
+    [InlineData(true, false, 1, 0)]
+    [InlineData(false, true, 0, 1)]
+    [InlineData(false, false, 1, 1)]
+    public async Task A_withdrawn_permission_releases_only_what_it_covers(
+        bool mouse, bool keyboard, int keysUp, int buttonsUp)
+    {
+        await HoldAsync();
+
+        await PermitAsync(mouse, keyboard);
+        await PermitAsync(mouse, keyboard);
+
+        KeysUp.Should().HaveCount(keysUp);
+        ButtonsUp.Should().HaveCount(buttonsUp);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_permission_releases_nothing_when_input_is_unavailable()
+    {
+        await HoldAsync();
+        _display.Change(input: CapabilityStatus.Unavailable(UnavailableReason.Error));
+
+        await PermitAsync(mouse: false, keyboard: false);
+
+        KeysUp.Should().BeEmpty();
+        ButtonsUp.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_failure_does_not_reach_the_other_listeners()
     {
         var tracker = new InputStateTracker(_log);
-        tracker.OnKeyDown(17);
+        tracker.KeyDown(17, new FakeKeyboardService());
         using var failing = Create(new DisruptiveKeyboard(tracker), tracker);
         int told = 0;
         _display.StatusChanged += () => told++;
@@ -102,10 +185,35 @@ public sealed class CommandDispatcherScreenLossTests : IDisposable
         _display.Listeners.Should().Be(0);
     }
 
+    /// <summary>Stays inside a press until told to finish it.</summary>
+    private sealed class SlowKeyboard : IKeyboardService, IDisposable
+    {
+        public ConcurrentQueue<string> Events { get; } = new();
+        public ManualResetEventSlim Pressing { get; } = new();
+        public ManualResetEventSlim Finish { get; } = new();
+
+        public void KeyDown(ushort vk)
+        {
+            Pressing.Set();
+            Finish.Wait(TimeSpan.FromSeconds(10));
+            Events.Enqueue($"down {vk}");
+        }
+
+        public void KeyUp(ushort vk) => Events.Enqueue($"up {vk}");
+        public void Press(ushort vk, int holdMs = 30) { }
+        public void TypeText(string text) { }
+
+        public void Dispose()
+        {
+            Pressing.Dispose();
+            Finish.Dispose();
+        }
+    }
+
     /// <summary>Changes the held keys while they are being released, which the tracker does not survive.</summary>
     private sealed class DisruptiveKeyboard(InputStateTracker tracker) : IKeyboardService
     {
-        public void KeyUp(ushort vk) => tracker.OnKeyDown((ushort)(vk + 1));
+        public void KeyUp(ushort vk) => tracker.KeyDown((ushort)(vk + 1), this);
         public void KeyDown(ushort vk) { }
         public void Press(ushort vk, int holdMs = 30) { }
         public void TypeText(string text) { }

@@ -19,8 +19,7 @@ internal sealed class KeyUpCommand : IAppCommand
 
     public Task<object?> ExecuteAsync()
     {
-        _tracker.OnKeyUp((ushort)_args.Key);
-        _keyboard.KeyUp((ushort)_args.Key);
+        _tracker.KeyUp((ushort)_args.Key, _keyboard);
         return Task.FromResult<object?>(null);
     }
 }

@@ -32,12 +32,13 @@ import i18n from "i18next";
 import "src/i18n";
 import { ToastProvider } from "src/components/ui";
 import { makeMockConsumer, type MockConsumer } from "src/pages/DeviceControl/hooks/realtime/__tests__/mockConsumer";
-import { installRtcGlobals, restoreRtcGlobals } from "src/pages/DeviceControl/hooks/realtime/__tests__/rtcStub";
+import { installRtcGlobals, lastStub, restoreRtcGlobals } from "src/pages/DeviceControl/hooks/realtime/__tests__/rtcStub";
 import DeviceControl from "src/pages/DeviceControl/DeviceControl";
 
 interface Sent {
   id: string;
   command: string;
+  payload?: Record<string, unknown>;
 }
 
 let consumer: MockConsumer;
@@ -241,6 +242,44 @@ describe("DeviceControl", () => {
 
     report({ state: "available" });
     expect(keyboard().disabled).toBe(false);
+  });
+
+  const reportScreen = (screenState: unknown) =>
+    receive({
+      command: "webrtc.display_status",
+      payload: { screen: screenState, input: { state: "available" } },
+    });
+  const NO_PICTURE = { state: "unavailable", reason: "no_picture" };
+  /** Everything sent to the device's keyboard and mouse. */
+  const input = () =>
+    sent()
+      .filter((m) => /^(keyboard|mouse)\./.test(m.command))
+      .map((m) => `${m.command} ${Object.values(m.payload ?? {}).join()}`);
+
+  it("releases a repeating key after its last press when the picture is lost", async () => {
+    await open();
+    click(i18n.t("deviceControl:manual.quick.startStream"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    act(() => lastStub()!.emitConnectionState("connected"));
+    const layer = document.querySelector(".overlay")!;
+    const shift = { key: "Shift", code: "ShiftLeft", keyCode: 16 };
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(layer, shift);
+    const press = input()[0];
+    expect(press).toMatch(/^keyboard\.keyDown \d+$/);
+
+    reportScreen(NO_PICTURE);
+    fireEvent.keyDown(document.body, shift);
+
+    expect(input()).toEqual([press, press, press, press.replace("keyDown", "keyUp")]);
+    reportScreen({ state: "available" });
+    reportScreen(NO_PICTURE);
+    expect(input()).toHaveLength(4);
+  });
+
+  it("sends nothing at a loss when nothing is held", async () => {
+    await open();
+    reportScreen(NO_PICTURE);
+    expect(input()).toEqual([]);
   });
 
   it("leaves manual input as it is while there is no picture", async () => {

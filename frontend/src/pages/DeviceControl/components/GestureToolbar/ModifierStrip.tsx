@@ -68,7 +68,7 @@ const NO_STICKY: Record<StickyKey, boolean> = { ctrl: false, alt: false, win: fa
 const ModifierStrip = forwardRef<ModifierStripHandle, ModifierStripProps>(
   function ModifierStrip({ addAction, disabled, keyboardHeightPx, t }, ref) {
     const [sticky, setSticky] = useState(NO_STICKY);
-    // The device releases held keys by itself when it stops taking input.
+    // Only the look: when the picture is lost, useHeldInput and the device release the held keys.
     if (disabled && sticky !== NO_STICKY) setSticky(NO_STICKY);
     const [fnPage, setFnPage] = useState(false);
 

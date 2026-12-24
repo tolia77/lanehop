@@ -47,6 +47,7 @@ hooks/
 │
 └── (top-level, cross-cutting)      ← hooks used by multiple DeviceControl concerns
     ├── useClipboardCapability.ts   one-shot browser Clipboard API capability detection
+    ├── useHeldInput.ts            releases held keys and mouse buttons when the picture is lost
     ├── useKeyboardShortcuts.ts     keyboard shortcut bindings for file manager panel
     ├── useRefusalToastThrottle.ts  throttled clipboard-refusal toast firing
     └── selectPillState.ts          pure selector (not a React hook) for clipboard pill state

@@ -19,8 +19,7 @@ internal sealed class MouseUpCommand : IAppCommand
 
     public Task<object?> ExecuteAsync()
     {
-        _tracker.OnMouseUp(_args.Button);
-        _mouse.MouseUp(_args.Button);
+        _tracker.MouseUp(_args.Button, _mouse);
         return Task.FromResult<object?>(null);
     }
 }
