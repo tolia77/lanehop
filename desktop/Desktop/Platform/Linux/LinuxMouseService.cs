@@ -22,6 +22,7 @@ internal class LinuxMouseService : IMouseService, IDisposable
     private readonly IntPtr _display;
     private readonly int _screen;
     private readonly PointerPlacement _placement;
+    private readonly bool _hasDpms;
 
     public LinuxMouseService(LogService log)
     {
@@ -36,7 +37,9 @@ internal class LinuxMouseService : IMouseService, IDisposable
         X11ErrorGuard.Watch(_display);
         _screen = X11Interop.XDefaultScreen(_display);
         var primaryMonitor = new X11PrimaryMonitor(log, _display, X11Interop.XRootWindow(_display, _screen));
-        _placement = new PointerPlacement(primaryMonitor.Read);
+        _placement = new PointerPlacement(primaryMonitor.ReadForPointer);
+        _hasDpms = X11Interop.DPMSQueryExtension(_display, out _, out _) != 0
+            && X11Interop.DPMSCapable(_display) != 0;
     }
 
     /// <summary>
@@ -55,7 +58,19 @@ internal class LinuxMouseService : IMouseService, IDisposable
     public void MoveTo(int x, int y, PictureSize? picture)
     {
         Place(_placement.Move(x, y, picture));
+        WakeMonitor();
         X11Interop.XFlush(_display);
+    }
+
+    /// <summary>
+    /// A real mouse wakes a monitor that the X server put to sleep; simulated moves do not always.
+    /// </summary>
+    private void WakeMonitor()
+    {
+        if (_hasDpms
+            && X11Interop.DPMSInfo(_display, out ushort level, out _) != 0
+            && level != X11Interop.DPMSModeOn)
+            X11Interop.DPMSForceLevel(_display, X11Interop.DPMSModeOn);
     }
 
     private void Place((int X, int Y) position) =>

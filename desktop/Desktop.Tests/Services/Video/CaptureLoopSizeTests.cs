@@ -15,64 +15,6 @@ namespace Desktop.Tests.Services.Video;
 /// </summary>
 public sealed class CaptureLoopSizeTests : IAsyncLifetime
 {
-    private sealed class ScriptedScreen : IScreenCaptureService
-    {
-        private readonly object _sync = new();
-        private Func<ScreenCaptureResult> _next = () => ScreenCaptureResult.Lost;
-        private int _captures;
-
-        public int Captures => Volatile.Read(ref _captures);
-
-        public void Answer(Func<ScreenCaptureResult> next)
-        {
-            lock (_sync) _next = next;
-        }
-
-        /// <summary>One new frame filled with <paramref name="shade"/>, then a still screen.</summary>
-        public void ShowOnce(int width, int height, byte shade)
-        {
-            bool shown = false;
-            Answer(() =>
-            {
-                if (shown) return ScreenCaptureResult.Unchanged;
-                shown = true;
-                return ScreenCaptureResult.New(Frame(width, height, shade));
-            });
-        }
-
-        public ScreenCaptureResult Capture(ScreenFrame? recycled)
-        {
-            lock (_sync)
-            {
-                Interlocked.Increment(ref _captures);
-                return _next();
-            }
-        }
-
-        public void Dispose() { }
-    }
-
-    private sealed class RecordingEncoder(ConcurrentQueue<Sent> sent, int id) : IVideoEncoder
-    {
-        public List<VideoFormat> SupportedFormats { get; } = [new(VideoCodecsEnum.H264, 102)];
-
-        public byte[] EncodeVideo(int width, int height, byte[] sample, VideoPixelFormatsEnum pixelFormat, VideoCodecsEnum codec)
-        {
-            sent.Enqueue(new Sent(id, width, height, sample[0], sample.Length));
-            return [0, 0, 0, 1, 0x65, 1];
-        }
-
-        public byte[] EncodeVideoFaster(RawImage rawImage, VideoCodecsEnum codec) => throw new NotSupportedException();
-        public void ForceKeyFrame() { }
-        public IEnumerable<VideoSample> DecodeVideo(byte[] encodedSample, VideoPixelFormatsEnum pixelFormat, VideoCodecsEnum codec) =>
-            throw new NotSupportedException();
-        public IEnumerable<RawImage> DecodeVideoFaster(byte[] encodedSample, VideoPixelFormatsEnum pixelFormat, VideoCodecsEnum codec) =>
-            throw new NotSupportedException();
-        public void Dispose() { }
-    }
-
-    private sealed record Sent(int Encoder, int Width, int Height, byte Shade, int Bytes);
-
     private readonly ScriptedScreen _screen = new();
     private readonly ConcurrentQueue<Sent> _sent = new();
     private readonly LogService _log = TestLog.Create();
@@ -111,13 +53,6 @@ public sealed class CaptureLoopSizeTests : IAsyncLifetime
         _service.Dispose();
         _viewer.Dispose();
         return Task.CompletedTask;
-    }
-
-    private static ScreenFrame Frame(int width, int height, byte shade)
-    {
-        var frame = new ScreenFrame(width, height, width * 4);
-        Array.Fill(frame.Pixels, shade);
-        return frame;
     }
 
     private static async Task Until(Func<bool> condition, string what)
@@ -180,7 +115,7 @@ public sealed class CaptureLoopSizeTests : IAsyncLifetime
     public async Task The_encoder_is_kept_while_the_size_is_unchanged()
     {
         byte shade = 0;
-        _screen.Answer(() => ScreenCaptureResult.New(Frame(64, 48, shade += 10)));
+        _screen.Answer(() => ScreenCaptureResult.New(ScriptedScreen.Frame(64, 48, shade += 10)));
         _service.StartCaptureLoop();
 
         await Until(() => _sent.Count >= 20, "20 pictures");
@@ -238,7 +173,7 @@ public sealed class CaptureLoopSizeTests : IAsyncLifetime
         byte shade = 0;
         bool wide = false;
         _screen.Answer(() => ScreenCaptureResult.New(
-            (wide = !wide) ? Frame(64, 48, shade += 10) : Frame(48, 64, shade += 10)));
+            (wide = !wide) ? ScriptedScreen.Frame(64, 48, shade += 10) : ScriptedScreen.Frame(48, 64, shade += 10)));
         _service.StartCaptureLoop();
         await Until(() => _encoders >= 3, "a few restarts");
 

@@ -10,49 +10,59 @@ namespace Desktop.Services.Display;
 public sealed class DisplayBackend : IDisplayBackend
 {
     private readonly LogService _log;
+    private readonly WatchedScreen? _screen;
+    private readonly CapabilityStatus _openStatus;
 
     private DisplayBackend(
         string name,
         LogService log,
-        IScreenCaptureService? screen,
-        CapabilityStatus screenStatus,
+        WatchedScreen? screen,
+        CapabilityStatus openStatus,
         IKeyboardService keyboard,
         IMouseService mouse,
         CapabilityStatus inputStatus)
     {
         Name = name;
         _log = log;
-        Screen = screen;
-        ScreenStatus = screenStatus;
+        _screen = screen;
+        _openStatus = openStatus;
         Keyboard = keyboard;
         Mouse = mouse;
         InputStatus = inputStatus;
     }
 
     public string Name { get; }
-    public CapabilityStatus ScreenStatus { get; }
+    public CapabilityStatus ScreenStatus => _screen?.Status ?? _openStatus;
     public CapabilityStatus InputStatus { get; }
 
-    // The status is settled when the backend opens.
-    public event Action? StatusChanged { add { } remove { } }
+    // Only the screen changes after opening.
+    public event Action? StatusChanged
+    {
+        add { if (_screen != null) _screen.StatusChanged += value; }
+        remove { if (_screen != null) _screen.StatusChanged -= value; }
+    }
 
-    public IScreenCaptureService? Screen { get; }
+    public IScreenCaptureService? Screen => _screen;
     public IKeyboardService Keyboard { get; }
     public IMouseService Mouse { get; }
 
     /// <summary>Opens every part. Never throws because a part failed to open.</summary>
+    /// <param name="openPower">Tells whether the monitor is asleep; without it, it counts as on.</param>
+    /// <param name="nowMs">Clock for the time without a picture; a test seam.</param>
     public static DisplayBackend Open(
         string name,
         LogService log,
         Func<IScreenCaptureService> openScreen,
         Func<IKeyboardService> openKeyboard,
-        Func<IMouseService> openMouse)
+        Func<IMouseService> openMouse,
+        Func<IDisplayPower>? openPower = null,
+        Func<long>? nowMs = null)
     {
-        IScreenCaptureService? screen = null;
+        WatchedScreen? screen = null;
         var screenStatus = CapabilityStatus.Available;
         try
         {
-            screen = openScreen();
+            screen = new WatchedScreen(openScreen(), OpenPower(name, openPower, log), log, nowMs);
         }
         catch (Exception ex)
         {
@@ -80,9 +90,22 @@ public sealed class DisplayBackend : IDisplayBackend
 
     public void Dispose()
     {
-        DisposePart(Screen, Name, _log);
+        DisposePart(_screen, Name, _log);
         DisposePart(Keyboard, Name, _log);
         DisposePart(Mouse, Name, _log);
+    }
+
+    private static IDisplayPower? OpenPower(string name, Func<IDisplayPower>? open, LogService log)
+    {
+        try
+        {
+            return open?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Display backend {name}: monitor sleep is not noticed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     private static CapabilityStatus ReportFailure(string name, string part, Exception ex, LogService log)

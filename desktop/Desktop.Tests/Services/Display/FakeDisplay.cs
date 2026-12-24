@@ -13,6 +13,22 @@ internal sealed class FakeScreen : IScreenCaptureService
     public void Dispose() => Disposed = true;
 }
 
+internal sealed class FakePower : IDisplayPower
+{
+    private volatile bool _asleep;
+    private int _reads;
+
+    public bool IsAsleep
+    {
+        get { Interlocked.Increment(ref _reads); return _asleep; }
+        set => _asleep = value;
+    }
+
+    public int Reads => _reads;
+    public bool Disposed { get; private set; }
+    public void Dispose() => Disposed = true;
+}
+
 internal sealed class DisposableKeyboard : IKeyboardService, IDisposable
 {
     public bool Disposed { get; private set; }

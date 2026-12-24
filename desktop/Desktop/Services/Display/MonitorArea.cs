@@ -11,7 +11,11 @@ internal readonly record struct MonitorArea(int X, int Y, int Width, int Height)
     /// The monitor to show and control: the primary one, else the first one, else the whole screen.
     /// </summary>
     public static MonitorArea Choose(
-        IReadOnlyList<(MonitorArea Area, bool Primary)> monitors, MonitorArea wholeScreen)
+        IReadOnlyList<(MonitorArea Area, bool Primary)> monitors, MonitorArea wholeScreen) =>
+        Choose(monitors) ?? wholeScreen;
+
+    /// <summary>The primary monitor, else the first one, else null.</summary>
+    public static MonitorArea? Choose(IReadOnlyList<(MonitorArea Area, bool Primary)> monitors)
     {
         MonitorArea? first = null;
         foreach (var (area, primary) in monitors)
@@ -20,7 +24,7 @@ internal readonly record struct MonitorArea(int X, int Y, int Width, int Height)
             if (primary) return area;
             first ??= area;
         }
-        return first ?? wholeScreen;
+        return first;
     }
 
     /// <summary>

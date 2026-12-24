@@ -36,6 +36,8 @@ public class CommandDispatcher : IDisposable
     private readonly IMouseService _mouse;
     private readonly InputStateTracker _inputTracker;
     private readonly WebRtcService _webRtcService;
+    private readonly IDisplayBackend _display;
+    private volatile bool _screenAvailable;
 
     // File-transfer control-plane services. Constructed here so the
     // AllowlistService FileSystemWatcher lives for the whole process; PathCanonicalizer
@@ -101,6 +103,10 @@ public class CommandDispatcher : IDisposable
                 JsonSerializer.Deserialize<JsonElement>(msg));
             await sender(channelMessage);
         }, display, screenCapture, fileOps, filesHandlersFactory, registry, clipboardSync, fetchIceServers, audioCapture);
+
+        _display = display;
+        _screenAvailable = display.ScreenStatus.IsAvailable;
+        _display.StatusChanged += OnDisplayStatusChanged;
 
         _commandFactories = new Dictionary<string, Func<BaseRequest, IAppCommand>>
         {
@@ -426,10 +432,31 @@ public class CommandDispatcher : IDisposable
         }
     }
 
+    /// <summary>
+    /// The browser takes its input layer away when the screen is lost, so the release of a key or
+    /// button held at that moment never arrives.
+    /// </summary>
+    private void OnDisplayStatusChanged()
+    {
+        // Runs on the capture thread, possibly ahead of other listeners: nothing may escape.
+        try
+        {
+            bool wasAvailable = _screenAvailable;
+            _screenAvailable = _display.ScreenStatus.IsAvailable;
+            if (wasAvailable && !_screenAvailable && _display.InputStatus.IsAvailable)
+                _inputTracker.ReleaseAll(_keyboard, _mouse);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("CommandDispatcher: releasing held input failed", ex);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _display.StatusChanged -= OnDisplayStatusChanged;
         try { _webRtcService.Dispose(); } catch (Exception ex) { _log.Error("CommandDispatcher: webrtc dispose failed", ex); }
     }
 }

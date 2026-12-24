@@ -62,6 +62,19 @@ public sealed class DisplayNoticeTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_picture_gets_no_card()
+    {
+        var display = new ChangingDisplay();
+        display.Change(screen: CapabilityStatus.Unavailable(UnavailableReason.NoPicture));
+        using var dashboard = Dashboard(display);
+
+        dashboard.HasDisplayNotice.Should().BeFalse();
+
+        display.Change(input: CapabilityStatus.Unavailable(UnavailableReason.Error));
+        dashboard.DisplayNoticeTitle.Should().Contain("mouse and keyboard").And.NotContain("screen");
+    }
+
+    [Fact]
     public void Input_alone_gets_its_own_title()
     {
         var display = new ChangingDisplay();

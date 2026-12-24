@@ -5,11 +5,12 @@ public static class DisplayStatusText
 {
     /// <summary>
     /// The notice to show, or null when both parts work. When both are unavailable, one notice
-    /// covers them, with the screen's reason.
+    /// covers them, with the screen's reason. A missing picture gets no notice: whoever reads this
+    /// text sees the screen.
     /// </summary>
     public static (string Title, string Reason)? Describe(CapabilityStatus screen, CapabilityStatus input)
     {
-        if (!screen.IsAvailable)
+        if (!screen.IsAvailable && screen.Reason != UnavailableReason.NoPicture)
             return (
                 input.IsAvailable
                     ? "This screen can't be viewed remotely"

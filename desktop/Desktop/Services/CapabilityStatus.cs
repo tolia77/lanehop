@@ -6,6 +6,9 @@ public enum UnavailableReason
     None,
     UnsupportedSession,
     NoDisplay,
+
+    /// <summary>The monitor shows nothing now: asleep, switched off or removed. Usually temporary.</summary>
+    NoPicture,
     Error,
 }
 
@@ -32,6 +35,7 @@ public readonly record struct CapabilityStatus
     {
         UnavailableReason.UnsupportedSession => "unsupported_session",
         UnavailableReason.NoDisplay => "no_display",
+        UnavailableReason.NoPicture => "no_picture",
         _ => "error",
     };
 

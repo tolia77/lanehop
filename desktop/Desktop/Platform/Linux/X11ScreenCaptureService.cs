@@ -50,6 +50,8 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
         _screen = X11Interop.XDefaultScreen(_display);
         _rootWindow = X11Interop.XRootWindow(_display, _screen);
         _primaryMonitor = new X11PrimaryMonitor(log, _display, _rootWindow);
+        // Remembers a monitor that is there now, in case it is removed before the first capture.
+        _primaryMonitor.ReadForCapture();
     }
 
     public ScreenCaptureResult Capture(ScreenFrame? recycled = null)
@@ -60,7 +62,7 @@ internal sealed class X11ScreenCaptureService : IScreenCaptureService
 
             // The size can change again between reading it and the capture; that attempt then fails
             // and the next one uses the new size.
-            var frame = _primaryMonitor.Read() is { } monitor ? CaptureMonitor(monitor, recycled) : null;
+            var frame = _primaryMonitor.ReadForCapture() is { } monitor ? CaptureMonitor(monitor, recycled) : null;
 
             // Once per loss: this runs for every frame.
             bool lost = frame is null;

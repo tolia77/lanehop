@@ -17,6 +17,7 @@ internal sealed class X11PrimaryMonitor
     private readonly IntPtr _display;
     private readonly IntPtr _rootWindow;
     private readonly bool _hasMonitorList;
+    private readonly ShownMonitor _shown = new();
 
     public X11PrimaryMonitor(LogService log, IntPtr display, IntPtr rootWindow)
     {
@@ -27,15 +28,28 @@ internal sealed class X11PrimaryMonitor
             log.Warning("X11PrimaryMonitor: the X server lists no monitors, using the whole screen");
     }
 
-    /// <summary>Null when the X server did not answer.</summary>
-    public MonitorArea? Read()
+    /// <summary>
+    /// The monitor to take pictures of. Null when the X server did not answer, or when it listed a
+    /// monitor before and lists none now.
+    /// </summary>
+    public MonitorArea? ReadForCapture() =>
+        Query() is var (monitors, wholeScreen) ? _shown.Choose(monitors, wholeScreen) : null;
+
+    /// <summary>
+    /// The monitor to move the pointer on: the whole screen while no monitor is listed, because
+    /// moving the pointer can bring one back. Null when the X server did not answer.
+    /// </summary>
+    public MonitorArea? ReadForPointer() =>
+        Query() is var (monitors, wholeScreen) ? MonitorArea.Choose(monitors, wholeScreen) : null;
+
+    private ((MonitorArea, bool)[] Monitors, MonitorArea WholeScreen)? Query()
     {
         X11ErrorGuard.Install();
         if (X11Interop.XGetGeometry(
                 _display, _rootWindow, out _, out _, out _, out uint width, out uint height, out _, out _) == 0)
             return null;
 
-        return MonitorArea.Choose(ReadMonitors(), new MonitorArea(0, 0, (int)width, (int)height));
+        return (ReadMonitors(), new MonitorArea(0, 0, (int)width, (int)height));
     }
 
     private (MonitorArea, bool)[] ReadMonitors()

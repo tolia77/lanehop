@@ -22,7 +22,7 @@ public interface IDisplayBackend : IDisposable
     /// </summary>
     event Action? StatusChanged;
 
-    /// <summary>Null unless <see cref="ScreenStatus"/> is available.</summary>
+    /// <summary>Null when it could not be opened. Stays the same object while the picture is lost.</summary>
     IScreenCaptureService? Screen { get; }
 
     /// <summary>Throws <see cref="DisplayUnavailableException"/> on use while input is unavailable.</summary>

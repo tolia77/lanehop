@@ -1,6 +1,7 @@
 using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
+using Desktop.Services.Video;
 using Desktop.Tests.Commands.Fakes;
 using FluentAssertions;
 
@@ -22,7 +23,7 @@ public class DisplayBackendTests
 
         backend.ScreenStatus.Should().Be(CapabilityStatus.Available);
         backend.InputStatus.Should().Be(CapabilityStatus.Available);
-        backend.Screen.Should().BeSameAs(screen);
+        backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Unchanged, "it is the opened screen that answers");
         backend.Keyboard.Should().BeSameAs(keyboard);
         backend.Mouse.Should().BeSameAs(mouse);
     }
@@ -57,11 +58,49 @@ public class DisplayBackendTests
     {
         var screen = new FakeScreen();
         var keyboard = new DisposableKeyboard();
+        var power = new FakePower();
 
-        DisplayBackend.Open("test", TestLog.Create(), () => screen, () => keyboard, () => new FakeMouseService()).Dispose();
+        DisplayBackend.Open("test", TestLog.Create(),
+            () => screen, () => keyboard, () => new FakeMouseService(), () => power).Dispose();
 
         screen.Disposed.Should().BeTrue();
+        power.Disposed.Should().BeTrue();
         keyboard.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_unknown_power_state_leaves_the_screen_working()
+    {
+        long now = 0;
+        var log = TestLog.Create();
+        var backend = DisplayBackend.Open("test", log,
+            () => new FakeScreen(), () => new FakeKeyboardService(), () => new FakeMouseService(),
+            () => throw new InvalidOperationException("no power state"), () => now);
+
+        for (; now <= 5000; now += 100)
+            backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Unchanged);
+
+        backend.ScreenStatus.IsAvailable.Should().BeTrue();
+        log.Snapshot().Should().ContainSingle(l => l.Contains("no power state"));
+    }
+
+    [Fact]
+    public void A_lost_picture_changes_the_screen_only()
+    {
+        long now = 0;
+        var backend = DisplayBackend.Open("test", TestLog.Create(),
+            () => new FakeScreen(), () => new FakeKeyboardService(), () => new FakeMouseService(),
+            () => new FakePower { IsAsleep = true }, () => now);
+        var screen = backend.Screen;
+        int changes = 0;
+        backend.StatusChanged += () => changes++;
+
+        for (; now <= 3000; now += 100) screen!.Capture();
+
+        changes.Should().Be(1);
+        backend.ScreenStatus.WireReason.Should().Be("no_picture");
+        backend.InputStatus.IsAvailable.Should().BeTrue();
+        backend.Screen.Should().BeSameAs(screen);
     }
 
     [Fact]
@@ -78,6 +117,7 @@ public class DisplayBackendTests
     [Theory]
     [InlineData(UnavailableReason.UnsupportedSession, "unsupported_session")]
     [InlineData(UnavailableReason.NoDisplay, "no_display")]
+    [InlineData(UnavailableReason.NoPicture, "no_picture")]
     [InlineData(UnavailableReason.Error, "error")]
     [InlineData(UnavailableReason.None, "error")]
     public void Unavailable_status_always_has_a_wire_reason(UnavailableReason reason, string expected)

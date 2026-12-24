@@ -120,6 +120,23 @@ internal static class X11Interop
         IntPtr image,
         int x, int y, ulong planeMask);
 
+    // --- DPMS extension functions (libXext.so.6) ---
+
+    /// <summary>Power level of a monitor that is on; the higher levels are all forms of sleep.</summary>
+    public const ushort DPMSModeOn = 0;
+
+    [DllImport(LibXext)]
+    public static extern int DPMSQueryExtension(IntPtr display, out int eventBase, out int errorBase);
+
+    [DllImport(LibXext)]
+    public static extern int DPMSCapable(IntPtr display);
+
+    [DllImport(LibXext)]
+    public static extern int DPMSInfo(IntPtr display, out ushort powerLevel, out byte enabled);
+
+    [DllImport(LibXext)]
+    public static extern int DPMSForceLevel(IntPtr display, ushort powerLevel);
+
     // --- POSIX shared memory functions (libc) ---
 
     [DllImport(LibC, SetLastError = true)]
