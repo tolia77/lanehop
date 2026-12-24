@@ -71,6 +71,18 @@ RSpec.describe "/devices", type: :request do
       create(:device_share, device: shared_device, user: user) # shared to current user
     end
 
+    it "lists a shared device until the share expires" do
+      signed = sign_in_user(user)
+      names = lambda do
+        get "/devices/me", headers: auth_headers(signed[:access_token], signed[:refresh_token])
+        expect_success_envelope.map { |d| d["name"] }
+      end
+      expect(names.call).to include("SharedX")
+
+      DeviceShare.update_all(expires_at: 1.minute.ago)
+      expect(names.call).to eq([ "Mine", "Mine" ])
+    end
+
     it "filters by owner=me" do
       signed = sign_in_user(user)
       headers = auth_headers(signed[:access_token], signed[:refresh_token])

@@ -29,11 +29,9 @@ RSpec.describe PermissionsBroadcaster do
     end
   end
 
-  describe ".broadcast_revoke_for_share" do
-    let(:pg2) { create(:permissions_group, user: owner, see_screen: true, access_clipboard: true) }
-    let!(:share2) { create(:device_share, user: recipient, device: device, permissions_group: pg2) }
-
-    it "broadcasts an all-false snapshot tagged with the share's recipient" do
+  describe ".broadcast_to" do
+    it "broadcasts an all-false snapshot to a guest without a share" do
+      share.delete
       expect(ActionCable.server).to receive(:broadcast).with(
         "device_#{device.id}",
         hash_including(
@@ -44,7 +42,7 @@ RSpec.describe PermissionsBroadcaster do
           )
         )
       )
-      described_class.broadcast_revoke_for_share(share2)
+      described_class.broadcast_to(user_id: recipient.id, device_id: device.id)
     end
   end
 end

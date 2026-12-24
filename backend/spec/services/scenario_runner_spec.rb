@@ -287,6 +287,7 @@ RSpec.describe ScenarioRunner do
 
         expect(starts.length).to eq(1)
         expect(skipped.length).to eq(2)
+        expect(captured.none? { |_, p| p[:type] == "tool_call_result" }).to be(true)
         expect(skipped.map { |_, p| p[:reason] }.uniq).to eq([ "access_revoked" ])
         expect(dones.length).to eq(1)
         expect(dones.first[1][:stop_reason]).to eq("access_revoked")

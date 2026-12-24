@@ -146,7 +146,7 @@ module ApplicationCable
     end
 
     def device_shared?(device)
-      DeviceShare.exists?(user_id: current_user.id, device_id: device.id)
+      DeviceShare.current.exists?(user_id: current_user.id, device_id: device.id)
     end
   end
 end

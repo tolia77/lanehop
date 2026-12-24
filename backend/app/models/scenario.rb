@@ -21,7 +21,7 @@ class Scenario < ApplicationRecord
   # Visibility scope. Composed of:
   #   - admin sees all scenarios
   #   - owner (`user_id == user.id`) sees their own
-  #   - recipient: `is_shared AND pinned_device_id IS NOT NULL AND DeviceShare.exists?(user, pinned_device)`
+  #   - recipient: `is_shared AND pinned_device_id IS NOT NULL AND DeviceShare.granting(user, pinned_device)`
   #
   # `device_shares` recipient FK is `user_id`, device FK is `device_id`. The
   # correlated EXISTS keeps the scope composable with other AR query methods
@@ -35,7 +35,7 @@ class Scenario < ApplicationRecord
     elsif user.respond_to?(:admin?) ? user.admin? : user.role.to_s == "admin"
       all
     else
-      where(<<~SQL, user_id: user.id)
+      where(<<~SQL, user_id: user.id, now: Time.current)
         scenarios.user_id = :user_id
         OR (
           scenarios.is_shared = TRUE
@@ -44,6 +44,7 @@ class Scenario < ApplicationRecord
             SELECT 1 FROM device_shares ds
             WHERE ds.device_id = scenarios.pinned_device_id
               AND ds.user_id = :user_id
+              AND (ds.expires_at IS NULL OR ds.expires_at > :now)
           )
         )
       SQL

@@ -179,7 +179,7 @@ class ScenarioRunner
   def terminal_access?
     return true if @device.user_id == @user.id
 
-    share = DeviceShare.includes(:permissions_group).find_by(user_id: @user.id, device_id: @device.id)
+    share = DeviceShare.granting(user_id: @user.id, device_id: @device.id)
     !!share&.permissions_group&.access_terminal
   end
 
@@ -241,6 +241,13 @@ class ScenarioRunner
       elapsed_ms:        elapsed_ms,
       stderr_first_line: extract_first_line(extract_stderr(result))
     )
+
+    # A step takes a while, and its output is not for a guest whose access ended meanwhile.
+    unless terminal_access?
+      mark_remaining_skipped(idx + 1, reason: "access_revoked")
+      broadcast_done(:access_revoked, failed_step_index: idx)
+      return
+    end
 
     # tool_call_result envelope.
     emit(

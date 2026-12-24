@@ -104,7 +104,7 @@ class DevicesController < ApplicationController
 
   def build_user_devices_scope
     owned = current_user.devices
-    shared = Device.where(id: DeviceShare.where(user_id: current_user.id).select(:device_id))
+    shared = Device.where(id: DeviceShare.current.where(user_id: current_user.id).select(:device_id))
 
     case params[:owner].to_s.downcase
     when "me", "owned"

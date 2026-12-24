@@ -172,6 +172,19 @@ RSpec.describe '/device-shares', type: :request do
       expect(data['permissions_group']['access_terminal']).to eq(true)
     end
 
+    it 'tells the device that the previous recipient may do nothing any more' do
+      new_recipient = create(:user, password: password)
+      signed = sign_in_user(owner)
+      sent = []
+      allow(ActionCable.server).to receive(:broadcast) { |_, message| sent << message[:payload] }
+
+      patch device_share_url(share), headers: auth_headers(signed[:access_token], signed[:refresh_token]),
+        params: { device_share: { user_email: new_recipient.email } }, as: :json
+
+      expect(sent.map { |p| p[:recipient_user_id] }).to eq([ recipient.id, new_recipient.id ])
+      expect(sent.first[:permissions].values).to all(be_falsey)
+    end
+
     it 'forbids non-owner from updating' do
       signed = sign_in_user(recipient)
       headers = auth_headers(signed[:access_token], signed[:refresh_token])
@@ -230,4 +243,3 @@ RSpec.describe '/device-shares', type: :request do
     end
   end
 end
-

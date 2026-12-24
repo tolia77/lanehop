@@ -158,7 +158,7 @@ class ScenarioRunChannel < ApplicationCable::Channel
     user   = connection.current_user
     return false unless device && user
 
-    device.user_id == user.id || DeviceShare.exists?(user_id: user.id, device_id: device.id)
+    device.user_id == user.id || DeviceShare.current.exists?(user_id: user.id, device_id: device.id)
   end
 
   def scenario_run_stream(user, device)
@@ -167,7 +167,7 @@ class ScenarioRunChannel < ApplicationCable::Channel
 
   def terminal_access?(device, user)
     return true if device.user_id == user.id
-    share = DeviceShare.includes(:permissions_group).find_by(user_id: user.id, device_id: device.id)
+    share = DeviceShare.granting(user_id: user.id, device_id: device.id)
     !!share&.permissions_group&.access_terminal
   end
 end

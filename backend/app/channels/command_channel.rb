@@ -86,7 +86,7 @@ class CommandChannel < ApplicationCable::Channel
     message_id = data["id"]
 
     if command == "heartbeat"
-      Device.mark_web_present(connection.target_device.id) if connection.target_device
+      Device.mark_web_present(connection.target_device.id) if valid_web_subscription?
       return
     end
 
@@ -108,6 +108,8 @@ class CommandChannel < ApplicationCable::Channel
     # (not every keystroke) keeps the broadcast payload small.
     if command == "webrtc.offer"
       envelope[:permissions] = permission_snapshot_for(connection.current_user, connection.target_device)
+      # The access can have ended since the check above.
+      return unless envelope[:permissions][:see_screen]
     end
 
     broadcast_to_device(connection.target_device, envelope)
@@ -239,20 +241,19 @@ class CommandChannel < ApplicationCable::Channel
   end
 
   def find_device_share
-    DeviceShare.includes(:permissions_group).find_by(
-      user_id: connection.current_user.id,
-      device_id: connection.target_device.id
-    )
+    DeviceShare.granting(user_id: connection.current_user.id, device_id: connection.target_device.id)
   end
 
+  # Also says who connects and for how long: the device ends the session by
+  # itself, because the picture, files and clipboard do not pass through here.
   def permission_snapshot_for(user, device)
-    if device_owner?(device, user)
-      PERMISSION_KEYS.index_with { true }
-    else
-      share = find_device_share
-      group = share&.permissions_group
-      PERMISSION_KEYS.index_with { |k| group ? group.public_send(k) : false }
-    end
+    snapshot =
+      if device_owner?(device, user)
+        PERMISSION_KEYS.index_with { true }.merge(expires_in: nil)
+      else
+        PermissionsBroadcaster.snapshot(find_device_share)
+      end
+    snapshot.merge(viewer_id: user.id)
   end
 
   # Device Access Helpers
@@ -266,7 +267,7 @@ class CommandChannel < ApplicationCable::Channel
   end
 
   def device_shared_with?(device, user)
-    DeviceShare.exists?(user_id: user.id, device_id: device.id)
+    DeviceShare.current.exists?(user_id: user.id, device_id: device.id)
   end
 
   def screen_command?(command)
