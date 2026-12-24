@@ -39,6 +39,8 @@ export interface MockConsumer {
   emitRejected: (channel: string) => void;
   /** Drive the connection-level close handler useCableConsumer installs. */
   emitConnectionClose: (willAttemptReconnect: boolean) => void;
+  /** Drive the connection-level message handler, as a frame from the backend does. */
+  emitConnectionMessage: (frame: object) => void;
 }
 
 export function makeMockConsumer(): MockConsumer {
@@ -85,6 +87,10 @@ export function makeMockConsumer(): MockConsumer {
       monitorRunning = willAttemptReconnect;
       consumer.connection.events.close?.call(consumer.connection);
     },
+    emitConnectionMessage: (frame) =>
+      consumer.connection.events.message?.call(consumer.connection, {
+        data: JSON.stringify(frame),
+      }),
   };
   return consumer;
 }

@@ -98,3 +98,12 @@ export function clearAuth(): void {
   saveUserId(null);
   saveUserRole(null);
 }
+
+/**
+ * Leave for the login page after the sign-in has ended. A full page load, so
+ * that nothing of the old session stays in memory.
+ */
+export function goToLogin(): void {
+  clearAuth();
+  window.location.replace("/login");
+}

@@ -27,40 +27,62 @@ backendInstance.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * Outcome of renewing the sign-in: "refused" when the backend no longer accepts
+ * it, "unreachable" when that is unknown.
+ */
+export type SignInRenewal = "renewed" | "refused" | "unreachable";
+
 // Refresh mutex
 // Prevents concurrent refresh calls from racing and cascade-revoking sessions.
-let refreshPromise: Promise<string | null> | null = null;
+interface RefreshResult {
+  renewal: SignInRenewal;
+  accessToken: string | null;
+}
+let refreshPromise: Promise<RefreshResult> | null = null;
 
-export async function refreshAccessTokenOnce(): Promise<string | null> {
-  if (refreshPromise) return refreshPromise;
-
-  refreshPromise = (async () => {
-    try {
-      const refreshToken = getRefreshToken();
-      if (!refreshToken) return null;
-
-      const res = await axios.post(
-        `${import.meta.env.VITE_BACKEND_URL}/auth/refresh`,
-        {},
-        { headers: { "Refresh-Token": refreshToken } },
-      );
-
-      const tokens = res.data?.data ?? {};
-      const newAccess: string | undefined = tokens.access_token;
-      const newRefresh: string | undefined = tokens.refresh_token;
-
-      if (newAccess) {
-        saveTokens(newAccess, newRefresh ?? null);
-      }
-      return newAccess ?? null;
-    } catch {
-      return null;
-    } finally {
-      refreshPromise = null;
-    }
-  })();
-
+function refreshOnce(): Promise<RefreshResult> {
+  // Cleared in a callback, not inside refresh(): without a refresh token that
+  // ends before the assignment here, and its result would be kept for good.
+  refreshPromise ??= refresh().finally(() => {
+    refreshPromise = null;
+  });
   return refreshPromise;
+}
+
+async function refresh(): Promise<RefreshResult> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return { renewal: "refused", accessToken: null };
+
+  try {
+    const res = await axios.post(
+      `${import.meta.env.VITE_BACKEND_URL}/auth/refresh`,
+      {},
+      { headers: { "Refresh-Token": refreshToken } },
+    );
+
+    const tokens = res.data?.data ?? {};
+    const newAccess: string | undefined = tokens.access_token;
+    const newRefresh: string | undefined = tokens.refresh_token;
+    if (!newAccess) return { renewal: "unreachable", accessToken: null };
+
+    saveTokens(newAccess, newRefresh ?? null);
+    return { renewal: "renewed", accessToken: newAccess };
+  } catch (error) {
+    const refused =
+      axios.isAxiosError(error) && error.response?.status === 401;
+    return { renewal: refused ? "refused" : "unreachable", accessToken: null };
+  }
+}
+
+/** Renews the sign-in and returns the new access token, or null on any failure. */
+export async function refreshAccessTokenOnce(): Promise<string | null> {
+  return (await refreshOnce()).accessToken;
+}
+
+/** Renews the sign-in and says how it went. Never rejects. */
+export async function renewSignIn(): Promise<SignInRenewal> {
+  return (await refreshOnce()).renewal;
 }
 
 // Response interceptor

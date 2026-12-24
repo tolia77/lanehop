@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createConsumer } from "@rails/actioncable";
-import { getAccessToken } from "src/utils/auth";
-import { refreshAccessTokenOnce } from "src/services/backend/config";
+import { getAccessToken, goToLogin } from "src/utils/auth";
+import { renewSignIn } from "src/services/backend/config";
 
 /**
  * Minimal structural view of the parts of an ActionCable consumer this app
@@ -19,6 +19,10 @@ export interface CableConsumerLike {
     events: Record<string, ((event?: unknown) => void) | undefined>;
   };
 }
+
+/** Pause before the second attempt; each further one doubles it, up to the maximum. */
+const FIRST_PAUSE_MS = 5_000;
+const MAX_PAUSE_MS = 60_000;
 
 type CreateConsumerFn = (url: () => string) => CableConsumerLike;
 
@@ -50,9 +54,12 @@ export interface UseCableConsumerReturn {
  * the consumer — silently dropping every subscription — so callers other than
  * tests should not pass it.
  *
- * If `refreshAccessTokenOnce` rejects (refresh token expired, network down) the
- * consumer is left disconnected with no retry; the caller is expected to detect
- * the dead session and redirect to login.
+ * The backend also says "unauthorized" when the account has no access to the
+ * device, and then a fresh token does not help. So only the first refresh after a
+ * working connection happens at once; further attempts wait, longer each time.
+ * Two refusals in a row mean that the sign-in has ended, and the page goes to the
+ * login page. One is not enough: tabs share the sign-in, and when two refresh at
+ * the same moment one of them is refused.
  */
 export function useCableConsumer(
   wsUrl: string,
@@ -60,7 +67,6 @@ export function useCableConsumer(
   createConsumerFn: CreateConsumerFn = createConsumer as unknown as CreateConsumerFn,
 ): UseCableConsumerReturn {
   const [consumer, setConsumer] = useState<CableConsumerLike | null>(null);
-  const handlingAuthRef = useRef(false);
 
   useEffect(() => {
     if (!deviceId) return;
@@ -71,6 +77,40 @@ export function useCableConsumer(
     // without this flag, unmounting an open session would spuriously refresh the
     // token and reopen a zombie socket React has already abandoned.
     let intentionalClose = false;
+    // Attempts since the last connection that the backend accepted.
+    let attempts = 0;
+    let refusals = 0;
+    let renewing = false;
+    let pause: ReturnType<typeof setTimeout> | undefined;
+
+    const renewAndReconnect = async () => {
+      while (!intentionalClose) {
+        if (attempts > 0) {
+          const ms = Math.min(
+            FIRST_PAUSE_MS * 2 ** (attempts - 1),
+            MAX_PAUSE_MS,
+          );
+          await new Promise((resolve) => {
+            pause = setTimeout(resolve, ms);
+          });
+        }
+        attempts++;
+
+        const renewal = await renewSignIn();
+        if (intentionalClose) return;
+        if (renewal === "renewed") {
+          refusals = 0;
+          c.connect(); // re-reads the url function (fresh token), restarts
+          // the monitor, and resubscribes all channels on `welcome`.
+          return;
+        }
+        refusals = renewal === "refused" ? refusals + 1 : 0;
+        if (refusals === 2) {
+          goToLogin();
+          return;
+        }
+      }
+    };
 
     const c = createConsumerFn(() => {
       const token = getAccessToken() ?? "";
@@ -85,9 +125,15 @@ export function useCableConsumer(
     // only receive the consumer on the re-render triggered by setConsumer below,
     // so no child can call subscriptions.create() (which triggers open()) until
     // after this effect has already installed the shadow.
-    const originalClose = c.connection.events.close;
+    const { close: originalClose, message: originalMessage } =
+      c.connection.events;
     c.connection.events = {
       ...c.connection.events,
+      message(this: unknown, event?: unknown) {
+        // The backend welcomes only a connection that it accepted.
+        if (attempts > 0 && isWelcome(event)) attempts = 0;
+        originalMessage?.call(this, event);
+      },
       close(this: unknown, event?: unknown) {
         // Preserve ActionCable's own close handling (fires `disconnected` on
         // every subscription).
@@ -97,15 +143,13 @@ export function useCableConsumer(
         if (intentionalClose) return;
         // willAttemptReconnect === monitor.isRunning(). False => terminal
         // (auth) => refresh + reopen.
-        if (!c.connection.monitor.isRunning() && !handlingAuthRef.current) {
-          handlingAuthRef.current = true;
+        if (!c.connection.monitor.isRunning() && !renewing) {
+          renewing = true;
           void (async () => {
             try {
-              await refreshAccessTokenOnce();
-              c.connect(); // re-reads the url function (fresh token), restarts
-              // the monitor, and resubscribes all channels on `welcome`.
+              await renewAndReconnect();
             } finally {
-              handlingAuthRef.current = false;
+              renewing = false;
             }
           })();
         }
@@ -115,10 +159,16 @@ export function useCableConsumer(
     setConsumer(c);
     return () => {
       intentionalClose = true;
+      clearTimeout(pause);
       c.disconnect();
       setConsumer(null);
     };
   }, [wsUrl, deviceId, createConsumerFn]);
 
   return { consumer };
+}
+
+function isWelcome(event: unknown): boolean {
+  const data = (event as { data?: unknown } | undefined)?.data;
+  return typeof data === "string" && data.startsWith('{"type":"welcome"');
 }
