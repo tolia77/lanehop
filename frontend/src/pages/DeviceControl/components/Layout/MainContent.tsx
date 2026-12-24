@@ -74,8 +74,10 @@ const MainContent: React.FC<
   const inputUnavailable = displayStatus?.input.state === "unavailable";
   // Without a picture there is nothing to point at.
   const canPoint = !screenUnavailable && !inputUnavailable;
+  // Whether pointing at the picture sends anything now.
+  const pointing = connectionState === "connected" && canPoint && !disabled;
 
-  const cursor = useVirtualCursor({ addAction, disabled: disabled || !canPoint });
+  const cursor = useVirtualCursor({ addAction, disabled: !pointing });
 
   // Coordinate accessors for the gesture hook (same wiring as getRealCoordsFromClient)
   const getRect = useCallback(
@@ -95,20 +97,6 @@ const MainContent: React.FC<
     getIntrinsic,
     cursor,
   });
-
-  // Wrapped pointer handlers: on top of touchHandlers, synchronously update
-  // the cursor DOM element via direct DOM mutation (no re-render latency).
-  // On first touch reveal the cursor (opacity 0 → 1); on each move update transform.
-  const mobilePtrDown = useCallback(
-    (e: React.PointerEvent<Element>) => {
-      touchHandlers.onPointerDown(e);
-      // Reveal cursor on first touch
-      if (cursorRef.current) {
-        cursorRef.current.style.opacity = "1";
-      }
-    },
-    [touchHandlers],
-  );
 
   const drawTouchCursor = useCallback(() => {
     if (cursorRef.current) {
@@ -130,6 +118,21 @@ const MainContent: React.FC<
     }
   }, [cursor, getRect, getIntrinsic]);
 
+  // Wrapped pointer handlers: on top of touchHandlers, synchronously update
+  // the cursor DOM element via direct DOM mutation (no re-render latency).
+  // On first touch reveal the cursor (opacity 0 → 1); on each move update transform.
+  const mobilePtrDown = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      touchHandlers.onPointerDown(e);
+      // Reveal cursor on first touch, where a tap without a drag clicks
+      drawTouchCursor();
+      if (cursorRef.current) {
+        cursorRef.current.style.opacity = "1";
+      }
+    },
+    [touchHandlers, drawTouchCursor],
+  );
+
   const mobilePtrMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       touchHandlers.onPointerMove(e);
@@ -144,6 +147,9 @@ const MainContent: React.FC<
   // frame (~60Hz) so fast mouse motion stays smooth without flooding the wire.
   const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
   const moveRafRef = useRef<number | null>(null);
+  // Where the device's pointer was last sent since pointing was last possible. Anywhere else a
+  // click would land in the wrong place: a touch, for example, presses without moving first.
+  const placedRef = useRef<{ x: number; y: number } | null>(null);
   // Where the mouse was last seen over the stream's frame. Recorded on the frame, because the input
   // layer goes away while input is not possible. A removed frame no longer says where the mouse is.
   const hoverRef = useRef<{ clientX: number; clientY: number; frame: Element } | null>(null);
@@ -172,7 +178,15 @@ const MainContent: React.FC<
   const hasMouse = !!permissions?.access_mouse;
   const hasKeyboard = !!permissions?.access_keyboard;
 
-  // Buttons and the wheel carry no position, so a move still waiting for its frame has to go first.
+  const sendMove = useCallback(
+    (coords: { x: number; y: number }) => {
+      const point = { x: Math.round(coords.x), y: Math.round(coords.y) };
+      placedRef.current = point;
+      addAction({ type: "mouse.move", payload: { X: point.x, Y: point.y } });
+    },
+    [addAction],
+  );
+
   const flushMove = useCallback(() => {
     if (moveRafRef.current == null) return;
     cancelAnimationFrame(moveRafRef.current);
@@ -180,9 +194,22 @@ const MainContent: React.FC<
     const p = pendingMoveRef.current;
     pendingMoveRef.current = null;
     if (p && typeof addAction === "function" && !disabled) {
-      addAction({ type: "mouse.move", payload: { X: p.x, Y: p.y } });
+      sendMove(p);
     }
-  }, [addAction, disabled]);
+  }, [addAction, sendMove, disabled]);
+
+  // Buttons and the wheel carry no position, so call this first with the point they are used at. It
+  // replaces a move still waiting for its frame.
+  const placePointer = useCallback(
+    (coords: { x: number; y: number }) => {
+      if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+      pendingMoveRef.current = null;
+      const placed = placedRef.current;
+      if (placed?.x !== Math.round(coords.x) || placed.y !== Math.round(coords.y)) sendMove(coords);
+    },
+    [sendMove],
+  );
 
   const handlePointerEvent = useCallback(
     (e: React.PointerEvent, name: string) => {
@@ -218,13 +245,13 @@ const MainContent: React.FC<
               x: Math.round(coords.x),
               y: Math.round(coords.y),
             };
-            flushMove();
+            placePointer(coords);
             addAction({
               type: "mouse.down",
               payload: { Button: mapButtonToBackend(btn) },
             });
           } else if (name === "pointerup") {
-            flushMove();
+            placePointer(coords);
             addAction({
               type: "mouse.up",
               payload: { Button: mapButtonToBackend(btn) },
@@ -244,17 +271,18 @@ const MainContent: React.FC<
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove],
+    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove, placePointer],
   );
 
-  // Drop a move still waiting to be sent when the input layer goes away. A layout effect, so
-  // that no frame runs in between.
+  // Drop a move still waiting to be sent when pointing stops, and place the pointer anew once it is
+  // possible again. A layout effect, so that no frame runs in between.
   useLayoutEffect(
     () => () => {
       if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
       moveRafRef.current = null;
+      placedRef.current = null;
     },
-    [canPoint],
+    [pointing],
   );
 
   // The remote screen changed its size, or waking it moved the remote pointer. The video reports its
@@ -275,12 +303,7 @@ const MainContent: React.FC<
 
     const intrinsic = getIntrinsic();
     if (!intrinsic) return;
-    const allowed =
-      connectionState === "connected" &&
-      (isMobile || activeMode === "interactive") &&
-      hasMouse &&
-      !disabled &&
-      canPoint;
+    const allowed = pointing && (isMobile || activeMode === "interactive") && hasMouse;
     if (isMobile) {
       cursor.resize(intrinsic.nW, intrinsic.nH, allowed);
       drawTouchCursor();
@@ -300,11 +323,7 @@ const MainContent: React.FC<
       hover.clientY <= rect.bottom;
     if (!overPicture) return;
     const coords = getRealCoordsFromClient(hover.clientX, hover.clientY);
-    if (!coords) return;
-    addAction({
-      type: "mouse.move",
-      payload: { X: Math.round(coords.x), Y: Math.round(coords.y) },
-    });
+    if (coords) sendMove(coords);
   });
 
   const wakeScreen = () => {
@@ -402,14 +421,14 @@ const MainContent: React.FC<
       });
       if (typeof addAction === "function" && !disabled && clicks !== 0) {
         try {
-          flushMove();
+          placePointer(coords);
           addAction({ type: "mouse.scroll", payload: { Clicks: clicks } });
         } catch (err) {
           console.warn("Failed to send mouse.scroll", err);
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove],
+    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, placePointer],
   );
 
   // Render the video stream with interactive overlay

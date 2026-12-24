@@ -235,6 +235,138 @@ describe("touch cursor", () => {
   });
 });
 
+describe("the first click after a start or a loss", () => {
+  const NO_PICTURE = {
+    displayStatus: {
+      screen: { state: "unavailable", reason: "no_picture" },
+      input: { state: "available" },
+    },
+  } as Props;
+  const at = { pointerId: 1, button: 0, clientX: 240, clientY: 270 };
+  const sent = () =>
+    addAction.mock.calls.map(([{ type, payload }]) =>
+      type === "mouse.move" ? `move ${payload.X},${payload.Y}` : type.replace("mouse.", ""),
+    );
+  const press = () => {
+    fireEvent.pointerDown(layer(), { ...at, buttons: 1 });
+    fireEvent.pointerUp(layer(), at);
+  };
+  const lose = (view: ReturnType<typeof render>, props: Props = {}) => {
+    view.rerender(element({ ...props, ...NO_PICTURE }));
+    addAction.mockClear();
+  };
+  /** The same picture is back without the viewer having asked for it. */
+  const giveBack = async (view: ReturnType<typeof render>, props: Props = {}) => {
+    view.rerender(element(props));
+    await nextFrame();
+    expect(sent()).toEqual([]);
+  };
+
+  it("carries the mouse's position once, and again after a loss", async () => {
+    const view = show();
+    press();
+    expect(sent()).toEqual(["move 480,540", "down", "up"]);
+    addAction.mockClear();
+    press();
+    expect(sent()).toEqual(["down", "up"]);
+
+    lose(view);
+    await giveBack(view);
+    press();
+    press();
+    expect(sent()).toEqual(["move 480,540", "down", "up", "down", "up"]);
+  });
+
+  it("carries the new position when the next press is elsewhere without a move, as a touch is", () => {
+    show();
+    press();
+    addAction.mockClear();
+
+    const elsewhere = { ...at, clientX: 480, clientY: 135 };
+    fireEvent.pointerDown(layer(), { ...elsewhere, buttons: 1 });
+    fireEvent.pointerUp(layer(), elsewhere);
+    expect(sent()).toEqual(["move 960,270", "down", "up"]);
+  });
+
+  it("carries the position with the wheel too", async () => {
+    const view = show();
+    press();
+    lose(view);
+    await giveBack(view);
+
+    const wheel = { clientX: 240, clientY: 270, deltaY: 200 };
+    fireEvent.wheel(layer(), wheel);
+    fireEvent.wheel(layer(), wheel);
+    expect(sent()).toEqual(["move 480,540", "scroll", "scroll"]);
+  });
+
+  it("carries the position after the connection was restored", () => {
+    const view = show();
+    press();
+    view.rerender(element({ connectionState: "reconnecting" }));
+    view.rerender(element({}));
+    mockFrame();
+    setSize(1920, 1080);
+    addAction.mockClear();
+
+    press();
+    expect(sent()).toEqual(["move 480,540", "down", "up"]);
+  });
+
+  it("adds no move when waking already returned the pointer", async () => {
+    const view = show();
+    fireEvent.pointerMove(layer(), at);
+    await nextFrame();
+    lose(view);
+    fireEvent.click(screen.getByRole("button", { name: "Wake screen" }));
+    addAction.mockClear();
+
+    view.rerender(element({}));
+    press();
+    expect(sent()).toEqual(["move 480,540", "down", "up"]);
+  });
+
+  describe("by touch", () => {
+    const mobile = { isMobile: true };
+    const dot = () => document.querySelector<HTMLElement>('[aria-hidden="true"].rounded-full')!;
+    const expectDotInTheMiddle = () => {
+      expect(dot().style.opacity).toBe("1");
+      expect(dot().style.transform).toBe("translate(480px, 270px) translate(-50%, -50%)");
+    };
+
+    it("moves the pointer to the dot before a tap without a drag, once", () => {
+      show(mobile);
+      press();
+      expectDotInTheMiddle();
+      expect(sent()).toEqual(["move 960,540", "down", "up"]);
+      press();
+      expect(sent().slice(3)).toEqual(["down", "up"]);
+    });
+
+    it("shows the dot where the tap clicks after the picture returned", async () => {
+      const view = show(mobile);
+      press();
+      lose(view, mobile);
+      await giveBack(view, mobile);
+
+      press();
+      expectDotInTheMiddle();
+      expect(sent()).toEqual(["move 960,540", "down", "up"]);
+    });
+
+    it("moves the pointer back from where waking put it", () => {
+      const view = show({ ...mobile, ...NO_PICTURE });
+      fireEvent.click(screen.getByRole("button", { name: "Wake screen" }));
+      addAction.mockClear();
+      view.rerender(element(mobile));
+
+      press();
+      expectDotInTheMiddle();
+      expect(sent()).toEqual(["move 960,540", "down", "up"]);
+    });
+  });
+});
+
 describe("a click right after a move", () => {
   const types = () => addAction.mock.calls.map(([action]) => action.type);
   const at = { pointerId: 1, button: 0, clientX: 240, clientY: 270 };
@@ -247,7 +379,7 @@ describe("a click right after a move", () => {
     expect(moves()).toEqual([[480, 540]]);
 
     fireEvent.pointerMove(layer(), { ...at, clientX: 480, buttons: 1 });
-    fireEvent.pointerUp(layer(), at);
+    fireEvent.pointerUp(layer(), { ...at, clientX: 480 });
     expect(types().slice(2)).toEqual(["mouse.move", "mouse.up"]);
 
     fireEvent.pointerMove(layer(), at);
@@ -264,7 +396,7 @@ describe("a click right after a move", () => {
       act(() => vi.advanceTimersByTime(2000));
       fireEvent.pointerMove(layer(), { ...at, clientX: 340, buttons: 1 });
       fireEvent.pointerUp(layer(), { ...at, clientX: 340 });
-      expect(types()).toEqual(["mouse.down", "mouse.move", "mouse.up"]);
+      expect(types()).toEqual(["mouse.move", "mouse.down", "mouse.move", "mouse.up"]);
     } finally {
       vi.useRealTimers();
     }

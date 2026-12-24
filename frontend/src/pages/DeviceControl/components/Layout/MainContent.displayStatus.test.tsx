@@ -322,7 +322,11 @@ describe.each([
     report({ screen: AVAILABLE, input: AVAILABLE });
     fireEvent.pointerDown(inputLayer()!, { ...touch, pointerId: 2 });
     fireEvent.pointerUp(inputLayer()!, { ...touch, pointerId: 2, buttons: 0 });
-    expect(addAction.mock.calls.map(([action]) => action.type)).toEqual(["mouse.down", "mouse.up"]);
+    expect(addAction.mock.calls.map(([action]) => action.type)).toEqual([
+      "mouse.move",
+      "mouse.down",
+      "mouse.up",
+    ]);
   });
 
   it("shows the general text for an unknown or missing reason", async () => {

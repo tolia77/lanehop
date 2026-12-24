@@ -3,6 +3,7 @@ import type { CommandAction } from "src/pages/DeviceControl/types";
 
 export interface VirtualCursorOptions {
   addAction: (action: CommandAction) => void;
+  /** While true nothing is sent. Once it ends, the device's pointer counts as being elsewhere. */
   disabled: boolean;
 }
 
@@ -87,9 +88,12 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
   // Previous pointer client position (null when finger is not down).
   const prevRef = useRef<{ x: number; y: number } | null>(null);
 
-  // rAF coalescing mirrors MainContent's pendingMoveRef/moveRafRef pattern.
-  const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
+  // Set while a move waits for its animation frame (one send per frame, as in MainContent).
   const moveRafRef = useRef<number | null>(null);
+
+  // Whether the device's pointer was sent to posRef since input was last allowed. Until then a
+  // button would click wherever the pointer happens to be.
+  const placedRef = useRef(false);
 
   // Cancel any pending rAF on unmount and whenever `disabled` changes (mirrors MainContent).
   // A layout effect, so that no frame runs in between.
@@ -99,6 +103,7 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
         cancelAnimationFrame(moveRafRef.current);
         moveRafRef.current = null;
       }
+      placedRef.current = false;
     },
     [disabled],
   );
@@ -149,23 +154,28 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     posRef.current = nextPos;
     prevRef.current = nextPrev;
 
-    // Schedule one rAF-coalesced send (identical pattern to MainContent 122-139).
-    pendingMoveRef.current = { x: Math.round(nextPos.x), y: Math.round(nextPos.y) };
+    // Schedule one rAF-coalesced send, as in MainContent.
     if (moveRafRef.current == null) {
       moveRafRef.current = requestAnimationFrame(flush);
     }
   }
 
-  /** Send a move still waiting for its frame. Call before a button or scroll, which carry no position. */
+  function sendPosition(): void {
+    placedRef.current = true;
+    const { x, y } = posRef.current;
+    addAction({ type: "mouse.move", payload: { X: Math.round(x), Y: Math.round(y) } });
+  }
+
+  /**
+   * Send the position if the device does not have it yet: a move still waits for its frame, or
+   * none was sent since input was allowed. Call before a button or scroll, which carry no position.
+   */
   function flush(): void {
-    if (moveRafRef.current == null) return;
-    cancelAnimationFrame(moveRafRef.current);
+    const waiting = moveRafRef.current != null;
+    if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
     moveRafRef.current = null;
-    const p = pendingMoveRef.current;
-    pendingMoveRef.current = null;
-    if (p && !disabled) {
-      addAction({ type: "mouse.move", payload: { X: p.x, Y: p.y } });
-    }
+    if (disabled || !sizeRef.current) return;
+    if (waiting || !placedRef.current) sendPosition();
   }
 
   /** Call on pointerup / pointercancel: clear the reference point. */
@@ -189,10 +199,8 @@ export function useVirtualCursor({ addAction, disabled }: VirtualCursorOptions) 
     // A move still waiting to be sent is in pixels of the old picture.
     if (moveRafRef.current != null) cancelAnimationFrame(moveRafRef.current);
     moveRafRef.current = null;
-    pendingMoveRef.current = null;
     if (disabled || !send) return;
-    const { x, y } = posRef.current;
-    addAction({ type: "mouse.move", payload: { X: Math.round(x), Y: Math.round(y) } });
+    sendPosition();
   }
 
   /**
