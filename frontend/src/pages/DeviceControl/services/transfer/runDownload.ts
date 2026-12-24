@@ -18,10 +18,11 @@ import {
  *     opens the file for read, and kicks off a Task.Run that pushes binary
  *     chunks down files-data. Response carries `{ transferId, size, name }`.
  *  2. Construct a DownloadTransfer and register it with the FilesDataChannel
- *     chunk router BEFORE awaiting any complete event. The desktop's send
- *     loop runs AFTER serializing the begin response, and the begin promise
- *     resolves AFTER that serialization, so registration always precedes the
- *     first chunk's onmessage in practice.
+ *     chunk router. files-ctl and files-data are separate streams with no order
+ *     between them, so chunks and events can arrive before the begin response,
+ *     and the last chunks after the complete event. Both are therefore collected
+ *     from before the begin request on, and complete counts only once all of its
+ *     bytes are here.
  *  3. Race three promises: files.download.complete event, files.transfer.error
  *     event, OR the queue's cancel flag (polled every 100ms; the queue runs
  *     one transfer at a time so the poll cost is negligible).
@@ -52,6 +53,44 @@ interface CompletePayload {
 interface ErrorPayload {
   transferId: number;
   error: { code: FilesErrorCode; message: string; data?: unknown };
+}
+
+type TransferEvent =
+  | { kind: "complete"; payload: CompletePayload | undefined }
+  | { kind: "error"; payload: ErrorPayload | undefined };
+
+type Winner =
+  | { kind: "complete" }
+  | { kind: "error"; payload: ErrorPayload }
+  | { kind: "cancel" };
+
+/**
+ * Listens to the transfer events. Those that arrive before `handle` is called
+ * are kept and handed to it first.
+ */
+function collectEvents(filesClient: FilesChannelClient) {
+  const early: TransferEvent[] = [];
+  let deliver = (event: TransferEvent) => {
+    early.push(event);
+  };
+  const offComplete = filesClient.onEvent(
+    "files.download.complete",
+    (payload) =>
+      deliver({ kind: "complete", payload: payload as CompletePayload }),
+  );
+  const offError = filesClient.onEvent("files.transfer.error", (payload) =>
+    deliver({ kind: "error", payload: payload as ErrorPayload }),
+  );
+  return {
+    handle(handler: (event: TransferEvent) => void) {
+      deliver = handler;
+      early.forEach(handler);
+    },
+    stop() {
+      offComplete();
+      offError();
+    },
+  };
 }
 
 /** Cancel-handshake short timeout: best-effort, advance regardless of ack. */
@@ -105,6 +144,8 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
     // 1. Begin handshake
     const sep = detectSeparator(item.parentPath);
     const sourcePath = joinPath([item.parentPath, item.name], sep);
+    const events = collectEvents(filesClient);
+    filesData.expectDownload();
     let begin: BeginResp;
     try {
       begin = await request<{ path: string }, BeginResp>(
@@ -112,6 +153,8 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
         { path: sourcePath },
       );
     } catch (err: unknown) {
+      events.stop();
+      filesData.stopExpectingDownload();
       const info =
         err instanceof FilesChannelError
           ? err.info
@@ -133,8 +176,21 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
       begin.transferId,
       begin.name,
       begin.size,
-      (bytesSoFar) => queue.updateItem(item.id, { bytesSoFar }),
+      (bytesSoFar) => {
+        queue.updateItem(item.id, { bytesSoFar });
+        completeIfAllHere();
+      },
     );
+    let expectedBytes: number | null = null;
+    let resolveComplete: (winner: Winner) => void = () => {};
+    const completePromise = new Promise<Winner>((resolve) => {
+      resolveComplete = resolve;
+    });
+    const completeIfAllHere = () => {
+      if (expectedBytes !== null && transfer.bytesReceived >= expectedBytes) {
+        resolveComplete({ kind: "complete" });
+      }
+    };
     transfer.start();
     filesData.registerDownload(begin.transferId, transfer);
     // Surface the active transfer to the panel so the stall interval can read
@@ -143,20 +199,6 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
     deps.onActiveChange?.(transfer);
 
     // 3. Race: complete | error | cancel
-    type Winner =
-      | { kind: "complete" }
-      | { kind: "error"; payload: ErrorPayload }
-      | { kind: "cancel" };
-
-    const completePromise = new Promise<Winner>((resolve) => {
-      const off = filesClient.onEvent("files.download.complete", (payload) => {
-        const p = payload as CompletePayload;
-        if (p && p.transferId === begin.transferId) {
-          off();
-          resolve({ kind: "complete" });
-        }
-      });
-    });
     // STALLED is non-fatal. The desktop pushes files.transfer.error with
     // code:'STALLED' for receivers idle > 10s, but the transfer is still alive
     // (bytes may resume). We surface it as a row state ('stalled') WITHOUT
@@ -166,18 +208,20 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
     // (FileManagerPanel) when DownloadTransfer's lastChunkAtMs starts updating
     // again.
     const errorPromise = new Promise<Winner>((resolve) => {
-      const off = filesClient.onEvent("files.transfer.error", (payload) => {
-        const p = payload as ErrorPayload;
-        if (!p || p.transferId !== begin.transferId) return;
-        if (p.error.code === "STALLED") {
-          // Non-fatal: surface as row state; do NOT off() / resolve. Another
-          // STALLED can fire later (separate stall episode) and we want to
-          // keep listening through the lifetime of the transfer.
+      events.handle((event) => {
+        if (event.payload?.transferId !== begin.transferId) return;
+        if (event.kind === "complete") {
+          expectedBytes = event.payload.totalBytes;
+          completeIfAllHere();
+          return;
+        }
+        if (event.payload.error.code === "STALLED") {
+          // Non-fatal: surface as row state; do NOT resolve. Another STALLED
+          // can fire later (separate stall episode).
           queue.updateItem(item.id, { state: "stalled" });
           return;
         }
-        off();
-        resolve({ kind: "error", payload: p });
+        resolve({ kind: "error", payload: event.payload });
       });
     });
     const cancelPromise = (async (): Promise<Winner> => {
@@ -197,6 +241,7 @@ export function createRunDownload(deps: CreateRunDownloadDeps): RunDownloadFn {
       errorPromise,
       cancelPromise,
     ]);
+    events.stop();
 
     // Always unregister from the chunk router so post-terminal chunks are
     // silently dropped (cancel-race coverage on the data channel).

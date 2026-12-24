@@ -224,13 +224,8 @@ public static class FilesCommandHandlers
                 id, canonicalPath, info.Length, dataChannel, ctlChannel, log, registry);
             registry.RegisterDownload(id, sender);
 
-            // Build the response object FIRST. Then kick the send loop on a
-            // background task. The handler returns immediately; the
-            // FilesCtlChannel.HandleAsync await site serializes SendSuccess
-            // before any chunk lands on files-data (the begin response and
-            // chunks ride different SCTP streams, so this ordering holds in
-            // practice; if an ordering bug ever surfaces, a small delay before
-            // starting the send loop is the fallback).
+            // The response and the chunks travel on separate SCTP streams, so nothing orders one
+            // against the other: the browser keeps chunks that arrive before the response.
             var resp = new { transferId = id, size = info.Length, name = info.Name };
             _ = Task.Run(() => sender.RunAsync());
             return Task.FromResult<object?>(resp);
