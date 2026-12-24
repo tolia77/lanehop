@@ -33,7 +33,7 @@ vi.mock("src/utils/logger", () => ({
 import { InputRouter } from "src/pages/DeviceControl/services/input/InputRouter";
 import { useWebRtc } from "./useWebRtc";
 
-const inputRouter = new InputRouter({ relay: () => {}, onAnswer: () => {} });
+const inputRouter = new InputRouter({ relay: () => true, onAnswer: () => {} });
 
 // -----------------------------------------------------------------------
 // Suite

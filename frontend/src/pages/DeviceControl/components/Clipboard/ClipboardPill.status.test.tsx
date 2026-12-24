@@ -36,7 +36,7 @@ import {
 import ClipboardPill from "./ClipboardPill";
 
 const noop = () => {};
-const inputRouter = new InputRouter({ relay: noop, onAnswer: noop });
+const inputRouter = new InputRouter({ relay: () => true, onAnswer: noop });
 const sendMessage = vi.fn();
 const togglePause = vi.fn();
 const NO_ACCESS = { canRead: false, canWrite: false, isSecureContext: false };
@@ -51,6 +51,7 @@ function Harness({ consumer, browserCaps }: { consumer: MockConsumer; browserCap
     onCommandResult: noop,
     onProcessList: noop,
     onAnswer: noop,
+    onConnected: noop,
   });
   return (
     <ClipboardPill

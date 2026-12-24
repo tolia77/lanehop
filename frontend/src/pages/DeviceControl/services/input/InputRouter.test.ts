@@ -19,9 +19,10 @@ const text = (Text: string, id?: string): InputMessage => ({
 });
 
 function setup() {
-  const relay = vi.fn<(message: InputMessage) => void>();
+  const relay = vi.fn<(message: InputMessage) => boolean>(() => true);
   const onAnswer = vi.fn();
-  const router = new InputRouter({ relay, onAnswer });
+  const onReleased = vi.fn();
+  const router = new InputRouter({ relay, onAnswer, onReleased });
   /** Connects a new peer; its channel is open but not confirmed. */
   const connect = () => {
     const channel = makeChannelStub("input");
@@ -34,7 +35,7 @@ function setup() {
   const direct = (channel = connection.channel) =>
     channel.send.mock.calls.map(([data]) => JSON.parse(data) as InputMessage);
   const relayed = () => relay.mock.calls.map(([message]) => message);
-  return { router, relay, onAnswer, connect, ...connection, direct, relayed };
+  return { router, relay, onAnswer, onReleased, connect, ...connection, direct, relayed };
 }
 
 describe("InputRouter", () => {
@@ -192,10 +193,58 @@ describe("InputRouter", () => {
       expect(kit.relayed()).toEqual([move(2, "x"), move(3)]);
     });
 
+    const shift = { command: "keyboard.keyDown", payload: { Key: 16 } };
+    const left = { command: "mouse.down", payload: { Button: 0 } };
+    const shiftUp = { command: "keyboard.keyUp", payload: { Key: 16 } };
+    const leftUp = { command: "mouse.up", payload: { Button: 0 } };
+    const withId = (message: InputMessage) => ({ ...message, id: expect.any(String) });
+
+    it.each<[string, (kit: ReturnType<typeof direct>) => void]>([
+      ["the peer is disconnected", ({ pc }) => pc.emitConnectionState("disconnected")],
+      ["the channel closes", ({ channel }) => channel.emitClose()],
+      ["the channel is closing", ({ channel }) => { channel.readyState = "closing"; }],
+      ["sending throws", ({ channel }) => channel.send.mockImplementationOnce(() => { throw new Error("full"); })],
+    ])("releasing what is held there once, before new input, when %s", (_name, lose) => {
+      const kit = direct();
+      [shift, shift, left].forEach((message) => kit.router.send(message));
+      lose(kit);
+      kit.router.send(move(2));
+      kit.pc.emitConnectionState("failed");
+      kit.router.detach();
+
+      expect(kit.relayed()).toEqual([withId(shiftUp), withId(leftUp), move(2)]);
+      expect(kit.onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it("releasing nothing that was already let go", () => {
+      const kit = direct();
+      [shift, left, leftUp, shiftUp].forEach((message) => kit.router.send(message));
+      kit.channel.emitClose();
+      expect(kit.relay).not.toHaveBeenCalled();
+      expect(kit.onReleased).not.toHaveBeenCalled();
+    });
+
+    it("with one release when it is the release that cannot be sent", () => {
+      const kit = direct();
+      kit.router.send(shift);
+      kit.channel.send.mockImplementationOnce(() => { throw new Error("full"); });
+      kit.router.send(shiftUp);
+      expect(kit.relayed()).toEqual([shiftUp]);
+    });
+
+    it("with a press that cannot be sent, and without a release for it", () => {
+      const kit = direct();
+      kit.channel.send.mockImplementationOnce(() => { throw new Error("full"); });
+      kit.router.send(shift);
+      expect(kit.relayed()).toEqual([shift]);
+      expect(kit.onReleased).not.toHaveBeenCalled();
+    });
+
     it("until a new connection is confirmed, whatever was held on the old channel", () => {
       const kit = direct();
       kit.router.send({ command: "keyboard.keyDown", payload: { Key: 67 } });
       kit.channel.emitClose();
+      kit.router.relayedAnswer(kit.relayed()[0].id!);
       const next = kit.connect();
       next.channel.emitMessage(READY);
       kit.router.send(move(3));
@@ -284,6 +333,68 @@ describe("InputRouter", () => {
         );
       }
       expect(onAnswer.mock.calls).toEqual([[expected]]);
+    });
+  });
+
+  describe("without the WebSocket", () => {
+    const shift = (dir: "Down" | "Up") => ({ command: `keyboard.key${dir}`, payload: { Key: 16 } });
+
+    it("sends a release that got lost once the WebSocket is back, before anything newer", () => {
+      const { router, relay, relayed } = setup();
+      router.send(shift("Down"));
+      relay.mockReturnValue(false);
+      router.send(shift("Up"));
+      router.send(move(1));
+      relay.mockClear().mockReturnValue(true);
+
+      router.relayConnected();
+      router.relayConnected();
+      router.send(move(2));
+      expect(relayed()).toEqual([shift("Up"), move(2)]);
+    });
+
+    it("never sends the release of a press that was refused itself", () => {
+      const { router, relay } = setup();
+      relay.mockReturnValue(false);
+      router.send(shift("Down"));
+      router.send(shift("Up"));
+      relay.mockClear();
+      router.relayConnected();
+      expect(relay).not.toHaveBeenCalled();
+    });
+
+    it("reports only its own releases when the channel is lost too", () => {
+      const { router, channel, relay, onReleased } = setup();
+      router.send(shift("Down"));
+      channel.emitMessage(READY);
+      relay.mockReturnValue(false);
+      router.send({ command: "keyboard.keyDown", payload: { Key: 67 } });
+      channel.emitClose();
+      expect(onReleased.mock.calls).toEqual([[[{ type: "keyboard.keyUp", payload: { Key: 67 } }]]]);
+      // Shift is still held, and its release still counts.
+      router.send(shift("Up"));
+      relay.mockClear().mockReturnValue(true);
+      router.relayConnected();
+      expect(relay.mock.calls.map(([m]) => m.payload.Key).sort()).toEqual([16]);
+    });
+
+    it("goes over to the confirmed channel at once, also with something held", () => {
+      const { router, channel, relay, direct } = setup();
+      router.send(shift("Down"));
+      channel.emitMessage(READY);
+      relay.mockReturnValue(false);
+      router.send(move(1));
+      router.send(shift("Up"));
+      expect(direct().map((m) => m.command)).toEqual(["mouse.move", "keyboard.keyUp"]);
+    });
+
+    it("sends a release that got lost on a channel that is confirmed later", () => {
+      const { router, channel, relay, direct } = setup();
+      router.send(shift("Down"));
+      relay.mockReturnValue(false);
+      router.send(shift("Up"));
+      channel.emitMessage(READY);
+      expect(direct()).toEqual([shift("Up")]);
     });
   });
 

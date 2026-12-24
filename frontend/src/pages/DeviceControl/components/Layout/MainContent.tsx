@@ -34,7 +34,9 @@ const MainContent: React.FC<
   MainContentProps & { activeMode: "interactive" | "manual" }
 > = ({
   disabled,
+  inputDisabled,
   addAction,
+  releaseHeld,
   activeMode,
   terminalResults,
   processes,
@@ -75,7 +77,7 @@ const MainContent: React.FC<
   // Without a picture there is nothing to point at.
   const canPoint = !screenUnavailable && !inputUnavailable;
   // Whether pointing at the picture sends anything now.
-  const pointing = connectionState === "connected" && canPoint && !disabled;
+  const pointing = connectionState === "connected" && canPoint && !inputDisabled;
 
   const cursor = useVirtualCursor({ addAction, disabled: !pointing });
 
@@ -91,7 +93,7 @@ const MainContent: React.FC<
 
   const touchHandlers = useTouchGestures({
     addAction,
-    disabled,
+    disabled: inputDisabled,
     layerShown: canPoint,
     getRect,
     getIntrinsic,
@@ -193,10 +195,10 @@ const MainContent: React.FC<
     moveRafRef.current = null;
     const p = pendingMoveRef.current;
     pendingMoveRef.current = null;
-    if (p && typeof addAction === "function" && !disabled) {
+    if (p && typeof addAction === "function" && !inputDisabled) {
       sendMove(p);
     }
-  }, [addAction, sendMove, disabled]);
+  }, [addAction, sendMove, inputDisabled]);
 
   // Buttons and the wheel carry no position, so call this first with the point they are used at. It
   // replaces a move still waiting for its frame.
@@ -238,7 +240,7 @@ const MainContent: React.FC<
         });
       }
 
-      if (typeof addAction === "function" && !disabled) {
+      if (typeof addAction === "function" && !inputDisabled) {
         try {
           if (name === "pointerdown") {
             lastCoordsRef.current = {
@@ -271,7 +273,7 @@ const MainContent: React.FC<
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, flushMove, placePointer],
+    [activeMode, getRealCoordsFromClient, addAction, inputDisabled, hasMouse, flushMove, placePointer],
   );
 
   // Drop a move still waiting to be sent when pointing stops, and place the pointer anew once it is
@@ -339,11 +341,11 @@ const MainContent: React.FC<
       if (!hasKeyboard) return;
       e.preventDefault();
       const vk = mapToVirtualKey(e);
-      if (typeof addAction === "function" && !disabled && vk) {
+      if (typeof addAction === "function" && !inputDisabled && vk) {
         addAction({ type: "keyboard.keyDown", payload: { Key: vk } });
       }
     },
-    [activeMode, addAction, disabled, hasKeyboard],
+    [activeMode, addAction, inputDisabled, hasKeyboard],
   );
 
   const handleKeyUp = useCallback(
@@ -352,11 +354,13 @@ const MainContent: React.FC<
       if (!hasKeyboard) return;
       e.preventDefault();
       const vk = mapToVirtualKey(e);
-      if (typeof addAction === "function" && !disabled && vk) {
+      if (typeof addAction === "function" && !inputDisabled && vk) {
+        // A Mac reports no release of a key that is let go while Cmd is held.
+        if (vk === 91 || vk === 92) releaseHeld("ordinaryKeys");
         addAction({ type: "keyboard.keyUp", payload: { Key: vk } });
       }
     },
-    [activeMode, addAction, disabled, hasKeyboard],
+    [activeMode, addAction, releaseHeld, inputDisabled, hasKeyboard],
   );
 
   const handlePointerDown = useCallback(
@@ -395,8 +399,10 @@ const MainContent: React.FC<
   const handlePointerCancel = useCallback(
     (e: React.PointerEvent) => {
       handlePointerEvent(e, "pointercancel");
+      // No pointer-up follows.
+      releaseHeld("buttons");
     },
-    [handlePointerEvent],
+    [handlePointerEvent, releaseHeld],
   );
 
   const handleWheel = useCallback(
@@ -417,7 +423,7 @@ const MainContent: React.FC<
         y: Math.round(coords.y),
         debug: coords.debug,
       });
-      if (typeof addAction === "function" && !disabled && clicks !== 0) {
+      if (typeof addAction === "function" && !inputDisabled && clicks !== 0) {
         try {
           placePointer(coords);
           addAction({ type: "mouse.scroll", payload: { Clicks: clicks } });
@@ -426,7 +432,7 @@ const MainContent: React.FC<
         }
       }
     },
-    [activeMode, getRealCoordsFromClient, addAction, disabled, hasMouse, placePointer],
+    [activeMode, getRealCoordsFromClient, addAction, inputDisabled, hasMouse, placePointer],
   );
 
   // Render the video stream with interactive overlay
@@ -459,17 +465,19 @@ const MainContent: React.FC<
           <div
             ref={overlayRef}
             className="overlay pointer-events-auto absolute inset-0 z-10 bg-transparent outline-none"
-            onPointerDown={disabled ? undefined : handlePointerDown}
-            onPointerMove={disabled ? undefined : handlePointerMove}
-            onPointerUp={disabled ? undefined : handlePointerUp}
-            onPointerCancel={disabled ? undefined : handlePointerCancel}
-            onWheel={disabled ? undefined : handleWheel}
+            onPointerDown={inputDisabled ? undefined : handlePointerDown}
+            onPointerMove={inputDisabled ? undefined : handlePointerMove}
+            onPointerUp={inputDisabled ? undefined : handlePointerUp}
+            onPointerCancel={inputDisabled ? undefined : handlePointerCancel}
+            onWheel={inputDisabled ? undefined : handleWheel}
             onContextMenu={(e) => {
               e.preventDefault();
             }}
             tabIndex={0}
-            onKeyDown={disabled ? undefined : handleKeyDown}
-            onKeyUp={disabled ? undefined : handleKeyUp}
+            onKeyDown={inputDisabled ? undefined : handleKeyDown}
+            onKeyUp={inputDisabled ? undefined : handleKeyUp}
+            // The release of a key goes to whatever has the focus.
+            onBlur={() => releaseHeld("keys")}
           />
         )}
       </div>
@@ -496,7 +504,7 @@ const MainContent: React.FC<
     connectionState === "connected" &&
     !inputUnavailable &&
     hasMouse &&
-    !disabled;
+    !inputDisabled;
 
   const screenNotice = screenUnavailable && (
     <ScreenUnavailableNotice
@@ -654,10 +662,10 @@ const MainContent: React.FC<
           <div
             className="overlay absolute inset-0 z-10 bg-transparent outline-none"
             style={{ touchAction: "none" }}
-            onPointerDown={disabled ? undefined : mobilePtrDown}
-            onPointerMove={disabled ? undefined : mobilePtrMove}
-            onPointerUp={disabled ? undefined : touchHandlers.onPointerUp}
-            onPointerCancel={disabled ? undefined : touchHandlers.onPointerCancel}
+            onPointerDown={inputDisabled ? undefined : mobilePtrDown}
+            onPointerMove={inputDisabled ? undefined : mobilePtrMove}
+            onPointerUp={inputDisabled ? undefined : touchHandlers.onPointerUp}
+            onPointerCancel={inputDisabled ? undefined : touchHandlers.onPointerCancel}
             onContextMenu={(e) => e.preventDefault()}
             tabIndex={-1}
           />

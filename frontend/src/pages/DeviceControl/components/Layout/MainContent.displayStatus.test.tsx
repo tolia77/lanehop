@@ -36,7 +36,7 @@ import type { PermissionsSubset } from "src/types";
 import MainContent from "./MainContent";
 
 const noop = () => {};
-const inputRouter = new InputRouter({ relay: noop, onAnswer: noop });
+const inputRouter = new InputRouter({ relay: () => true, onAnswer: noop });
 const sendMessage = vi.fn();
 const addAction = vi.fn();
 const PERMISSIONS = {
@@ -65,11 +65,14 @@ function Harness({
     onCommandResult: noop,
     onProcessList: noop,
     onAnswer: noop,
+    onConnected: noop,
   });
   return (
     <MainContent
       disabled={false}
+      inputDisabled={false}
       addAction={addAction}
+      releaseHeld={noop}
       activeMode={activeMode}
       permissions={permissions}
       videoRef={rtc.videoRef}

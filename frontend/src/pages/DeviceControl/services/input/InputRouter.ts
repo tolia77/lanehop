@@ -18,10 +18,14 @@ export interface InputAnswer {
 }
 
 export interface InputRouterOptions {
-  /** Sends one command over the WebSocket. */
-  relay: (message: InputMessage) => void;
+  /** Sends one command over the WebSocket. Returns false when there is no connection. */
+  relay: (message: InputMessage) => boolean;
   /** Gets the answers that arrive on the data channel. */
   onAnswer: (answer: InputAnswer) => void;
+  /** Called with the releases that the router sent by itself, because it left the channel. */
+  onReleased?: (releases: CommandAction[]) => void;
+  /** Called when the channel becomes usable, and when it no longer is. */
+  onUsable?: (usable: boolean) => void;
 }
 
 /** How long to wait for the proof that relayed input ran. */
@@ -39,6 +43,20 @@ export function isInput(action: CommandAction): boolean {
   return /^(mouse|keyboard)\./.test(action.type);
 }
 
+/** The key or button a command presses or releases; null for any other command. */
+function heldItem({ command, payload }: InputMessage): { item: string; down: boolean } | null {
+  switch (command) {
+    case "keyboard.keyDown":
+    case "keyboard.keyUp":
+      return { item: `key ${payload.Key}`, down: command === "keyboard.keyDown" };
+    case "mouse.down":
+    case "mouse.up":
+      return { item: `button ${payload.Button}`, down: command === "mouse.down" };
+    default:
+      return null;
+  }
+}
+
 /** Splits text into parts that fit in a message, never inside a surrogate pair. */
 export function splitText(text: string): string[] {
   const parts: string[] = [];
@@ -51,6 +69,13 @@ export function splitText(text: string): string[] {
     start = end;
   }
   return parts;
+}
+
+/** The command that releases what `press` pressed. */
+function releaseOf({ command, payload }: InputMessage): InputMessage {
+  return command === "mouse.down"
+    ? { command: "mouse.up", payload: { Button: payload.Button } }
+    : { command: "keyboard.keyUp", payload: { Key: payload.Key } };
 }
 
 /**
@@ -70,6 +95,12 @@ export class InputRouter {
   private lastRelayed: { id?: string; at: number } | null = null;
   /** Keys and buttons pressed over the WebSocket. Their release has to follow on the same path. */
   private readonly relayedHeld = new Set<string>();
+  /** Keys and buttons pressed on the channel, with the command that releases each. */
+  private readonly directHeld = new Map<string, InputMessage>();
+  /** The WebSocket refused the last command and has not come back since. */
+  private relayDown = false;
+  /** Releases that could not be sent, by key or button. They go out once either path works. */
+  private readonly owedReleases = new Map<string, InputMessage>();
   /** Input kept back until the last relayed command ran; it then goes over the channel. */
   private waiting: InputMessage[] = [];
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -100,28 +131,44 @@ export class InputRouter {
     };
   }
 
-  /** Stops using the channel. The next command goes over the WebSocket. */
+  /**
+   * Stops using the channel. The next command goes over the WebSocket, after the release of whatever
+   * was held on the channel: its own release may have been lost with it.
+   */
   detach(): void {
     if (this.direct) frontendLogger.log("info", "webrtc", "input_path", { path: "websocket" });
     this.stopListening?.();
     this.stopListening = null;
     this.channel = null;
+    if (this.confirmed) this.options.onUsable?.(false);
     this.confirmed = false;
     this.direct = false;
     this.expected.clear();
+    const releases = [...this.directHeld.values()];
+    this.directHeld.clear();
+    // With an id, so that the answer lets the next channel take over without a wait.
+    for (const release of releases) this.relay({ id: generateUUID(), ...release });
+    if (releases.length > 0) {
+      this.options.onReleased?.(releases.map(({ command, payload }) => ({ type: command, payload })));
+    }
     for (const message of this.takeWaiting()) this.relay(message);
   }
 
   /** Sends one command. */
   send(message: InputMessage): void {
+    // First, so that leaving the channel does not release it a second time.
+    const held = heldItem(message);
+    if (held && !held.down) this.directHeld.delete(held.item);
     if (this.channel && this.confirmed && this.channel.readyState !== "open") this.detach();
 
     if (this.direct) {
       const unsent = this.sendDirect(message);
       if (unsent) this.relay(unsent);
-    } else if (!this.confirmed || this.relayedHeld.size > 0) {
+      else if (held?.down) this.directHeld.set(held.item, releaseOf(message));
+      else if (held) this.relayedHeld.delete(held.item); // ends a press from either path
+    } else if (!this.confirmed || (this.relayedHeld.size > 0 && !this.relayDown)) {
       this.relay(message);
-    } else if (!this.lastRelayed || this.timeLeft(this.lastRelayed.at) <= 0) {
+    } else if (this.relayDown || !this.lastRelayed || this.timeLeft(this.lastRelayed.at) <= 0) {
       this.goDirect();
       this.send(message);
     } else if (this.lastRelayed.id) {
@@ -141,6 +188,18 @@ export class InputRouter {
     if (this.waiting.length > 0) this.goDirect();
   }
 
+  /** Call when the WebSocket is connected again. */
+  relayConnected(): void {
+    this.relayDown = false;
+    if (!this.direct) for (const release of this.takeOwedReleases()) this.relay(release);
+  }
+
+  private takeOwedReleases(): InputMessage[] {
+    const owed = [...this.owedReleases.values()];
+    this.owedReleases.clear();
+    return owed;
+  }
+
   private timeLeft(since: number): number {
     return since + RELAY_ANSWER_TIMEOUT_MS - performance.now();
   }
@@ -149,7 +208,7 @@ export class InputRouter {
     this.lastRelayed = null;
     this.direct = true;
     frontendLogger.log("info", "webrtc", "input_path", { path: "direct" });
-    for (const message of this.takeWaiting()) this.send(message);
+    for (const message of [...this.takeOwedReleases(), ...this.takeWaiting()]) this.send(message);
   }
 
   private takeWaiting(): InputMessage[] {
@@ -161,18 +220,26 @@ export class InputRouter {
   }
 
   private relay(message: InputMessage): void {
-    this.rememberHeld(message);
     // Without an id there is no answer, and the switch would have to wait for the time limit.
     const sent = this.confirmed && !message.id ? { ...message, id: generateUUID() } : message;
-    this.lastRelayed = { id: sent.id, at: performance.now() };
-    this.options.relay(sent);
-  }
+    const held = heldItem(message);
+    if (this.options.relay(sent)) {
+      this.lastRelayed = { id: sent.id, at: performance.now() };
+      if (held?.down) this.relayedHeld.add(held.item);
+      else if (held) this.relayedHeld.delete(held.item);
+      if (held) this.owedReleases.delete(held.item);
+      return;
+    }
 
-  private rememberHeld({ command, payload }: InputMessage): void {
-    if (command === "keyboard.keyDown") this.relayedHeld.add(`key ${payload.Key}`);
-    else if (command === "keyboard.keyUp") this.relayedHeld.delete(`key ${payload.Key}`);
-    else if (command === "mouse.down") this.relayedHeld.add(`button ${payload.Button}`);
-    else if (command === "mouse.up") this.relayedHeld.delete(`button ${payload.Button}`);
+    // Nothing sent before can overtake this any more, so what is held does not keep input here.
+    this.relayDown = true;
+    if (this.confirmed) {
+      this.goDirect();
+      this.send(message);
+    } else if (held && !held.down && this.relayedHeld.has(held.item)) {
+      // Not for a press that was refused too: a lone release can open a menu.
+      this.owedReleases.set(held.item, message);
+    }
   }
 
   /** Returns what could not be sent, if anything. */
@@ -207,6 +274,8 @@ export class InputRouter {
     if (!message || typeof message !== "object") return;
     if (message.command === "input.ready") {
       this.confirmed = true;
+      this.options.onUsable?.(true);
+      if (this.owedReleases.size > 0) this.goDirect(); // the WebSocket is still gone
       return;
     }
 

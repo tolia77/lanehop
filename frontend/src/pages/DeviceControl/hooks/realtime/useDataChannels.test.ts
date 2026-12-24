@@ -7,7 +7,7 @@ import { useDataChannels } from "./useDataChannels";
 const move = { command: "mouse.move", payload: { X: 1, Y: 2 } };
 
 function setup(failing?: string) {
-  const relay = vi.fn();
+  const relay = vi.fn(() => true);
   const router = new InputRouter({ relay, onAnswer: () => {} });
   const { result } = renderHook(() => useDataChannels(router));
   const pc = makeRtcStub();

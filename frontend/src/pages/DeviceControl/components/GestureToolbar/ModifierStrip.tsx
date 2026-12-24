@@ -47,6 +47,8 @@ type StickyKey = "ctrl" | "alt" | "win" | "shift";
 interface ModifierStripProps {
   addAction: (a: CommandAction) => void;
   disabled?: boolean;
+  /** Changes whenever held keys were released without the strip; nothing is sticky after that. */
+  heldReleases?: number;
   /** Keyboard height in CSS px (from useVisualViewport); strip docks above this. */
   keyboardHeightPx: number;
   /** Translation function — strip is i18n-namespace-agnostic; caller owns useTranslation. */
@@ -66,10 +68,15 @@ const NO_STICKY: Record<StickyKey, boolean> = { ctrl: false, alt: false, win: fa
  * `deliverPrintable` imperative API for combo routing in GestureToolbar.
  */
 const ModifierStrip = forwardRef<ModifierStripHandle, ModifierStripProps>(
-  function ModifierStrip({ addAction, disabled, keyboardHeightPx, t }, ref) {
+  function ModifierStrip({ addAction, disabled, heldReleases = 0, keyboardHeightPx, t }, ref) {
     const [sticky, setSticky] = useState(NO_STICKY);
     // Only the look: when the picture is lost, useHeldInput and the device release the held keys.
     if (disabled && sticky !== NO_STICKY) setSticky(NO_STICKY);
+    const [seenReleases, setSeenReleases] = useState(heldReleases);
+    if (seenReleases !== heldReleases) {
+      setSeenReleases(heldReleases);
+      setSticky(NO_STICKY);
+    }
     const [fnPage, setFnPage] = useState(false);
 
     // Refs for unmount cleanup (so the cleanup closure captures the latest values)

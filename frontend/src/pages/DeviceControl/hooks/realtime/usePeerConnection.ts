@@ -541,6 +541,9 @@ export function usePeerConnection({
 
     isReconnectingRef.current = true;
     setConnectionState("reconnecting");
+    // At once and not after the pause: input still in its buffer could otherwise reach the device
+    // after newer input that went over the WebSocket.
+    cleanupPeerConnection();
 
     // Exponential backoff: 1s, 2s, 4s, 8s max
     const backoff = Math.min(

@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CommandAction } from "src/pages/DeviceControl/types";
 import { useHeldInput } from "./useHeldInput";
@@ -15,7 +15,7 @@ const button = (type: "down" | "up", Button: number) => ({
 const setup = (permitted = true) => {
   const send = vi.fn<(action: CommandAction) => boolean>(() => permitted);
   const { result, rerender } = renderHook(
-    (screenUnavailable: boolean) => useHeldInput({ send, screenUnavailable }),
+    (pictureLost: boolean) => useHeldInput({ send, pictureLost }),
     { initialProps: false },
   );
   /** Loses the picture and returns what that sent. */
@@ -24,7 +24,19 @@ const setup = (permitted = true) => {
     rerender(true);
     return send.mock.calls.map(([action]) => action);
   };
-  return { send: (action: CommandAction) => result.current(action), lose, rerender };
+  /** Runs something and returns what that sent. */
+  const sentBy = (run: () => void) => {
+    send.mockClear();
+    act(run);
+    return send.mock.calls.map(([action]) => action);
+  };
+  return {
+    send: (action: CommandAction) => result.current.send(action),
+    held: result,
+    lose,
+    sentBy,
+    rerender,
+  };
 };
 
 describe("useHeldInput", () => {
@@ -70,5 +82,48 @@ describe("useHeldInput", () => {
     expect(lose()).toEqual([]);
     rerender(false);
     expect(lose()).toEqual([key("keyUp", 65)]);
+  });
+
+  it.each<[string, () => void]>([
+    ["the window loses the focus", () => void window.dispatchEvent(new Event("blur"))],
+    [
+      "the page is hidden",
+      () => {
+        const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+        state.mockRestore();
+      },
+    ],
+  ])("releases everything once when %s", (_name, leave) => {
+    const { send, sentBy, held } = setup();
+    send(key("keyDown", 17));
+    send(button("down", 0));
+
+    expect(sentBy(leave)).toEqual([key("keyUp", 17), button("up", 0)]);
+    expect(held.current.releases).toBe(1);
+    expect(sentBy(leave)).toEqual([]);
+    expect(held.current.releases).toBe(1);
+  });
+
+  it("releases only what is asked for", () => {
+    const { send, sentBy, held } = setup();
+    const all = [key("keyDown", 91), key("keyDown", 16), key("keyDown", 67), button("down", 0)];
+    all.forEach(send);
+
+    expect(sentBy(() => held.current.release("ordinaryKeys"))).toEqual([key("keyUp", 67)]);
+    expect(held.current.releases).toBe(0);
+    expect(sentBy(() => held.current.release("buttons"))).toEqual([button("up", 0)]);
+    expect(sentBy(() => held.current.release("keys"))).toEqual([key("keyUp", 91), key("keyUp", 16)]);
+    expect(sentBy(() => held.current.release("all"))).toEqual([]);
+  });
+
+  it("sends nothing for what was released on another way", () => {
+    const { send, sentBy, held, lose } = setup();
+    send(key("keyDown", 17));
+    send(button("down", 0));
+
+    expect(sentBy(() => held.current.forget([key("keyUp", 17), button("up", 0)]))).toEqual([]);
+    expect(held.current.releases).toBe(1);
+    expect(lose()).toEqual([]);
   });
 });

@@ -15,6 +15,8 @@ import React from "react";
 export interface Props {
   addAction: (a: CommandAction) => void;
   disabled?: boolean;
+  /** The same for typing, which has a second way to the device. */
+  inputDisabled?: boolean;
   rightPaneActive: "files" | "assistant" | "scenarios" | null;
   /** Sets rightPaneActive AND opens the sheet */
   onSelectPanel: (p: "files" | "assistant" | "scenarios") => void;
@@ -30,6 +32,8 @@ export interface Props {
    * Threaded from DeviceControl.tsx.
    */
   canUseKeyboard?: boolean;
+  /** Changes whenever held keys were released without the modifier strip. */
+  heldReleases?: number;
 }
 
 // Inline SVG: three horizontal dots (hamburger/more)
@@ -94,12 +98,14 @@ function KeyboardIcon({ className = "w-5 h-5" }: { className?: string }) {
 function GestureToolbar({
   addAction,
   disabled,
+  inputDisabled,
   rightPaneActive,
   onSelectPanel,
   aiAllowed,
   onAiBlocked,
   onDisconnect,
   canUseKeyboard = false,
+  heldReleases = 0,
 }: Props) {
   const navigate = useNavigate();
   const { t } = useTranslation("deviceControl");
@@ -198,7 +204,7 @@ function GestureToolbar({
    */
   const handleHiddenInput = useCallback(
     (e: React.FormEvent<HTMLInputElement>) => {
-      if (!keyboardRaised || disabled || !canUseKeyboard) return;
+      if (!keyboardRaised || inputDisabled || !canUseKeyboard) return;
       const text = e.currentTarget.value;
       if (!text) return;
 
@@ -218,7 +224,7 @@ function GestureToolbar({
       // Clear after send so the input never accumulates / echoes locally
       e.currentTarget.value = "";
     },
-    [keyboardRaised, disabled, canUseKeyboard, addAction],
+    [keyboardRaised, inputDisabled, canUseKeyboard, addAction],
   );
 
   /**
@@ -297,6 +303,7 @@ function GestureToolbar({
           ref={modifierStripRef}
           addAction={addAction}
           disabled={!canUseKeyboard}
+          heldReleases={heldReleases}
           keyboardHeightPx={keyboardHeight}
           t={t}
         />

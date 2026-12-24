@@ -119,6 +119,9 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
 
   // The same bridge for the answers to relayed input: the router below needs the socket.
   const inputRouterRef = useRef<InputRouter | null>(null);
+  // And for the input that the router releases: what is held is known further down.
+  const forgetHeldRef = useRef<(released: CommandAction[]) => void>(() => {});
+  const [directInput, setDirectInput] = useState(false);
 
   // ActionCable consumer + the device command/signaling socket.
   const { consumer } = useCableConsumer(wsUrl, deviceId);
@@ -165,6 +168,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       [setProcesses, setProcessesLoading],
     ),
     onAnswer: useCallback((id: string) => inputRouterRef.current?.relayedAnswer(id), []),
+    onConnected: useCallback(() => inputRouterRef.current?.relayConnected(), []),
   });
 
   const { connected } = deviceSocket;
@@ -176,6 +180,8 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       new InputRouter({
         relay: deviceSocket.sendMessagePayload,
         onAnswer: deviceSocket.handleAnswer,
+        onReleased: (released) => forgetHeldRef.current(released),
+        onUsable: setDirectInput,
       }),
   );
   inputRouterRef.current = inputRouter;
@@ -495,11 +501,26 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     else deviceSocket.sendMessagePayload(msg);
     return true;
   };
+  const overallDisabled = !connected || permissionsLoading || !permissions;
+  // Mouse and keyboard also work without the WebSocket, over the data channel.
+  const inputDisabled = !(connected || directInput) || permissionsLoading || !permissions;
+
   // sendSingleAction: the one way out for every command.
-  const sendSingleAction = useHeldInput({
+  const {
+    send: sendSingleAction,
+    release: releaseHeld,
+    forget: forgetHeld,
+    releases: heldReleases,
+  } = useHeldInput({
     send: sendIfPermitted,
-    screenUnavailable: displayStatus?.screen.state === "unavailable",
+    pictureLost:
+      inputDisabled ||
+      connectionState !== "connected" ||
+      displayStatus?.screen.state === "unavailable",
   });
+  useEffect(() => {
+    forgetHeldRef.current = forgetHeld;
+  }, [forgetHeld]);
 
   const handleFpsChange = (fps: number) => {
     setCurrentFps(fps);
@@ -554,7 +575,6 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     });
   };
 
-  const overallDisabled = !connected || permissionsLoading || !permissions;
 
   // Gate for mobile typing: access_keyboard, a device that accepts input, and a screen the viewer
   // can see (→ GestureToolbar)
@@ -763,7 +783,9 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <MainContent
             disabled={overallDisabled}
+            inputDisabled={inputDisabled}
             addAction={sendSingleAction}
+            releaseHeld={releaseHeld}
             activeMode="interactive"
             terminalResults={terminalResults}
             processes={processes}
@@ -794,6 +816,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
         <GestureToolbar
           addAction={sendSingleAction}
           disabled={overallDisabled}
+          inputDisabled={inputDisabled}
           rightPaneActive={fmState.rightPaneActive}
           onSelectPanel={openPanel}
           aiAllowed={aiGate.allowed}
@@ -801,6 +824,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
           onDisconnect={handleDisconnect}
           deviceName={deviceName}
           canUseKeyboard={canUseKeyboard}
+          heldReleases={heldReleases}
         />
         {/* Always-mounted sheet — never unmounts */}
         <DeviceControlBottomSheet
@@ -895,7 +919,9 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       >
         <MainContent
           disabled={overallDisabled}
+          inputDisabled={inputDisabled}
           addAction={sendSingleAction}
+          releaseHeld={releaseHeld}
           activeMode={activeMode}
           terminalResults={terminalResults}
           processes={processes}

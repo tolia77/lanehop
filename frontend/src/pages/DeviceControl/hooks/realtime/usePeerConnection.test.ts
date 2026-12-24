@@ -228,6 +228,37 @@ describe("usePeerConnection", () => {
     expect(hook.result.current.connectionState).toBe("reconnecting");
   });
 
+  it.each(["disconnected", "failed"] as const)(
+    "closes a %s peer at once, and makes the next one after the pause",
+    async (state) => {
+      const { hook, opts } = setup();
+      act(() => hook.result.current.startWebRtc());
+      await flushMicrotasks();
+      const lost = lastStub()!;
+      act(() => lost.emitConnectionState("connected"));
+      opts.cleanupDataChannels.mockClear();
+
+      act(() => lost.emitConnectionState(state));
+
+      expect(lost.close).toHaveBeenCalledTimes(1);
+      expect(opts.cleanupDataChannels.mock.invocationCallOrder[0]).toBeLessThan(
+        lost.close.mock.invocationCallOrder[0],
+      );
+      expect(hook.result.current.connectionState).toBe("reconnecting");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(999);
+      });
+      expect(lastStub()).toBe(lost);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(lastStub()).not.toBe(lost);
+
+      act(() => lastStub()!.emitConnectionState("connected"));
+      expect(hook.result.current.connectionState).toBe("connected");
+    },
+  );
+
   // ---------------------------------------------------------------------
   // 5. fails immediately when never connected
   // ---------------------------------------------------------------------

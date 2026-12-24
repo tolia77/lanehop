@@ -338,6 +338,7 @@ export function useTouchGestures({
         armLongPress(e.pointerId);
       } else if (count === 2) {
         // Cancel single-finger machinery
+        if (singleModeRef.current === "hold-drag") emitLeftUp();
         singleModeRef.current = "idle";
         if (longPressTimerRef.current != null) {
           clearTimeout(longPressTimerRef.current);
@@ -354,7 +355,7 @@ export function useTouchGestures({
         pendingScrollDyRef.current = 0;
       }
     },
-    [disabled, cursor, getIntrinsic, armLongPress],
+    [disabled, cursor, getIntrinsic, armLongPress, emitLeftUp],
   );
 
   // onPointerMove

@@ -59,9 +59,16 @@ export interface ProcessInfo {
 
 export type { PermissionsSubset };
 
+/** Which of the held keys and mouse buttons. Ordinary keys are all but Shift, Ctrl, Alt and Win. */
+export type HeldInput = "all" | "keys" | "ordinaryKeys" | "buttons";
+
 export interface MainContentProps {
   disabled: boolean;
+  /** The same for mouse and keyboard, which have a second way to the device. */
+  inputDisabled: boolean;
   addAction: (action: CommandAction) => void;
+  /** Releases what is held on the device, for when its own release does not arrive. */
+  releaseHeld: (what: HeldInput) => void;
   frames?: FrameBatch[]; // stream of region batches
   terminalResults?: { id: string; status: string; result: string }[]; // recent terminal command outputs
   processes?: ProcessInfo[];

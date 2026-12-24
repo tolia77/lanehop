@@ -9,6 +9,7 @@ function setup(c: MockConsumer | null) {
   const onCommandResult = vi.fn();
   const onProcessList = vi.fn();
   const onAnswer = vi.fn();
+  const onConnected = vi.fn();
   const hook = renderHook(() =>
     useDeviceSocket(c as never, {
       onSignaling,
@@ -16,9 +17,10 @@ function setup(c: MockConsumer | null) {
       onCommandResult,
       onProcessList,
       onAnswer,
+      onConnected,
     }),
   );
-  return { hook, onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer };
+  return { hook, onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer, onConnected };
 }
 
 describe("useDeviceSocket (consumer)", () => {
@@ -164,5 +166,23 @@ describe("useDeviceSocket (consumer)", () => {
     act(() => hook.result.current.sendMessagePayload({ command: "mouse.move", payload: { x: 1 } }));
     const sub = c.records.find((r) => r.channel === "CommandChannel")!.sub;
     expect(sub.send).toHaveBeenCalledWith({ command: "mouse.move", payload: { x: 1 } });
+  });
+
+  it("counts nothing as sent from a refusal until the subscription is confirmed again", () => {
+    const c = makeMockConsumer();
+    const { hook, onConnected } = setup(c);
+    const { sub } = c.records.find((r) => r.channel === "CommandChannel")!;
+    const send = () => hook.result.current.sendMessagePayload({ command: "keyboard.keyUp" });
+    act(() => c.emitConnected("CommandChannel"));
+    expect(send()).toBe(true);
+    sub.send.mockReturnValueOnce(false);
+    expect(send()).toBe(false);
+    // The socket is open again, but the backend does not listen yet.
+    expect(send()).toBe(false);
+
+    // A stale socket is replaced without a report of its loss.
+    act(() => c.emitConnected("CommandChannel", true));
+    expect(onConnected).toHaveBeenCalledTimes(2);
+    expect(send()).toBe(true);
   });
 });

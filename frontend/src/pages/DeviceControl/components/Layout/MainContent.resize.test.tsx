@@ -17,6 +17,7 @@ const element = (props: Props) => (
   <MainContent
     {...({
       disabled: false,
+      inputDisabled: false,
       addAction,
       activeMode: "interactive",
       permissions: PERMISSIONS,
@@ -46,7 +47,7 @@ const mockFrame = () =>
   vi.spyOn(video().parentElement!, "getBoundingClientRect").mockReturnValue(FRAME);
 /** States in which nothing may be sent. */
 const BLOCKED: [string, Props][] = [
-  ["disabled", { disabled: true }],
+  ["disabled", { inputDisabled: true }],
   ["mouse not permitted", { permissions: { ...PERMISSIONS, access_mouse: false } }],
   ["reconnecting", { connectionState: "reconnecting" }],
   [
@@ -154,7 +155,7 @@ describe("mouse", () => {
   it("forgets the pointer that left while input was not allowed", async () => {
     const view = show();
     await rest(240, 270);
-    view.rerender(element({ disabled: true }));
+    view.rerender(element({ inputDisabled: true }));
     resizeVideo(1280, 720);
     fireEvent.pointerLeave(layer().parentElement!.parentElement!.parentElement!);
 

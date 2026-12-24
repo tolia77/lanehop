@@ -30,7 +30,8 @@ interface InnerMessage {
 }
 
 interface CommandSubscription {
-  send: (data: object) => void;
+  /** ActionCable returns false when the connection is closed. */
+  send: (data: object) => boolean | void;
   unsubscribe: () => void;
 }
 
@@ -50,12 +51,15 @@ export interface UseDeviceSocketCallbacks {
   onProcessList: (procs: ProcessInfo[], id: string) => void;
   /** Every answer that arrives over the WebSocket, also one without a result. */
   onAnswer: (id: string) => void;
+  /** Every time the subscription is confirmed, also when no loss was reported before. */
+  onConnected: () => void;
 }
 
 export interface UseDeviceSocketReturn {
   connected: boolean;
   sendMessage: (command: string, payload: Record<string, unknown>) => void;
-  sendMessagePayload: (payloadObj: unknown) => void;
+  /** Returns false when it was not sent, because there is no connection. */
+  sendMessagePayload: (payloadObj: unknown) => boolean;
   registerPendingCommand: (id: string, type: string) => void;
   /** Handles an answer that arrived on another way than the WebSocket. */
   handleAnswer: (answer: InputAnswer) => void;
@@ -72,7 +76,8 @@ export function useDeviceSocket(
   consumer: CableConsumerLike | null,
   callbacks: UseDeviceSocketCallbacks,
 ): UseDeviceSocketReturn {
-  const { onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer } = callbacks;
+  const { onSignaling, onTerminalOutput, onCommandResult, onProcessList, onAnswer, onConnected } =
+    callbacks;
 
   // Stale-closure ref mirrors so the router always calls the latest callbacks
   // without re-subscribing.
@@ -88,6 +93,12 @@ export function useDeviceSocket(
   const onAnswerRef = useRef(onAnswer);
   useEffect(() => { onAnswerRef.current = onAnswer; }, [onAnswer]);
 
+  const onConnectedRef = useRef(onConnected);
+  useEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);
+
+  // From a refused message until the subscription is confirmed again. The socket opens earlier, but
+  // the backend drops what arrives before that.
+  const refusedRef = useRef(false);
   const pendingCommandsRef = useRef<Map<string, string>>(new Map());
   const subRef = useRef<CommandSubscription | null>(null);
   const heartbeatInterval = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -157,6 +168,8 @@ export function useDeviceSocket(
       {
         connected: () => {
           setConnected(true);
+          refusedRef.current = false;
+          onConnectedRef.current();
           frontendLogger.log('info', 'command', 'socket_connected', {});
           // App-level heartbeat: backend derives the device "used" status from a
           // TTL'd cache entry refreshed by these. ActionCable's own ping does
@@ -195,7 +208,10 @@ export function useDeviceSocket(
   }, [consumer, routeMessage]);
 
   const sendMessagePayload = useCallback((payloadObj: unknown) => {
-    subRef.current?.send(payloadObj as object);
+    if (refusedRef.current) return false;
+    const sent = subRef.current ? subRef.current.send(payloadObj as object) !== false : false;
+    refusedRef.current = !sent;
+    return sent;
   }, []);
 
   const sendMessage = useCallback(
