@@ -23,15 +23,16 @@ public class InputStateTracker
     }
 
     /// <summary>
-    /// Presses a key. Recorded and pressed as one step, so that a release from another thread comes
-    /// either before the press or after it, and never misses it.
+    /// Presses a key. Pressed and recorded as one step, so that a release from another thread comes
+    /// either before the press or after it, and never misses it. A press that fails is not recorded:
+    /// there is nothing to release.
     /// </summary>
     public void KeyDown(ushort vk, IKeyboardService keyboard)
     {
         lock (_lock)
         {
-            _heldKeys.Add(vk);
             keyboard.KeyDown(vk);
+            _heldKeys.Add(vk);
         }
     }
 
@@ -49,8 +50,8 @@ public class InputStateTracker
     {
         lock (_lock)
         {
-            _heldButtons.Add(button);
             mouse.MouseDown(button);
+            _heldButtons.Add(button);
         }
     }
 
@@ -96,7 +97,7 @@ public class InputStateTracker
             }
             catch (Exception ex)
             {
-                _log.Warning($"InputStateTracker: failed to release one of the held {what} ({item}): {ex.Message}");
+                _log.Warning($"InputStateTracker: failed to release one of the held {what}: {ex.Message}");
             }
         }
 
