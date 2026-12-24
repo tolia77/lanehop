@@ -6,26 +6,26 @@ using Desktop.Services.Clipboard.Platforms;
 
 namespace Desktop.Platform;
 
-/// <summary>Chooses the clipboard watcher for each operating system and session.</summary>
-internal static class ClipboardWatcherCatalog
+/// <summary>Chooses the clipboard class for each operating system and session.</summary>
+internal static class ClipboardCatalog
 {
-    public static IClipboardWatcher ForCurrentSystem(LogService log) =>
+    public static ISystemClipboard ForCurrentSystem(LogService log) =>
         For(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), Environment.GetEnvironmentVariable, log);
 
-    internal static IClipboardWatcher For(
+    internal static ISystemClipboard For(
         bool isWindows, bool isLinux, Func<string, string?> getEnvironmentVariable, LogService log)
     {
-        // Constructing a watcher calls nothing system-specific, only starting it does.
+        // Constructing a clipboard calls nothing system-specific, only starting it does.
 #pragma warning disable CA1416
-        if (isWindows) return new WindowsClipboardWatcher(log);
+        if (isWindows) return new WindowsClipboard(log);
 
         var session = isLinux
             ? LinuxSession.Detect(getEnvironmentVariable).X11Status()
             : CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession);
-        if (session.IsAvailable) return new LinuxClipboardWatcher(log);
+        if (session.IsAvailable) return new X11Clipboard(log);
 #pragma warning restore CA1416
 
         log.Warning($"clipboard: {session}");
-        return new UnavailableClipboardWatcher(session.Reason);
+        return new UnavailableClipboard(session.Reason);
     }
 }

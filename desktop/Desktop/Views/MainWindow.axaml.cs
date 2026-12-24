@@ -1,6 +1,5 @@
 using System;
 using Avalonia.Controls;
-using Desktop.ViewModels;
 
 namespace Desktop.Views;
 
@@ -11,9 +10,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-
-        // Trigger WebSocket auto-connect when the window is loaded
-        Opened += OnOpened;
     }
 
     /// <summary>
@@ -28,21 +24,13 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        if (!_isQuitting)
+        // The end of the user's session closes all windows; refusing would keep the user signed in.
+        if (!_isQuitting && e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown))
         {
             e.Cancel = true;
             if (HasTray()) Hide();
             else WindowState = WindowState.Minimized;
         }
         base.OnClosing(e);
-    }
-
-    private async void OnOpened(object? sender, EventArgs e)
-    {
-        Opened -= OnOpened;
-        if (DataContext is MainViewModel vm)
-        {
-            await vm.InitializeAsync();
-        }
     }
 }

@@ -221,4 +221,69 @@ public class WebRtcAudioStatusTests
 
         r.AudioStatuses().Should().Equal(("unavailable", "no_device"), ("unavailable", "no_device"));
     }
+
+    // A status that did not get out
+
+    private sealed class Link
+    {
+        public Recorder Received { get; } = new();
+        public bool Down { get; set; }
+        public Func<string, Task> Send => m =>
+            Down ? Task.FromException(new InvalidOperationException("not subscribed")) : Received.Send(m);
+    }
+
+    private static WebRtcService Build(Link link, IAudioCaptureService capture) =>
+        new(new LogService("error"), link.Send, new ChangingDisplay(), audioCapture: capture);
+
+    [Fact]
+    public async Task A_status_that_failed_to_send_is_sent_again_once_as_it_is_now()
+    {
+        var link = new Link();
+        var capture = new ControllableCapture();
+        using var service = Build(link, capture);
+        service.SetAudioEnabled(true);
+        link.Down = true;
+        capture.Raise(AudioCaptureStatus.Unavailable(AudioUnavailableReason.DeviceLost));
+        capture.Raise(AudioCaptureStatus.Unavailable(AudioUnavailableReason.NoDevice));
+        link.Down = false;
+
+        await service.ResendFailedStatusAsync();
+        await service.ResendFailedStatusAsync();
+
+        link.Received.AudioStatuses().Should().Equal(("capturing", (string?)null), ("unavailable", "no_device"));
+    }
+
+    [Fact]
+    public async Task Switching_audio_off_while_the_channel_is_down_is_reported_later()
+    {
+        var link = new Link();
+        using var service = Build(link, new ControllableCapture());
+        service.SetAudioEnabled(true);
+        link.Down = true;
+        service.SetAudioEnabled(false);
+        link.Down = false;
+
+        await service.ResendFailedStatusAsync();
+
+        link.Received.AudioStatuses().Should().Equal(("capturing", (string?)null), ("off", (string?)null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nothing_is_sent_again_after_a_later_success_or_the_end_of_the_session(bool stopped)
+    {
+        var link = new Link { Down = true };
+        var capture = new ControllableCapture();
+        using var service = Build(link, capture);
+        service.SetAudioEnabled(true);
+        if (stopped) service.Stop();
+        link.Down = false;
+        if (!stopped) capture.Raise(AudioCaptureStatus.Unavailable(AudioUnavailableReason.DeviceLost));
+        var before = link.Received.AudioStatuses().Count;
+
+        await service.ResendFailedStatusAsync();
+
+        link.Received.AudioStatuses().Should().HaveCount(before);
+    }
 }

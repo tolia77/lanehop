@@ -72,9 +72,9 @@ public class ReconnectionPolicy
             }
             catch (Exception ex)
             {
-                 _log.Error("ReconnectionPolicy: Auth refresh error", ex);
-                 onAuthFailure();
-                 return false;
+                // Not a refusal: the backend may just be out of reach.
+                _log.Warning($"ReconnectionPolicy: could not refresh the sign-in, trying again: {ex.GetType().Name}: {ex.Message}");
+                continue;
             }
 
             var connected = await tryConnect();

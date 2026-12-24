@@ -1,7 +1,7 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
-using Avalonia.Threading;
 using Desktop.Commands;
+using Desktop.Host;
 using Desktop.Models;
 using Desktop.Platform;
 using Desktop.Services;
@@ -16,7 +16,7 @@ namespace Desktop.AppStart;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceProvider BuildApplicationServices(AppConfig config, Action onAuthFailure)
+    public static IServiceProvider BuildApplicationServices(AppConfig config)
     {
         var services = new ServiceCollection();
 
@@ -25,8 +25,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<LogService>(_ => new LogService(config.LogLevel));
         services.AddSingleton<AllowlistService>();
 
-        // Clipboard sync singletons, process-wide. PlatformServices registers the IClipboardWatcher;
-        // AppWindowManager.Start starts it.
+        // Clipboard sync singletons, process-wide. PlatformServices registers the ISystemClipboard;
+        // DeviceHost.Start starts it.
         services.AddSingleton<ClipboardLoopGate>(_ => new ClipboardLoopGate(new SystemClock()));
         services.AddSingleton<ClipboardSettingsStore>(_ => new ClipboardSettingsStore(ClipboardSettingsPaths.DefaultJsonPath()));
         services.AddSingleton<ClipboardSettingsWatcher>(sp =>
@@ -104,8 +104,7 @@ public static class ServiceCollectionExtensions
                 log,
                 config.WsUrl,
                 getAccessToken: () => System.Threading.Tasks.Task.FromResult(auth.GetAccessToken()),
-                refreshTokens: () => auth.RefreshTokensAsync(),
-                onAuthFailure: onAuthFailure);
+                refreshTokens: () => auth.RefreshTokensAsync());
         });
 
         // Register CommandJsonParser
@@ -150,6 +149,9 @@ public static class ServiceCollectionExtensions
 
             return new CommandDispatcher(jsonParser, log, msg => ws.SendAsync(msg), terminal, processService, power, display.Keyboard, display.Mouse, inputTracker, allowlist, display, display.Screen, clipboardSync, turnCreds.FetchAsync, audioCapture);
         });
+
+        // Owns the connection and everything behind it; windows only show its state
+        services.AddSingleton<DeviceHost>();
 
         // Register ViewModels
         services.AddTransient<LoginViewModel>();

@@ -34,9 +34,13 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
                 UnavailableReason.NoDisplay,
                 "Failed to open X11 display for keyboard service. Ensure DISPLAY is set.");
 
+        // Without a window nothing else handles X11 errors, and an unhandled one ends the process.
+        X11ErrorGuard.Watch(_display);
+
         // Keyboard and mouse both go through XTEST, and without it X11 drops their events silently.
         if (!X11Interop.XTestQueryExtension(_display, out _, out _, out _, out _))
         {
+            X11ErrorGuard.Unwatch(_display);
             X11Interop.XCloseDisplay(_display);
             throw new DisplayUnavailableException(
                 UnavailableReason.Error, "The X server has no XTEST extension.");
@@ -186,6 +190,7 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
     {
         if (_display != IntPtr.Zero)
         {
+            X11ErrorGuard.Unwatch(_display);
             X11Interop.XCloseDisplay(_display);
         }
     }

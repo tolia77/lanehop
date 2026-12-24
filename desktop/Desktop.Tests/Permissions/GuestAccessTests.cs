@@ -1,10 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
-using Avalonia.Headless;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
-using Desktop.Tests.AppStart;
 using Desktop.Tests.Clipboard;
 using Desktop.Tests.Services.Display;
 using FluentAssertions;
@@ -12,15 +10,19 @@ using SIPSorcery.Net;
 
 namespace Desktop.Tests.Permissions;
 
+/// <summary>Runs apart from every other test: an access of 1.5 s must not end while connecting.</summary>
+[CollectionDefinition(nameof(GuestAccessTests), DisableParallelization = true)]
+public sealed class GuestAccessCollection;
+
 /// <summary>
 /// What a viewer receives from the device's clipboard, and when the session ends, over a real
 /// connection between two peers.
 /// </summary>
-[Collection(nameof(StartupTests))]
+[Collection(nameof(GuestAccessTests))]
 public sealed class GuestAccessTests : IDisposable
 {
     private readonly string _settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
-    private readonly FakeClipboardWatcher _watcher = new();
+    private readonly FakeClipboard _clipboard = new() { Text = "copied before" };
     private readonly ConcurrentQueue<string> _received = new();
     private readonly TaskCompletionSource<string> _answer = new();
     private readonly ConcurrentQueue<string> _candidates = new();
@@ -31,10 +33,7 @@ public sealed class GuestAccessTests : IDisposable
     {
         var log = TestLog.Create();
         var clipboard = new ClipboardSyncService(
-            _watcher, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(_settingsPath), log)
-        {
-            TestReadCurrentClipboardOverride = () => Task.FromResult<string?>("copied before"),
-        };
+            _clipboard, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(_settingsPath), log);
         _service = new WebRtcService(
             log,
             message =>
@@ -55,20 +54,6 @@ public sealed class GuestAccessTests : IDisposable
             new ChangingDisplay(),
             clipboardSync: clipboard,
             fetchIceServers: () => Task.FromResult(new List<RTCIceServer>()));
-    }
-
-    /// <summary>
-    /// Runs with an app and its UI thread: connecting the clipboard checks that it does not happen
-    /// on that thread, and without an app every thread counts as it.
-    /// </summary>
-    private static async Task WithAppAsync(Func<Task> test)
-    {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(StartupTests.StylesOnlyApp));
-        await session.Dispatch(async () =>
-        {
-            await test();
-            return true;
-        }, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     public void Dispose()
@@ -142,44 +127,44 @@ public sealed class GuestAccessTests : IDisposable
     }
 
     [Fact]
-    public Task A_viewer_with_the_permission_receives_what_is_copied() => WithAppAsync(async () =>
+    public async Task A_viewer_with_the_permission_receives_what_is_copied()
     {
         var channel = await ConnectAsync(clipboardPermitted: true);
 
-        _watcher.Raise("copied now");
+        _clipboard.Raise("copied now");
         await CatchUpAsync(channel);
 
         Texts().Should().Equal("copied before", "copied now");
-    });
+    }
 
     [Fact]
-    public Task A_guest_without_the_permission_receives_nothing() => WithAppAsync(async () =>
+    public async Task A_guest_without_the_permission_receives_nothing()
     {
         var channel = await ConnectAsync(clipboardPermitted: false);
 
-        _watcher.Raise("copied now");
+        _clipboard.Raise("copied now");
         await CatchUpAsync(channel);
 
         Texts().Should().BeEmpty();
-    });
+    }
 
     [Fact]
-    public Task A_permission_changed_during_the_connection_counts_at_once() => WithAppAsync(async () =>
+    public async Task A_permission_changed_during_the_connection_counts_at_once()
     {
         var channel = await ConnectAsync(clipboardPermitted: false);
-        _watcher.Raise("before");
+        _clipboard.Raise("before");
 
         await UpdateAsync(Permissions(clipboard: true));
-        _watcher.Raise("granted");
+        _clipboard.Raise("granted");
         await UpdateAsync(Permissions(clipboard: false));
-        _watcher.Raise("withdrawn");
+        _clipboard.Raise("withdrawn");
         await CatchUpAsync(channel);
 
         Texts().Should().Equal("granted");
-    });
+    }
 
     [Fact]
-    public Task The_session_ends_when_the_access_expires() => WithAppAsync(async () =>
+    public async Task The_session_ends_when_the_access_expires()
     {
         await ConnectAsync(clipboardPermitted: true, expiresIn: 1.5);
         _service.HasPeerForTest.Should().BeTrue();
@@ -188,10 +173,10 @@ public sealed class GuestAccessTests : IDisposable
 
         _service.Permissions.SeeScreen.Should().BeFalse();
         _service.Permissions.AccessClipboard.Should().BeFalse();
-    });
+    }
 
     [Fact]
-    public Task A_new_end_replaces_the_old_one() => WithAppAsync(async () =>
+    public async Task A_new_end_replaces_the_old_one()
     {
         await ConnectAsync(clipboardPermitted: true, expiresIn: 1.5);
 
@@ -201,34 +186,34 @@ public sealed class GuestAccessTests : IDisposable
 
         await UpdateAsync(Permissions(clipboard: true, expiresIn: 0));
         await UntilEndedAsync();
-    });
+    }
 
     [Fact]
-    public Task The_session_ends_when_the_screen_may_no_longer_be_seen() => WithAppAsync(async () =>
+    public async Task The_session_ends_when_the_screen_may_no_longer_be_seen()
     {
         await ConnectAsync(clipboardPermitted: true);
 
         await UpdateAsync(Permissions(clipboard: false, screen: false));
 
         _service.HasPeerForTest.Should().BeFalse();
-    });
+    }
 
     [Fact]
-    public Task A_change_for_somebody_else_does_not_count() => WithAppAsync(async () =>
+    public async Task A_change_for_somebody_else_does_not_count()
     {
         var channel = await ConnectAsync(clipboardPermitted: false);
 
         await UpdateAsync(Permissions(clipboard: true), recipient: "other");
-        _watcher.Raise("secret");
+        _clipboard.Raise("secret");
         await CatchUpAsync(channel);
         await UpdateAsync(Permissions(clipboard: false, screen: false), recipient: "other");
 
         Texts().Should().BeEmpty();
         _service.HasPeerForTest.Should().BeTrue();
-    });
+    }
 
     [Fact]
-    public Task An_offer_without_the_permission_for_the_screen_gets_no_session() => WithAppAsync(async () =>
+    public async Task An_offer_without_the_permission_for_the_screen_gets_no_session()
     {
         await _viewer.createDataChannel("clipboard");
         var offer = _viewer.createOffer();
@@ -238,5 +223,5 @@ public sealed class GuestAccessTests : IDisposable
 
         _service.HasPeerForTest.Should().BeFalse();
         _answer.Task.IsCompleted.Should().BeFalse();
-    });
+    }
 }

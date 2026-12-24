@@ -22,6 +22,8 @@ internal sealed class CapabilityStatusReporter : IDisposable
     // is always the current state.
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private volatile bool _active;
+    /// <summary>The browser does not know the current status. Guarded by <see cref="_sendLock"/>.</summary>
+    private bool _sendFailed;
 
     private CapabilityStatusReporter(
         string command,
@@ -66,6 +68,9 @@ internal sealed class CapabilityStatusReporter : IDisposable
         return SendAsync();
     }
 
+    /// <summary>Sends the current status if the last message did not get out. Never throws.</summary>
+    public Task ResendFailedAsync() => SendAsync(onlyAfterFailure: true);
+
     /// <summary>Stops following changes until the next connection request.</summary>
     public void OnConnectionStopped() => _active = false;
 
@@ -77,19 +82,21 @@ internal sealed class CapabilityStatusReporter : IDisposable
 
     private void OnStatusChanged() => _ = SendAsync();
 
-    private async Task SendAsync()
+    private async Task SendAsync(bool onlyAfterFailure = false)
     {
         await _sendLock.WaitAsync();
         try
         {
-            if (!_active) return;
+            if (!_active || (onlyAfterFailure && !_sendFailed)) return;
 
             var message = JsonSerializer.Serialize(new { command = _command, payload = _readPayload() });
             _log.Info($"CapabilityStatusReporter: {message}");
             await _sendSignal(message);
+            _sendFailed = false;
         }
         catch (Exception ex)
         {
+            _sendFailed = true;
             _log.Error($"CapabilityStatusReporter: failed to send {_command}", ex);
         }
         finally

@@ -9,6 +9,7 @@ public class SecondLaunchTests
     [Theory]
     [InlineData]
     [InlineData("--minimized")]
+    [InlineData("--no-window")]
     public void The_first_copy_starts(params string[] args)
     {
         var instance = new Instance(isFirst: true);
@@ -26,12 +27,14 @@ public class SecondLaunchTests
         instance.Activations.Should().Be(1);
     }
 
-    [Fact]
-    public void A_second_minimised_copy_only_exits()
+    [Theory]
+    [InlineData("--minimized")]
+    [InlineData("--no-window")]
+    public void A_second_copy_that_shows_no_window_only_exits(string argument)
     {
         var instance = new Instance(isFirst: false);
 
-        Program.ShouldStart(instance, ["--minimized"]).Should().BeFalse();
+        Program.ShouldStart(instance, [argument]).Should().BeFalse();
         instance.Activations.Should().Be(0);
     }
 

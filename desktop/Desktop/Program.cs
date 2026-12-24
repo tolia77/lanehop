@@ -1,38 +1,56 @@
 using Avalonia;
 using System;
 using System.Linq;
+using System.Threading.Tasks;
+using Desktop.AppStart;
+using Desktop.Host;
 using Desktop.Platform;
 using Desktop.Services;
 using Desktop.Services.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Desktop;
 
 class Program
 {
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
         // Before anything else starts: a second copy must not touch the settings or the connection.
         using var instance = PlatformServices.CreateSingleInstance(new LogService());
-        if (!ShouldStart(instance, args)) return;
+        if (!ShouldStart(instance, args)) return 0;
 
-        BuildAvaloniaApp(instance).StartWithClassicDesktopLifetime(args);
+        var services = AppServices.Build();
+        return args.Contains(WindowlessRun.Argument)
+            ? RunWithoutWindow(services, instance)
+            : BuildAvaloniaApp(services, instance).StartWithClassicDesktopLifetime(args);
     }
 
     internal static bool ShouldStart(ISingleInstance instance, string[] args)
     {
         if (instance.TryClaim()) return true;
 
-        // A minimised launch, such as autostart, has no window to show.
-        if (!args.Contains("--minimized")) instance.ActivateRunningCopy();
+        // These launches, such as autostart, have no window to show.
+        if (!args.Contains("--minimized") && !args.Contains(WindowlessRun.Argument)) instance.ActivateRunningCopy();
         return false;
     }
 
-    // The XAML previewer looks for this method, without parameters.
-    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null);
+    private static int RunWithoutWindow(IServiceProvider services, ISingleInstance instance)
+    {
+        var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var signals = new ExitSignals(_ => stop.TrySetResult());
 
-    private static AppBuilder BuildAvaloniaApp(ISingleInstance? instance)
-        => AppBuilder.Configure(() => new App { SingleInstance = instance })
+        // On a worker thread: this one is set up for a window, and nothing serves its messages here.
+        return Task.Run(() => WindowlessRun.RunAsync(
+            services.GetRequiredService<DeviceHost>(), instance, services.GetRequiredService<LogService>(), stop.Task))
+            .GetAwaiter().GetResult();
+    }
+
+    // The XAML previewer looks for this method, without parameters.
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null, null);
+
+    private static AppBuilder BuildAvaloniaApp(IServiceProvider? services, ISingleInstance? instance)
+        => AppBuilder.Configure(() => new App { Services = services, SingleInstance = instance })
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();

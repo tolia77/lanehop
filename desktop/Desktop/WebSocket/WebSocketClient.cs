@@ -19,7 +19,6 @@ public class WebSocketClient : IDisposable
     private readonly string _wsUrl;
     private readonly Func<Task<string?>> _getAccessToken;
     private readonly Func<Task<bool>> _refreshTokens;
-    private readonly Action? _onAuthFailure;
     private readonly ReconnectionPolicy _reconnectionPolicy;
 
     private ClientWebSocket? _ws;
@@ -32,6 +31,11 @@ public class WebSocketClient : IDisposable
     private readonly SemaphoreSlim _reconnectGuard = new(1, 1);
     private volatile bool _disposed;
     private volatile bool _intentionalDisconnect;
+    // One connect or disconnect at a time, so that a sign-out cannot leave a connection behind that
+    // was still being opened.
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    // The backend drops everything sent before it confirmed the subscription.
+    private volatile bool _subscribed;
     // Recurring application-level heartbeat. The backend CommandChannel's
     // "heartbeat" handler is the ONLY recurring writer of devices.last_active_at;
     // SweepStaleDevicesJob marks devices inactive after 60s of silence, so
@@ -52,27 +56,45 @@ public class WebSocketClient : IDisposable
     public event Action<string>? MessageReceived;
     public event Action<bool>? ConnectionStatusChanged;
     public event Action<string>? StatusMessage;
+    /// <summary>Raised when the backend confirmed the subscription: from now on it gets our messages.</summary>
+    public event Action? Subscribed;
+    /// <summary>Raised when the backend no longer accepts the sign-in. The client then stops trying.</summary>
+    public event Action? SignInRejected;
 
     public WebSocketClient(
         LogService log,
         string wsUrl,
         Func<Task<string?>> getAccessToken,
-        Func<Task<bool>> refreshTokens,
-        Action? onAuthFailure = null)
+        Func<Task<bool>> refreshTokens)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _wsUrl = wsUrl;
         _getAccessToken = getAccessToken ?? throw new ArgumentNullException(nameof(getAccessToken));
         _refreshTokens = refreshTokens ?? throw new ArgumentNullException(nameof(refreshTokens));
-        _onAuthFailure = onAuthFailure;
         _reconnectionPolicy = new ReconnectionPolicy(_log);
         StartResourceSampler();
     }
 
-    public async Task<bool> ConnectAsync()
+    /// <summary>
+    /// Connects, and keeps the connection until <see cref="DisconnectAsync"/>: a failed first attempt
+    /// is repeated like a dropped connection.
+    /// </summary>
+    public async Task StartAsync()
     {
-        if (_disposed) return false;
         _intentionalDisconnect = false;
+        if (!await ConnectAsync() && !_disposed && !_intentionalDisconnect) StartReconnecting();
+    }
+
+    private async Task<bool> ConnectAsync()
+    {
+        await _connectLock.WaitAsync();
+        try { return await ConnectLockedAsync(); }
+        finally { _connectLock.Release(); }
+    }
+
+    private async Task<bool> ConnectLockedAsync()
+    {
+        if (_disposed || _intentionalDisconnect) return false;
 
         var token = await _getAccessToken();
         if (string.IsNullOrWhiteSpace(token))
@@ -96,6 +118,8 @@ public class WebSocketClient : IDisposable
 
             _cts = new CancellationTokenSource();
             _ws = new ClientWebSocket();
+            // A disconnect sets this first and then cancels _cts, so it is noticed either way.
+            if (_intentionalDisconnect) return false;
 
             var uri = new Uri($"{wsUrl}?access_token={Uri.EscapeDataString(token)}");
             _log.Info($"WebSocketClient.ConnectAsync: connecting to {wsUrl}");
@@ -111,7 +135,7 @@ public class WebSocketClient : IDisposable
             // if the server sends an immediate disconnect (e.g. expired token),
             // the receive loop would close the socket before we can send subscribe.
             var subscribeMessage = ActionCableProtocol.CreateSubscribeMessage();
-            await SendAsync(subscribeMessage);
+            await SendRawAsync(subscribeMessage);
 
             // Start receive loop without awaiting (runs in background)
             _ = ReceiveLoopAsync(_ws, _cts.Token)
@@ -184,6 +208,11 @@ public class WebSocketClient : IDisposable
         {
             _log.Info("WebSocketClient.ReceiveLoop: cancelled");
         }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // We closed this connection ourselves; a new one may already be open.
+            _log.Info("WebSocketClient.ReceiveLoop: closed");
+        }
         catch (WebSocketException ex) when (ex.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely)
         {
             _log.Warning($"WebSocketClient.ReceiveLoop: connection closed prematurely");
@@ -225,6 +254,8 @@ public class WebSocketClient : IDisposable
             case ControlMessageType.ConfirmSubscription:
                 _log.Info("WebSocketClient: subscription confirmed");
                 NotifyStatus("Subscribed to CommandChannel");
+                _subscribed = true;
+                Subscribed?.Invoke();
                 break;
             case ControlMessageType.RejectSubscription:
                 _log.Warning("WebSocketClient: subscription rejected");
@@ -282,7 +313,7 @@ public class WebSocketClient : IDisposable
                     {
                         _log.Warning("WebSocketClient: token refresh failed, invoking auth failure");
                         NotifyStatus("Authentication failed");
-                        _onAuthFailure?.Invoke();
+                        RejectSignIn();
                         return;
                     }
 
@@ -292,37 +323,12 @@ public class WebSocketClient : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _log.Error("WebSocketClient.HandleDisconnect: refresh error", ex);
-                    _onAuthFailure?.Invoke();
-                    return;
+                    // Not a refusal: the backend may just be out of reach.
+                    _log.Error("WebSocketClient.HandleDisconnect: refresh error, reconnecting", ex);
                 }
             }
 
-            // Start a fresh reconnect lifecycle token, cancelling any prior loop.
-            // This token is deliberately NOT _cts: ConnectAsync (invoked by the
-            // loop on each attempt) cancels _cts via CloseInternalAsync, which
-            // would otherwise tear down the loop's own backoff wait after the
-            // first failed attempt.
-            _reconnectCts.Cancel();
-            try { _reconnectCts.Dispose(); } catch { }
-            _reconnectCts = new CancellationTokenSource();
-
-            // Fire off reconnection loop using policy
-            _ = _reconnectionPolicy.ReconnectLoopAsync(
-                tryConnect: ConnectAsync,
-                tryRefreshAuth: async () =>
-                {
-                    var tk = await _getAccessToken();
-                    if (string.IsNullOrWhiteSpace(tk)) return await _refreshTokens();
-                    return true;
-                },
-                onAuthFailure: () => _onAuthFailure?.Invoke(),
-                statusNotifier: NotifyStatus,
-                isDisposedOrIntentional: () => _disposed || _intentionalDisconnect,
-                cancellationToken: _reconnectCts.Token
-            ).ContinueWith(
-                t => _log.Error($"WebSocketClient.ReconnectLoop faulted: {t.Exception?.GetBaseException().Message}"),
-                TaskContinuationOptions.OnlyOnFaulted);
+            StartReconnecting();
         }
         finally
         {
@@ -330,7 +336,51 @@ public class WebSocketClient : IDisposable
         }
     }
 
-    public async Task SendAsync(string message)
+    /// <summary>After a sign-out a refusal is expected and means nothing.</summary>
+    private void RejectSignIn()
+    {
+        if (!_disposed && !_intentionalDisconnect) SignInRejected?.Invoke();
+    }
+
+    private void StartReconnecting()
+    {
+        // Start a fresh reconnect lifecycle token, cancelling any prior loop.
+        // This token is deliberately NOT _cts: ConnectAsync (invoked by the
+        // loop on each attempt) cancels _cts via CloseInternalAsync, which
+        // would otherwise tear down the loop's own backoff wait after the
+        // first failed attempt.
+        _reconnectCts.Cancel();
+        try { _reconnectCts.Dispose(); } catch { }
+        _reconnectCts = new CancellationTokenSource();
+
+        // Fire off reconnection loop using policy
+        _ = _reconnectionPolicy.ReconnectLoopAsync(
+            tryConnect: ConnectAsync,
+            tryRefreshAuth: async () =>
+            {
+                var tk = await _getAccessToken();
+                if (string.IsNullOrWhiteSpace(tk)) return await _refreshTokens();
+                return true;
+            },
+            onAuthFailure: RejectSignIn,
+            statusNotifier: NotifyStatus,
+            isDisposedOrIntentional: () => _disposed || _intentionalDisconnect,
+            cancellationToken: _reconnectCts.Token
+        ).ContinueWith(
+            t => _log.Error($"WebSocketClient.ReconnectLoop faulted: {t.Exception?.GetBaseException().Message}"),
+            TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>Sends a channel message. Fails when it would not reach the backend.</summary>
+    public Task SendAsync(string message)
+    {
+        if (_subscribed) return SendRawAsync(message);
+
+        _log.Warning("WebSocketClient.SendAsync: not subscribed");
+        return Task.FromException(new InvalidOperationException("WebSocket is not subscribed"));
+    }
+
+    private async Task SendRawAsync(string message)
     {
         // Snapshot both fields: _ws can be nulled and _cts disposed/replaced
         // concurrently by HandleDisconnectAsync/Dispose between the state
@@ -370,7 +420,12 @@ public class WebSocketClient : IDisposable
         _intentionalDisconnect = true;
         _log.Info("WebSocketClient.DisconnectAsync called");
         try { _reconnectCts.Cancel(); } catch { }
-        await CloseInternalAsync();
+        try { _cts.Cancel(); } catch { } // ends an attempt that holds the lock
+
+        await _connectLock.WaitAsync();
+        try { await CloseInternalAsync(); }
+        finally { _connectLock.Release(); }
+
         ConnectionStatusChanged?.Invoke(false);
     }
 
@@ -459,7 +514,7 @@ public class WebSocketClient : IDisposable
 
     private async Task SendHeartbeatAsync()
     {
-        if (_ws?.State != WebSocketState.Open) return;
+        if (!_subscribed || _ws?.State != WebSocketState.Open) return;
         try
         {
             var msg = ActionCableProtocol.CreateChannelMessage(new { command = "heartbeat" });
@@ -473,6 +528,7 @@ public class WebSocketClient : IDisposable
 
     private async Task CloseInternalAsync()
     {
+        _subscribed = false;
         StopHeartbeat();
         _cts.Cancel();
 

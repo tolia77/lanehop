@@ -202,8 +202,22 @@ internal static class X11Interop
     // XFixesQueryExtension. We compare with that sum at the call site.
 
     // Standard X event opcodes we dispatch on
+    public const int PropertyNotify = 28;
+    public const int SelectionClear = 29;
+    public const int SelectionRequest = 30;
     public const int SelectionNotify = 31;
-    public const int ClientMessage = 33;
+
+    // XSelectInput mask for PropertyNotify, and the two values of its state field
+    public const long PropertyChangeMask = 1L << 22;
+    public const int PropertyNewValue = 0;
+    public const int PropertyDelete = 1;
+
+    // XChangeProperty
+    public const int PropModeReplace = 0;
+    /// <summary>The predefined atoms for a list of atoms, an integer and Latin-1 text.</summary>
+    public static readonly IntPtr XA_ATOM = 4;
+    public static readonly IntPtr XA_INTEGER = 19;
+    public static readonly IntPtr XA_STRING = 31;
 
     // For XGetWindowProperty(reqType: IntPtr.Zero) -> AnyPropertyType
     public static readonly IntPtr AnyPropertyType = IntPtr.Zero;
@@ -225,6 +239,78 @@ internal static class X11Interop
         public long pad12; public long pad13; public long pad14; public long pad15;
         public long pad16; public long pad17; public long pad18; public long pad19;
         public long pad20; public long pad21; public long pad22;
+    }
+
+    // The events below overlay XEvent. IntPtr stands for C's `long`, which has the same size on
+    // 64-bit Linux.
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XFixesSelectionNotifyEvent
+    {
+        public int type;
+        public IntPtr serial;
+        public int send_event;
+        public IntPtr display;
+        public IntPtr window;
+        public int subtype;
+        public IntPtr owner;
+        public IntPtr selection;
+        public IntPtr timestamp;
+        public IntPtr selection_timestamp;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSelectionRequestEvent
+    {
+        public int type;
+        public IntPtr serial;
+        public int send_event;
+        public IntPtr display;
+        public IntPtr owner;
+        public IntPtr requestor;
+        public IntPtr selection;
+        public IntPtr target;
+        public IntPtr property;
+        public IntPtr time;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSelectionEvent
+    {
+        public int type;
+        public IntPtr serial;
+        public int send_event;
+        public IntPtr display;
+        public IntPtr requestor;
+        public IntPtr selection;
+        public IntPtr target;
+        public IntPtr property;
+        public IntPtr time;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSelectionClearEvent
+    {
+        public int type;
+        public IntPtr serial;
+        public int send_event;
+        public IntPtr display;
+        public IntPtr window;
+        public IntPtr selection;
+        public IntPtr time;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XPropertyEvent
+    {
+        public int type;
+        public IntPtr serial;
+        public int send_event;
+        public IntPtr display;
+        public IntPtr window;
+        public IntPtr atom;
+        public IntPtr time;
+        public int state;
     }
 
     // --- libXfixes ---
@@ -258,6 +344,40 @@ internal static class X11Interop
         IntPtr property, IntPtr requestor, IntPtr time);
 
     [DllImport(LibX11)]
+    public static extern int XSetSelectionOwner(IntPtr display, IntPtr selection, IntPtr owner, IntPtr time);
+
+    [DllImport(LibX11)]
+    public static extern IntPtr XGetSelectionOwner(IntPtr display, IntPtr selection);
+
+    [DllImport(LibX11)]
+    public static extern int XSelectInput(IntPtr display, IntPtr window, IntPtr eventMask);
+
+    /// <summary>Format 8: <paramref name="count"/> bytes.</summary>
+    [DllImport(LibX11)]
+    public static extern unsafe int XChangeProperty(
+        IntPtr display, IntPtr window, IntPtr property, IntPtr type,
+        int format, int mode, byte* data, int count);
+
+    /// <summary>Format 32: <paramref name="count"/> C longs, although only 32 bits of each are used.</summary>
+    [DllImport(LibX11)]
+    public static extern int XChangeProperty(
+        IntPtr display, IntPtr window, IntPtr property, IntPtr type,
+        int format, int mode, IntPtr[] data, int count);
+
+    [DllImport(LibX11)]
+    public static extern int XDeleteProperty(IntPtr display, IntPtr window, IntPtr property);
+
+    /// <summary>Largest request in 4-byte units, or 0 when only <see cref="XMaxRequestSize"/> applies.</summary>
+    [DllImport(LibX11)]
+    public static extern IntPtr XExtendedMaxRequestSize(IntPtr display);
+
+    [DllImport(LibX11)]
+    public static extern IntPtr XMaxRequestSize(IntPtr display);
+
+    [DllImport(LibX11)]
+    public static extern int XConnectionNumber(IntPtr display);
+
+    [DllImport(LibX11)]
     public static extern int XGetWindowProperty(
         IntPtr display, IntPtr w, IntPtr property,
         IntPtr offset, IntPtr length, bool delete, IntPtr reqType,
@@ -274,10 +394,37 @@ internal static class X11Interop
     [DllImport(LibX11)]
     public static extern int XNextEvent(IntPtr display, out XEvent eventOut);
 
-    // --- libX11: synthetic event delivery (used by Stop() to wake XNextEvent) ---
-
     [DllImport(LibX11)]
     public static extern int XSendEvent(IntPtr display, IntPtr w, bool propagate, long eventMask, ref XEvent eventSend);
+
+    // --- libc: waiting for the X connection and for another thread at once ---
+
+    public const short POLLIN = 1;
+    public const int EFD_NONBLOCK = 0x800;
+    public const int EFD_CLOEXEC = 0x80000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PollFd
+    {
+        public int fd;
+        public short events;
+        public short revents;
+    }
+
+    [DllImport(LibC, SetLastError = true)]
+    public static extern int poll([In, Out] PollFd[] fds, nuint count, int timeoutMs);
+
+    [DllImport(LibC, SetLastError = true)]
+    public static extern int eventfd(uint initialValue, int flags);
+
+    [DllImport(LibC, SetLastError = true)]
+    public static extern nint read(int fd, ref ulong value, nuint count);
+
+    [DllImport(LibC, SetLastError = true)]
+    public static extern nint write(int fd, ref ulong value, nuint count);
+
+    [DllImport(LibC, SetLastError = true)]
+    public static extern int close(int fd);
 
     // --- Monitors (libXrandr, RandR 1.5) ---
 

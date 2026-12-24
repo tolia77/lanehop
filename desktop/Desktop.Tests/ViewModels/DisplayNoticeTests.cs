@@ -1,10 +1,12 @@
 using Desktop.Commands;
+using Desktop.Host;
 using Desktop.Models;
 using Desktop.Services;
 using Desktop.Services.Clipboard;
 using Desktop.Services.Display;
 using Desktop.Services.Files;
 using Desktop.Services.Interfaces;
+using Desktop.Tests.Clipboard;
 using Desktop.Tests.Commands.Fakes;
 using Desktop.Tests.Services.Display;
 using Desktop.ViewModels;
@@ -127,14 +129,17 @@ public sealed class DisplayNoticeTests : IDisposable
             new CommandJsonParser(), _log, _ => Task.CompletedTask, new FakeTerminalService(),
             new ProcessService(_log), new FakePowerService(), display.Keyboard, display.Mouse,
             new InputStateTracker(_log), allowlist, new ChangingDisplay());
+        var host = new DeviceHost(
+            _auth, webSocket, dispatcher, new FakeTerminalService(), new InputStateTracker(_log),
+            new ChangingDisplay(), new FakeClipboard(), _log);
         var main = new MainViewModel(
-            _auth, _log, webSocket, dispatcher, Dashboard(display),
+            _auth, host, Dashboard(display),
             new SettingsViewModel(new NoAutoStart(), _auth, _log, allowlist,
                 new ClipboardSettingsStore(Path.Combine(_dir, "clipboard.json"))),
             new LogsViewModel(_log));
         display.Listeners.Should().Be(1);
 
-        main.DetachWebSocketHandlers();
+        main.Dispose();
 
         display.Listeners.Should().Be(0);
     }

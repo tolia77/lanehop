@@ -16,7 +16,7 @@ public class ClipboardCtlChannelTests
     {
         var settingsPath = Path.Combine(Path.GetTempPath(), $"clip-ctx-{Guid.NewGuid():N}.json");
         var store = new ClipboardSettingsStore(settingsPath);
-        return new ClipboardSyncService(new FakeClipboardWatcher(), new ClipboardLoopGate(new FakeClock()), store, log ?? new LogService());
+        return new ClipboardSyncService(new FakeClipboard(), new ClipboardLoopGate(new FakeClock()), store, log ?? new LogService());
     }
 
     [Fact]

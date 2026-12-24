@@ -4,15 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Threading;
 using Desktop.Protocol.Generated;
-
-// Test seam overview:
-//   TestSendOverride          -- bypasses _channel.Send; set in tests to capture outbound envelopes.
-//   TestReadCurrentClipboardOverride -- bypasses Dispatcher.UIThread.InvokeAsync in TryPushCurrentClipboardAsync.
-//   TestApplyOverride         -- bypasses Dispatcher.UIThread.InvokeAsync in ReceiveSetAsync apply step.
-//   TestAttachChannelMock(originId) -- sets only _channelOriginId (no real channel) so outbound gate passes in tests.
-// All seams are public with XML "TEST SEAM" docs. None affect production behavior when left null.
 
 namespace Desktop.Services.Clipboard;
 
@@ -24,15 +16,8 @@ public sealed class ClipboardSyncService
     private readonly ClipboardLoopGate _clipboardLoopGate;
     private readonly LogService _log;
 
-    private readonly IClipboardWatcher _watcher;
+    private readonly ISystemClipboard _clipboard;
     private readonly ClipboardSettingsStore _settings;
-
-    /// <summary>
-    /// TEST SEAM: when non-null, TryPushCurrentClipboardAsync and ReceiveSetAsync use
-    /// this accessor instead of DefaultClipboardAccessor (bypasses Avalonia runtime).
-    /// Production code passes null, which resolves to DefaultClipboardAccessor.
-    /// </summary>
-    private readonly Func<Avalonia.Input.Platform.IClipboard?> _clipboardAccessor;
 
     private ClipboardCtlChannel? _channel;
     private string? _channelOriginId;
@@ -72,8 +57,6 @@ public sealed class ClipboardSyncService
     /// </summary>
     private volatile ClipboardSettings _cachedSettings = ClipboardSettings.Defaults;
 
-    // TEST SEAMS (public; see file header comment)
-
     /// <summary>
     /// TEST SEAM: when non-null, OnLocalClipboardChanged calls this instead of _channel.Send.
     /// Signature is <c>Func&lt;object, bool&gt;</c> so tests can capture the typed envelope
@@ -81,31 +64,17 @@ public sealed class ClipboardSyncService
     /// </summary>
     public Func<object, bool>? TestSendOverride { get; set; }
 
-    /// <summary>
-    /// TEST SEAM: when non-null, TryPushCurrentClipboardAsync calls this instead of
-    /// Dispatcher.UIThread.InvokeAsync to read the OS clipboard text.
-    /// </summary>
-    public Func<Task<string?>>? TestReadCurrentClipboardOverride { get; set; }
-
-    /// <summary>
-    /// TEST SEAM: when non-null, ReceiveSetAsync calls this instead of
-    /// Dispatcher.UIThread.InvokeAsync to apply text to the OS clipboard.
-    /// </summary>
-    public Func<string, Task>? TestApplyOverride { get; set; }
-
     public ClipboardSyncService(
-        IClipboardWatcher watcher,
+        ISystemClipboard clipboard,
         ClipboardLoopGate clipboardLoopGate,
         ClipboardSettingsStore settings,
-        LogService log,
-        Func<Avalonia.Input.Platform.IClipboard?>? clipboardAccessor = null)
+        LogService log)
     {
-        _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
+        _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
         _clipboardLoopGate = clipboardLoopGate ?? throw new ArgumentNullException(nameof(clipboardLoopGate));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _log = log ?? throw new ArgumentNullException(nameof(log));
-        _clipboardAccessor = clipboardAccessor ?? DefaultClipboardAccessor;
-        _watcher.ClipboardChanged += OnLocalClipboardChanged;
+        _clipboard.ClipboardChanged += OnLocalClipboardChanged;
 
         // Prime the cache off the SCTP thread. DI construction runs on the host's
         // startup thread, so the synchronous Load() here is safe -- and it ensures the
@@ -124,35 +93,25 @@ public sealed class ClipboardSyncService
         }
     }
 
-    private static Avalonia.Input.Platform.IClipboard? DefaultClipboardAccessor()
-    {
-        var topLevel = Avalonia.Application.Current?.ApplicationLifetime is
-            Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
-                ? Avalonia.Controls.TopLevel.GetTopLevel(desktop.MainWindow)
-                : null;
-        return topLevel?.Clipboard;
-    }
-
     /// <summary>Whether the clipboard works on this device. While it does not, no text is sent or applied.</summary>
-    public CapabilityStatus Status => _watcher.Status;
+    public CapabilityStatus Status => _clipboard.Status;
 
     /// <summary>Raised after <see cref="Status"/> changed, on any thread.</summary>
     public event Action? StatusChanged
     {
-        add => _watcher.StatusChanged += value;
-        remove => _watcher.StatusChanged -= value;
+        add => _clipboard.StatusChanged += value;
+        remove => _clipboard.StatusChanged -= value;
     }
 
     /// <summary>
     /// Tries to watch the clipboard again if it is not being watched. Never throws;
-    /// <see cref="Status"/> has the outcome. May wait for the UI thread, so never call it while
-    /// the UI thread waits for the caller.
+    /// <see cref="Status"/> has the outcome.
     /// </summary>
     public void RetryWatching()
     {
         if (Status.IsAvailable) return;
 
-        try { _watcher.Start(); }
+        try { _clipboard.Start(); }
         catch (Exception ex) { _log.Warning($"clipboard: watching could not be retried: {ex.GetType().Name}: {ex.Message}"); }
     }
 
@@ -162,11 +121,8 @@ public sealed class ClipboardSyncService
     /// Wires a freshly negotiated clipboard data channel onto this sync service.
     ///
     /// THREADING INVARIANT: expected to run on the SCTP/SIPSorcery worker thread
-    /// (called from <c>WebRtcService.pc.ondatachannel</c>). The body must NOT block --
-    /// no <c>Wait()</c> on a UI-thread dispatch, no synchronous I/O. The session-start
-    /// push is fire-and-forget for that reason. If a future caller invokes this from the
-    /// UI thread, fire-and-forget is still safe (the dispatcher just inlines), but DO NOT
-    /// add blocking code here without first auditing every call site.
+    /// (called from <c>WebRtcService.pc.ondatachannel</c>). The body must NOT block: no waiting for
+    /// the clipboard, no synchronous I/O. The session-start push is fire-and-forget for that reason.
     /// </summary>
     /// <param name="mayAccess">
     /// Whether the viewer may use the clipboard now. Required, so that no caller can forget it:
@@ -177,19 +133,13 @@ public sealed class ClipboardSyncService
         ArgumentNullException.ThrowIfNull(mayAccess);
         if (channel is null) throw new ArgumentNullException(nameof(channel));
         if (string.IsNullOrEmpty(originId)) throw new ArgumentException("originId required", nameof(originId));
-        // Defense in depth -- in DEBUG builds, flag a UI-thread caller. The current
-        // SIPSorcery wiring should never invoke us from the UI thread; if a future change
-        // does, blocking work added here would deadlock the UI.
-        System.Diagnostics.Debug.Assert(
-            !Dispatcher.UIThread.CheckAccess(),
-            "ClipboardSyncService.AttachChannel must run off the UI thread (SCTP worker)");
         _mayAccess = mayAccess;
         _channel = channel;
         _channelOriginId = originId;
         _clipboardLoopGate.Reset();    // fresh loop-gate state per attach
         Interlocked.Exchange(ref _seqCounter, 0);
         _log.Info($"clipboard: AttachChannel originId={originId}");
-        // Session-start push, fire-and-forget (read happens on UI thread; channel.Send is non-blocking).
+        // Session-start push, fire-and-forget (the clipboard reads on its own thread; channel.Send is non-blocking).
         _sessionStartPushTask = TryPushCurrentClipboardAsync();
         // Synchronous and non-blocking, so safe on the SCTP worker thread.
         SendCapabilities();
@@ -207,8 +157,7 @@ public sealed class ClipboardSyncService
     /// <summary>
     /// TEST SEAM: sets _channelOriginId without requiring a real ClipboardCtlChannel.
     /// Allows tests to enable the outbound path without constructing an RTCDataChannel.
-    /// Also fires TryPushCurrentClipboardAsync so session-start tests work when
-    /// TestReadCurrentClipboardOverride is set (mirrors what AttachChannel does).
+    /// Also fires TryPushCurrentClipboardAsync, as AttachChannel does.
     /// </summary>
     public void TestAttachChannelMock(string originId)
     {
@@ -217,7 +166,7 @@ public sealed class ClipboardSyncService
         _channelOriginId = originId;
         _clipboardLoopGate.Reset();
         Interlocked.Exchange(ref _seqCounter, 0);
-        // Mirror AttachChannel: trigger session-start push (uses TestReadCurrentClipboardOverride if set).
+        // Mirror AttachChannel: trigger session-start push.
         // Capture the task so tests can await SessionStartPushTask instead of Task.Delay(50).
         _sessionStartPushTask = TryPushCurrentClipboardAsync();
         // Mirror AttachChannel's capabilities advertisement so unit tests
@@ -249,9 +198,9 @@ public sealed class ClipboardSyncService
     {
         if (envelope is null) throw new ArgumentNullException(nameof(envelope));
         // No refusal is sent: no refusal reason fits, and the browser knows from the status message.
-        if (!_watcher.Status.IsAvailable)
+        if (!_clipboard.Status.IsAvailable)
         {
-            _log.Info($"clipboard: dropped set envelope, clipboard {_watcher.Status} originId={envelope.OriginId} seq={envelope.Seq}");
+            _log.Info($"clipboard: dropped set envelope, clipboard {_clipboard.Status} originId={envelope.OriginId} seq={envelope.Seq}");
             return;
         }
         if (!Hex16.IsMatch(envelope.ContentHash))
@@ -388,52 +337,23 @@ public sealed class ClipboardSyncService
             _log.Debug($"clipboard: receiver-side normalization changed content; loop gate hash adjusted");
         }
 
-        // Apply-then-suppress: RecordApplied BEFORE SetTextAsync so any OS clipboard
+        // Apply-then-suppress: RecordApplied BEFORE the write so any OS clipboard
         // change event fired by the write is suppressed by the outbound gate check.
         _clipboardLoopGate.RecordApplied(applyHash8);
         _log.Info($"received clipboard envelope hash={envelope.ContentHash} originId={envelope.OriginId}");
 
-        // TEST SEAM: bypass Dispatcher.UIThread in unit tests.
-        if (TestApplyOverride is not null)
+        try
         {
-            try
-            {
-                await TestApplyOverride(normalizedInbound);
-            }
-            catch (Exception ex)
-            {
-                // If the apply fails, reset the gate so a subsequent local OS clipboard
-                // event matching this hash is NOT suppressed (the OS still has the old contents).
-                _clipboardLoopGate.Reset();
-                _log.Warning($"clipboard: TestApplyOverride threw: {ex.Message}; loop gate reset");
-            }
-            return;
+            // Queued before the first await, so texts are applied in the order received.
+            await _clipboard.WriteTextAsync(normalizedInbound);
         }
-
-        // Fire-and-forget on the UI thread: the inbound WebRTC callback runs on the SCTP
-        // thread and must not block.
-        _ = Dispatcher.UIThread.InvokeAsync(async () =>
+        catch (Exception ex)
         {
-            try
-            {
-                var clipboard = _clipboardAccessor();
-                if (clipboard is null)
-                {
-                    _log.Warning("clipboard: no IClipboard available; apply skipped");
-                    // Gate already recorded the hash but no apply happened. Reset so a
-                    // future local OS event for this content is allowed through to outbound.
-                    _clipboardLoopGate.Reset();
-                    return;
-                }
-                await clipboard.SetTextAsync(normalizedInbound);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning($"clipboard: SetTextAsync threw: {ex.Message}; loop gate reset");
-                // See above -- if SetTextAsync fails, reset the gate.
-                _clipboardLoopGate.Reset();
-            }
-        });
+            // The clipboard still has the old contents, so a later copy of this text must reach the
+            // browser and the same text must be accepted again.
+            _clipboardLoopGate.Reset();
+            _log.Warning($"clipboard: write failed: {ex.GetType().Name}: {ex.Message}; loop gate reset");
+        }
     }
 
     public void ReceiveRefused(ClipboardRefusedEnvelope envelope)
@@ -525,25 +445,10 @@ public sealed class ClipboardSyncService
 
     private async Task TryPushCurrentClipboardAsync()
     {
-        if (!_watcher.Status.IsAvailable) return;
+        if (!_clipboard.Status.IsAvailable) return;
         try
         {
-            string? text;
-
-            // TEST SEAM: bypass Dispatcher.UIThread in unit tests.
-            if (TestReadCurrentClipboardOverride is not null)
-            {
-                text = await TestReadCurrentClipboardOverride();
-            }
-            else
-            {
-                text = await Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    var clipboard = _clipboardAccessor();
-                    return clipboard is null ? null : await clipboard.GetTextAsync();
-                });
-            }
-
+            var text = await _clipboard.ReadTextAsync();
             if (string.IsNullOrEmpty(text)) return; // empty clipboard -- silently skip
             OnLocalClipboardChanged(text);
         }
@@ -556,7 +461,7 @@ public sealed class ClipboardSyncService
     private void OnLocalClipboardChanged(string text)
     {
         if (text is null) return;
-        if (!_watcher.Status.IsAvailable) return;
+        if (!_clipboard.Status.IsAvailable) return;
 
         // No-op without a channel (either real or test mock). Read once, before the permission: the
         // text must not go to a viewer who connects meanwhile.

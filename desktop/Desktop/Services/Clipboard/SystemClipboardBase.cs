@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Desktop.Services.Display;
 
 namespace Desktop.Services.Clipboard;
 
 /// <summary>
-/// Lifecycle and status shared by the system-specific watchers. A subclass only opens and closes its
-/// watch; every failure to do so ends up in <see cref="Status"/>.
+/// Lifecycle, status and request queue shared by the system-specific clipboards. A subclass opens and
+/// closes its watch, and reads and writes on the thread that owns it; every failure to open ends up in
+/// <see cref="Status"/>.
 /// </summary>
-public abstract class ClipboardWatcherBase : IClipboardWatcher
+public abstract class SystemClipboardBase : ISystemClipboard
 {
     private readonly object _gate = new();
     private CapabilityStatus _status = CapabilityStatus.Unavailable(UnavailableReason.Error);
@@ -16,7 +19,13 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
     private bool _lost;
     private bool _disposed;
 
-    protected ClipboardWatcherBase(LogService log)
+    private readonly Queue<Request> _requests = new();
+    private Task _changes = Task.CompletedTask;
+
+    /// <summary>Work for the clipboard's thread, and what to do when it can no longer run there.</summary>
+    private sealed record Request(Action Run, Action<Exception> Fail);
+
+    protected SystemClipboardBase(LogService log)
     {
         Log = log ?? throw new ArgumentNullException(nameof(log));
     }
@@ -40,6 +49,73 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
     /// <summary>Releases whatever is open, including after a half-finished <see cref="OpenWatch"/>.</summary>
     protected abstract void CloseWatch();
 
+    /// <summary>
+    /// Makes the clipboard's thread call <see cref="RunRequests"/> soon. Called only while the watch
+    /// is open, and must not block.
+    /// </summary>
+    protected abstract void WakeThread();
+
+    /// <summary>Reads the text and completes <paramref name="result"/>, now or later. Runs on the clipboard's thread.</summary>
+    protected abstract void ReadText(TaskCompletionSource<string?> result);
+
+    /// <summary>Writes the text or throws. Runs on the clipboard's thread.</summary>
+    protected abstract void WriteText(string text);
+
+    public Task<string?> ReadTextAsync() => Post<string?>(ReadText);
+
+    public Task WriteTextAsync(string text) => Post<bool>(result =>
+    {
+        WriteText(text);
+        result.TrySetResult(true);
+    });
+
+    private Task<T> Post<T>(Action<TaskCompletionSource<T>> run)
+    {
+        // A continuation must not run on the clipboard's thread and hold it up.
+        var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (!_status.IsAvailable)
+            {
+                result.SetException(new InvalidOperationException($"The clipboard is {_status}."));
+                return result.Task;
+            }
+
+            _requests.Enqueue(new Request(() => run(result), ex => result.TrySetException(ex)));
+            WakeThread();
+        }
+
+        return result.Task;
+    }
+
+    /// <summary>Runs the waiting reads and writes in order. For the clipboard's thread only.</summary>
+    protected void RunRequests()
+    {
+        while (true)
+        {
+            Request? request;
+            lock (_gate)
+            {
+                if (!_requests.TryDequeue(out request)) return;
+            }
+
+            try { request.Run(); }
+            catch (Exception ex) { request.Fail(ex); }
+        }
+    }
+
+    private void FailRequests()
+    {
+        Request[] left;
+        lock (_gate)
+        {
+            left = _requests.ToArray();
+            _requests.Clear();
+        }
+
+        foreach (var request in left) request.Fail(new InvalidOperationException("The clipboard was closed."));
+    }
+
     public void Start()
     {
         bool reopening;
@@ -56,7 +132,7 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
         if (reopening) TryCloseWatch();
         lock (_gate) _lost = false;
 
-        // Outside the lock: opening may wait for the UI thread.
+        // Outside the lock: opening waits for the clipboard's own thread.
         var outcome = CapabilityStatus.Available;
         try
         {
@@ -79,7 +155,7 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
         });
     }
 
-    /// <summary>False when the watcher was stopped while it was opening.</summary>
+    /// <summary>False when the clipboard was stopped while it was opening.</summary>
     private bool TryFinishStart()
     {
         bool available;
@@ -105,8 +181,9 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
             if (_starting) return; // Start closes the watch once it is done opening it
         }
 
-        TryCloseWatch();
+        // The status first: from then on no request reaches a watch that is closing.
         SetStatus(CapabilityStatus.Unavailable(UnavailableReason.Error));
+        TryCloseWatch();
     }
 
     public void Dispose()
@@ -125,12 +202,20 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
     {
         Log.Warning($"clipboard: watching stopped: {cause}");
         SetStatus(CapabilityStatus.Unavailable(UnavailableReason.Error), () => _lost = true);
+        FailRequests();
     }
 
+    /// <summary>Raises <see cref="ClipboardChanged"/> on a worker thread, after the changes before it.</summary>
     protected void RaiseClipboardChanged(string text)
     {
-        try { ClipboardChanged?.Invoke(text); }
-        catch (Exception ex) { Log.Warning($"clipboard: ClipboardChanged handler threw: {ex.Message}"); }
+        lock (_gate)
+        {
+            _changes = _changes.ContinueWith(_ =>
+            {
+                try { ClipboardChanged?.Invoke(text); }
+                catch (Exception ex) { Log.Warning($"clipboard: ClipboardChanged handler threw: {ex.GetType().Name}"); }
+            }, TaskScheduler.Default);
+        }
     }
 
     /// <summary>
@@ -153,5 +238,6 @@ public abstract class ClipboardWatcherBase : IClipboardWatcher
     {
         try { CloseWatch(); }
         catch (Exception ex) { Log.Warning($"clipboard: closing the watch failed: {ex.GetType().Name}: {ex.Message}"); }
+        FailRequests();
     }
 }

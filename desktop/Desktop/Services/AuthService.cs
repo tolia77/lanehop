@@ -102,6 +102,10 @@ public class AuthService : IDisposable
         return AuthResult.Fail(error?.Code, error?.Message);
     }
 
+    /// <summary>
+    /// False when the sign-in is no longer accepted. Throws when that is unknown, because the backend
+    /// could not be reached or failed.
+    /// </summary>
     public async Task<bool> RefreshTokensAsync()
     {
         _log.Info("AuthService.RefreshTokensAsync called");
@@ -120,6 +124,8 @@ public class AuthService : IDisposable
         if (!response.IsSuccessStatusCode)
         {
             _log.Warning($"AuthService.RefreshTokensAsync failed: status={response.StatusCode}");
+            if ((int)response.StatusCode >= 500)
+                throw new HttpRequestException("The backend could not refresh the sign-in.", null, response.StatusCode);
             return false;
         }
 

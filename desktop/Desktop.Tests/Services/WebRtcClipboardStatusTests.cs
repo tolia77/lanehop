@@ -22,7 +22,7 @@ public sealed class WebRtcClipboardStatusTests : IDisposable
     private sealed class OfferEnded : Exception;
 
     private readonly string _settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
-    private readonly FakeClipboardWatcher _watcher = new();
+    private readonly FakeClipboard _watcher = new();
     private readonly List<string> _events = new();
     private readonly WebRtcService _service;
     private Func<string, Task> _send;

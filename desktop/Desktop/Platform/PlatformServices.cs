@@ -68,7 +68,7 @@ public static class PlatformServices
         services.AddSingleton<IDisplayBackend>(sp => DisplayBackendSelector.Select(
             DisplayBackendCatalog.ForCurrentSystem(), sp.GetRequiredService<LogService>()));
 
-        services.AddSingleton<IClipboardWatcher>(sp =>
-            ClipboardWatcherCatalog.ForCurrentSystem(sp.GetRequiredService<LogService>()));
+        services.AddSingleton<ISystemClipboard>(sp =>
+            ClipboardCatalog.ForCurrentSystem(sp.GetRequiredService<LogService>()));
     }
 }

@@ -95,16 +95,16 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Updates the connection status display. Called by MainViewModel
-    /// when WebSocket connection state changes.
+    /// Updates the connection status display. Called by MainViewModel with the host's state.
     /// </summary>
-    public void UpdateConnectionStatus(bool connected, bool connecting)
+    /// <param name="connectedSince">Start of the connection, in UTC; the window may be newer.</param>
+    public void UpdateConnectionStatus(bool connected, bool connecting, DateTime? connectedSince = null)
     {
         if (connected)
         {
             StatusBrush = new SolidColorBrush(Color.Parse("#22C55E"));
             ConnectionStatusText = "Connected";
-            StartUptimeTimer();
+            StartUptimeTimer(connectedSince ?? DateTime.UtcNow);
         }
         else if (connecting)
         {
@@ -119,12 +119,11 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void StartUptimeTimer()
+    private void StartUptimeTimer(DateTime connectedSince)
     {
-        if (_connectedSince != null) return; // already running
-
-        _connectedSince = DateTime.UtcNow;
+        _connectedSince = connectedSince;
         UpdateUptimeDisplay();
+        if (_uptimeTimer != null) return; // already running
 
         _uptimeTimer = new Timer(
             _ => Dispatcher.UIThread.Post(UpdateUptimeDisplay),

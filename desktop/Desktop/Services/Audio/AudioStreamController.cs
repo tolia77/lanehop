@@ -37,6 +37,13 @@ internal sealed class AudioStreamController : IDisposable
     private volatile AudioSource? _source;
     private volatile bool _disposed;
 
+    // Guards the three fields below and starts each send, so messages leave in the order of the
+    // statuses. May be taken while _lock is held, never the other way round.
+    private readonly object _statusLock = new();
+    private AudioCaptureStatus _lastStatus = AudioCaptureStatus.Off;
+    private long _statusNumber;
+    private bool _lastSendFailed;
+
     // Self-heal (R48-03). _lastFrameAtMs is written on the capture thread, read on the tick.
     private long _lastFrameAtMs;
     private int _healPending;
@@ -173,6 +180,8 @@ internal sealed class AudioStreamController : IDisposable
         _lock.Wait();
         try { StopPumpCore(); }
         finally { _lock.Release(); }
+        // The capture has stopped, so its status is outdated. The next connect reports a new one.
+        if (_enabled) ForgetFailedSend();
     }
 
     /// <summary>
@@ -192,6 +201,7 @@ internal sealed class AudioStreamController : IDisposable
         }
         finally { _lock.Release(); }
         if (wasEnabled) SendStatus(AudioCaptureStatus.Off);
+        ForgetFailedSend();
     }
 
     // Forwards capture status changes while audio is enabled. Capture-side Off is not
@@ -209,13 +219,45 @@ internal sealed class AudioStreamController : IDisposable
         var payload = status.WireReason is { } reason
             ? (object)new { command = "webrtc.audio_status", payload = new { state = status.WireState, reason } }
             : new { command = "webrtc.audio_status", payload = new { state = status.WireState } };
-        _ = SendSignalSafe(JsonSerializer.Serialize(payload));
+        lock (_statusLock)
+        {
+            _lastStatus = status;
+            _lastSendFailed = false;
+            _ = SendSignalSafe(JsonSerializer.Serialize(payload), ++_statusNumber);
+        }
     }
 
-    private async Task SendSignalSafe(string message)
+    private async Task SendSignalSafe(string message, long number)
     {
         try { await _sendSignal(message); }
-        catch (Exception ex) { _log.Error("AudioStreamController: failed to send audio status", ex); }
+        catch (Exception ex)
+        {
+            _log.Error("AudioStreamController: failed to send audio status", ex);
+            lock (_statusLock)
+            {
+                // A newer status has replaced this one, or the session has ended.
+                if (number == _statusNumber) _lastSendFailed = true;
+            }
+        }
+    }
+
+    /// <summary>Sends the current status if the last message did not get out. Never throws.</summary>
+    public void ResendFailedStatus()
+    {
+        lock (_statusLock)
+        {
+            // While audio is being switched, the switch itself reports the new status.
+            if (_lastSendFailed && _enabled == (_lastStatus.State != AudioCaptureState.Off)) SendStatus(_lastStatus);
+        }
+    }
+
+    private void ForgetFailedSend()
+    {
+        lock (_statusLock)
+        {
+            _statusNumber++; // also for a send that has not failed yet
+            _lastSendFailed = false;
+        }
     }
 
     private enum PumpStart { NotStarted, Started, Rejected, Failed }
@@ -457,6 +499,7 @@ internal sealed class AudioStreamController : IDisposable
         _disposed = true;
         _enabled = false;
         OnPeerDisconnected();
+        ForgetFailedSend();
         if (_capture != null)
         {
             _capture.StatusChanged -= OnCaptureStatusChanged;

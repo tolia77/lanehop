@@ -7,11 +7,11 @@ using FluentAssertions;
 namespace Desktop.Tests.Platform;
 
 /// <summary>Which clipboard watcher each system and session gets.</summary>
-public class ClipboardWatcherChoiceTests
+public class ClipboardChoiceTests
 {
-    private static IClipboardWatcher Choose(
+    private static ISystemClipboard Choose(
         bool isWindows, bool isLinux, string? type = null, string? display = null, string? wayland = null) =>
-        ClipboardWatcherCatalog.For(isWindows, isLinux, name => name switch
+        ClipboardCatalog.For(isWindows, isLinux, name => name switch
         {
             "XDG_SESSION_TYPE" => type,
             "DISPLAY" => display,
@@ -21,14 +21,14 @@ public class ClipboardWatcherChoiceTests
 
     [Fact]
     public void Windows_gets_the_windows_watcher() =>
-        Choose(true, false).GetType().Name.Should().Be(nameof(WindowsClipboardWatcher));
+        Choose(true, false).GetType().Name.Should().Be(nameof(WindowsClipboard));
 
     [Theory]
     [InlineData("x11", null)]
     [InlineData("x11", "wayland-0")]
     [InlineData(null, null)]
     public void X11_sessions_get_the_x11_watcher(string? type, string? wayland) =>
-        Choose(false, true, type, ":0", wayland).GetType().Name.Should().Be(nameof(LinuxClipboardWatcher));
+        Choose(false, true, type, ":0", wayland).GetType().Name.Should().Be(nameof(X11Clipboard));
 
     // The X11 watcher is the only class that opens X11, so not choosing it means X11 stays closed.
     [Theory]
@@ -43,7 +43,7 @@ public class ClipboardWatcherChoiceTests
     {
         var watcher = Choose(false, true, type, display, wayland);
 
-        watcher.Should().BeOfType<UnavailableClipboardWatcher>();
+        watcher.Should().BeOfType<UnavailableClipboard>();
         watcher.Start();
         watcher.Status.WireReason.Should().Be(reason);
     }

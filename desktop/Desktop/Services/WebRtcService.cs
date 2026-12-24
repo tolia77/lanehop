@@ -641,6 +641,17 @@ public sealed class WebRtcService : IDisposable
         pc.addIceCandidate(iceCandidate);
     }
 
+    /// <summary>
+    /// Sends the statuses that could not be sent while the backend was out of reach: the session with
+    /// the browser goes on without it. Never throws.
+    /// </summary>
+    public async Task ResendFailedStatusAsync()
+    {
+        _audio.ResendFailedStatus();
+        await _displayStatus.ResendFailedAsync();
+        if (_clipboardStatus is not null) await _clipboardStatus.ResendFailedAsync();
+    }
+
     public void Stop()
     {
         _log.Info("WebRtcService: stop requested");

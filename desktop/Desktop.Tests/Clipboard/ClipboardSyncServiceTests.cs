@@ -18,7 +18,7 @@ public class ClipboardSyncServiceTests
 {
     // Factory helper
 
-    private static (ClipboardSyncService svc, FakeClipboardWatcher watcher, ClipboardLoopGate gate,
+    private static (ClipboardSyncService svc, FakeClipboard clipboard, ClipboardLoopGate gate,
         ClipboardSettingsStore store, string settingsPath)
         CreateSut(Action<ClipboardSettings>? mutateSeed = null)
     {
@@ -29,10 +29,10 @@ public class ClipboardSyncServiceTests
         store.Save(seed);
 
         var gate = new ClipboardLoopGate(new SystemClock());
-        var watcher = new FakeClipboardWatcher();
+        var clipboard = new FakeClipboard();
         var log = new LogService();
-        var svc = new ClipboardSyncService(watcher, gate, store, log);
-        return (svc, watcher, gate, store, settingsPath);
+        var svc = new ClipboardSyncService(clipboard, gate, store, log);
+        return (svc, clipboard, gate, store, settingsPath);
     }
 
     private static void Cleanup(string p) { try { File.Delete(p); } catch { } }
@@ -51,14 +51,14 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S1_OutboundFiresAfterAttachChannel()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             object? captured = null;
             svc.TestSendOverride = env => { captured = env; return true; };
             svc.TestAttachChannelMock("origin-s1");
 
-            watcher.Raise("hello");
+            clipboard.Raise("hello");
 
             captured.Should().NotBeNull();
             var envelope = captured.Should().BeOfType<ClipboardSetEnvelope>().Subject;
@@ -70,29 +70,29 @@ public class ClipboardSyncServiceTests
         finally { Cleanup(settingsPath); }
     }
 
-    // S2: no-channel no-op: watcher raise before AttachChannel -> no send
+    // S2: no-channel no-op: clipboard raise before AttachChannel -> no send
     [Fact]
     public void S2_NoChannelNoOp()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             bool sent = false;
             svc.TestSendOverride = _ => { sent = true; return true; };
             // Do NOT call AttachChannel / TestAttachChannelMock
 
-            watcher.Raise("hello");
+            clipboard.Raise("hello");
 
             sent.Should().BeFalse();
         }
         finally { Cleanup(settingsPath); }
     }
 
-    // S3: echo prevention: RecordApplied for hash -> watcher raise -> no send
+    // S3: echo prevention: RecordApplied for hash -> clipboard raise -> no send
     [Fact]
     public void S3_EchoPrevention_RecordApplied_SuppressesOutbound()
     {
-        var (svc, watcher, gate, _, settingsPath) = CreateSut();
+        var (svc, clipboard, gate, _, settingsPath) = CreateSut();
         try
         {
             // TestAttachChannelMock also emits a capabilities envelope, so we
@@ -102,7 +102,7 @@ public class ClipboardSyncServiceTests
             svc.TestAttachChannelMock("origin-s3");
 
             gate.RecordApplied(Hash8("hello")); // simulate having just applied a remote payload
-            watcher.Raise("hello");
+            clipboard.Raise("hello");
 
             sentSet.Should().BeFalse("just-applied remote hash should suppress outbound echo");
         }
@@ -113,14 +113,14 @@ public class ClipboardSyncServiceTests
     [Fact]
     public async Task S4_SessionStartPush_SendsCurrentClipboard()
     {
-        var (svc, _, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             // Filter to ClipboardSetEnvelope to ignore the capabilities envelope
             // that TestAttachChannelMock also emits.
             ClipboardSetEnvelope? captured = null;
             svc.TestSendOverride = env => { if (env is ClipboardSetEnvelope s) captured = s; return true; };
-            svc.TestReadCurrentClipboardOverride = () => Task.FromResult<string?>("preset");
+            clipboard.Text = "preset";
             svc.TestAttachChannelMock("origin-s4");
 
             // Synchronously gate on the session-start push instead of a 50ms sleep.
@@ -142,7 +142,6 @@ public class ClipboardSyncServiceTests
             // Filter to ClipboardSetEnvelope; capabilities is expected on attach.
             bool sentSet = false;
             svc.TestSendOverride = env => { if (env is ClipboardSetEnvelope) sentSet = true; return true; };
-            svc.TestReadCurrentClipboardOverride = () => Task.FromResult<string?>(null);
             svc.TestAttachChannelMock("origin-s5");
 
             // Synchronously gate on the session-start push instead of a 50ms sleep.
@@ -157,7 +156,7 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S6_PolicyMasterGate()
     {
-        var (svc, watcher, _, store, settingsPath) = CreateSut(s => { s.Master = false; });
+        var (svc, clipboard, _, store, settingsPath) = CreateSut(s => { s.Master = false; });
         try
         {
             // Filter to ClipboardSetEnvelope; capabilities envelope on attach is expected.
@@ -165,14 +164,14 @@ public class ClipboardSyncServiceTests
             svc.TestSendOverride = env => { if (env is ClipboardSetEnvelope) sentSet = true; return true; };
             svc.TestAttachChannelMock("origin-s6");
 
-            watcher.Raise("hello");
+            clipboard.Raise("hello");
             sentSet.Should().BeFalse("Master=false should suppress all sends");
 
             // Enable master and try again
             var enabled = ClipboardSettings.Defaults;
             enabled.Master = true;
             store.Save(enabled);
-            watcher.Raise("world");
+            clipboard.Raise("world");
             sentSet.Should().BeTrue("Master=true should allow sends");
         }
         finally { Cleanup(settingsPath); }
@@ -182,7 +181,7 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S7_PolicyOutboundGate()
     {
-        var (svc, watcher, _, store, settingsPath) = CreateSut(s => { s.AllowOutbound = false; });
+        var (svc, clipboard, _, store, settingsPath) = CreateSut(s => { s.AllowOutbound = false; });
         try
         {
             // Filter to ClipboardSetEnvelope; capabilities envelope on attach is expected.
@@ -190,13 +189,13 @@ public class ClipboardSyncServiceTests
             svc.TestSendOverride = env => { if (env is ClipboardSetEnvelope) sentSet = true; return true; };
             svc.TestAttachChannelMock("origin-s7");
 
-            watcher.Raise("hello");
+            clipboard.Raise("hello");
             sentSet.Should().BeFalse("AllowOutbound=false should suppress sends");
 
             var enabled = ClipboardSettings.Defaults;
             enabled.AllowOutbound = true;
             store.Save(enabled);
-            watcher.Raise("world");
+            clipboard.Raise("world");
             sentSet.Should().BeTrue("AllowOutbound=true should allow sends");
         }
         finally { Cleanup(settingsPath); }
@@ -206,12 +205,9 @@ public class ClipboardSyncServiceTests
     [Fact]
     public async Task S8_PolicyInboundGate_BlocksReceive()
     {
-        var (svc, _, _, store, settingsPath) = CreateSut(s => { s.AllowInbound = false; });
+        var (svc, clipboard, _, _, settingsPath) = CreateSut(s => { s.AllowInbound = false; });
         try
         {
-            var writes = new List<string>();
-            svc.TestApplyOverride = text => { writes.Add(text); return Task.CompletedTask; };
-
             var content = "from-remote";
             var hash = HashHex(content);
             var envelope = new ClipboardSetEnvelope
@@ -225,7 +221,7 @@ public class ClipboardSyncServiceTests
             };
             await svc.ReceiveSetAsync(envelope);
 
-            writes.Should().BeEmpty("AllowInbound=false should block clipboard write");
+            clipboard.Writes.Should().BeEmpty("AllowInbound=false should block clipboard write");
         }
         finally { Cleanup(settingsPath); }
     }
@@ -234,7 +230,7 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S9_NonTextRefusal()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             // Filter to ClipboardSetEnvelope; capabilities envelope on attach is expected.
@@ -246,7 +242,7 @@ public class ClipboardSyncServiceTests
             var sb = new StringBuilder();
             for (int i = 0; i < 10; i++) sb.Append('\x01'); // 10 control chars
             sb.Append("hello");                               // 5 normal chars => 10/15 = 67%
-            watcher.Raise(sb.ToString());
+            clipboard.Raise(sb.ToString());
 
             sentSet.Should().BeFalse("non-text with >20% control chars should be refused");
         }
@@ -257,14 +253,14 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S10_CrlfNormalization()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             object? captured = null;
             svc.TestSendOverride = env => { captured = env; return true; };
             svc.TestAttachChannelMock("origin-s10");
 
-            watcher.Raise("a\r\nb");
+            clipboard.Raise("a\r\nb");
 
             captured.Should().NotBeNull();
             var envelope = captured.Should().BeOfType<ClipboardSetEnvelope>().Subject;
@@ -273,50 +269,64 @@ public class ClipboardSyncServiceTests
         finally { Cleanup(settingsPath); }
     }
 
-    // S11: apply-then-suppress order
+    // S11: a received text is written, and its echo is not sent back
     [Fact]
-    public async Task S11_ApplyThenSuppressOrder()
+    public async Task S11_ReceivedText_IsWritten_AndNotEchoed()
     {
-        var (svc, _, gate, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
-            var callOrder = new List<string>();
-            // Spy on apply
-            svc.TestApplyOverride = text =>
-            {
-                callOrder.Add("SetTextAsync");
-                return Task.CompletedTask;
-            };
+            var sent = new List<object>();
+            svc.TestSendOverride = env => { sent.Add(env); return true; };
+            svc.TestAttachChannelMock("origin-s11");
 
-            // We need to verify RecordApplied is called BEFORE SetTextAsync.
-            // We do this by checking that after ReceiveSetAsync, the gate has the hash recorded
-            // (which RecordApplied did) and SetTextAsync was called afterward.
-            // Since we can't intercept RecordApplied directly, we check the order
-            // by verifying the gate has the entry BEFORE we inspect writes.
-            // Approach: hook in via a subclassed gate isn't possible (it's sealed).
-            // Instead, verify post-hoc: after ReceiveSetAsync, the gate suppresses
-            // the same hash inbound (proves RecordApplied was called), and SetTextAsync ran.
+            await svc.ReceiveSetAsync(SetEnvelope("привіт"));
+            clipboard.Raise("привіт");
 
-            var content = "order-test";
-            var hash = HashHex(content);
-            var envelope = new ClipboardSetEnvelope
-            {
-                Kind = SetEnvelopeKind.Set,
-                Content = content,
-                ContentHash = hash,
-                OriginId = "origin-s11",
-                Seq = 1,
-                Ts = 1
-            };
+            clipboard.Writes.Should().Equal("привіт");
+            sent.OfType<ClipboardSetEnvelope>().Should().BeEmpty();
+        }
+        finally { Cleanup(settingsPath); }
+    }
 
-            await svc.ReceiveSetAsync(envelope);
+    [Fact]
+    public async Task A_failed_write_is_logged_without_the_text_and_the_same_text_may_come_again()
+    {
+        var settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
+        var log = TestLog.Create();
+        var clipboard = new FakeClipboard { WriteFailure = new InvalidOperationException("locked") };
+        var svc = new ClipboardSyncService(
+            clipboard, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(settingsPath), log);
+        try
+        {
+            await svc.ReceiveSetAsync(SetEnvelope("secret-text"));
+            log.Snapshot().Should().Contain(l => l.Contains("write failed"));
+            log.Snapshot().Should().NotContain(l => l.Contains("secret-text"));
 
-            // RecordApplied was called (apply-then-suppress; gate now suppresses this hash)
-            gate.ShouldSuppressInbound(Hash8(content)).Should().BeTrue(
-                "RecordApplied must have been called (apply-then-suppress invariant)");
-            // SetTextAsync was also called
-            callOrder.Should().ContainSingle("a").Which.Should().Be("SetTextAsync",
-                "SetTextAsync must have been called after RecordApplied");
+            clipboard.WriteFailure = null;
+            await svc.ReceiveSetAsync(SetEnvelope("secret-text"));
+            clipboard.Writes.Should().Equal("secret-text");
+        }
+        finally { Cleanup(settingsPath); }
+    }
+
+    [Fact]
+    public async Task Text_at_the_size_limit_passes_both_ways()
+    {
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
+        try
+        {
+            var text = new string('я', 1_000_000); // 2 bytes each
+            var sent = new List<object>();
+            svc.TestSendOverride = env => { sent.Add(env); return true; };
+            svc.TestAttachChannelMock("origin");
+
+            clipboard.Raise(text);
+            sent.OfType<ClipboardSetEnvelope>().Should().ContainSingle().Which.Content.Should().HaveLength(1_000_000);
+
+            var received = new string('ї', 1_000_000);
+            await svc.ReceiveSetAsync(SetEnvelope(received));
+            clipboard.Text.Should().Be(received);
         }
         finally { Cleanup(settingsPath); }
     }
@@ -325,7 +335,7 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S12_OutboundTwoMbCapRefuses()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             // Filter to ClipboardSetEnvelope; capabilities envelope on attach is expected.
@@ -335,18 +345,18 @@ public class ClipboardSyncServiceTests
 
             // Build a 3 MB ASCII string (3 bytes per char in UTF-8 for ASCII is 1:1)
             var big = new string('A', 3_000_000);
-            watcher.Raise(big);
+            clipboard.Raise(big);
 
             sentSet.Should().BeFalse("strings exceeding 2 MB UTF-8 should be refused outbound");
         }
         finally { Cleanup(settingsPath); }
     }
 
-    // S13: DetachChannel idempotent + after detach, watcher raise -> no send
+    // S13: DetachChannel idempotent + after detach, clipboard raise -> no send
     [Fact]
     public void S13_DetachChannelIdempotent()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             // Filter to ClipboardSetEnvelope; the attach-time capabilities envelope is expected.
@@ -357,8 +367,8 @@ public class ClipboardSyncServiceTests
             svc.DetachChannel(); // first detach
             svc.DetachChannel(); // second detach (should not throw)
 
-            watcher.Raise("hello");
-            sentSet.Should().BeFalse("after DetachChannel, watcher raise should be a no-op");
+            clipboard.Raise("hello");
+            sentSet.Should().BeFalse("after DetachChannel, clipboard raise should be a no-op");
         }
         finally { Cleanup(settingsPath); }
     }
@@ -367,7 +377,7 @@ public class ClipboardSyncServiceTests
     [Fact]
     public void S14_AttachChannelResetsLoopGate()
     {
-        var (svc, watcher, gate, _, settingsPath) = CreateSut();
+        var (svc, clipboard, gate, _, settingsPath) = CreateSut();
         try
         {
             // Pre-seed the gate with a sent hash
@@ -735,20 +745,19 @@ public class ClipboardSyncServiceTests
     [Fact]
     public async Task Unavailable_SendsNothing_NotEvenAtSessionStart()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             var sent = new List<object>();
-            var reads = 0;
             svc.TestSendOverride = env => { sent.Add(env); return true; };
-            svc.TestReadCurrentClipboardOverride = () => { reads++; return Task.FromResult<string?>("preset"); };
-            watcher.Change(Unavailable);
+            clipboard.Text = "preset";
+            clipboard.Change(Unavailable);
 
             svc.TestAttachChannelMock("origin");
             await svc.SessionStartPushTask;
-            watcher.Raise("copied");
+            clipboard.Raise("copied");
 
-            reads.Should().Be(0);
+            clipboard.Reads.Should().Be(0);
             sent.OfType<ClipboardSetEnvelope>().Should().BeEmpty();
             // The advertised settings stay the user's own.
             sent.OfType<ClipboardCapabilitiesEnvelope>().Should().ContainSingle()
@@ -760,16 +769,13 @@ public class ClipboardSyncServiceTests
     [Fact]
     public async Task Becoming_unavailable_during_the_session_start_read_sends_nothing()
     {
-        var (svc, watcher, _, _, settingsPath) = CreateSut();
+        var (svc, clipboard, _, _, settingsPath) = CreateSut();
         try
         {
             var sent = new List<object>();
             svc.TestSendOverride = env => { sent.Add(env); return true; };
-            svc.TestReadCurrentClipboardOverride = () =>
-            {
-                watcher.Change(Unavailable);
-                return Task.FromResult<string?>("preset");
-            };
+            clipboard.Text = "preset";
+            clipboard.OnRead = () => clipboard.Change(Unavailable);
 
             svc.TestAttachChannelMock("origin");
             await svc.SessionStartPushTask;
@@ -784,28 +790,26 @@ public class ClipboardSyncServiceTests
     {
         var settingsPath = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.json");
         var log = TestLog.Create();
-        var watcher = new FakeClipboardWatcher();
+        var clipboard = new FakeClipboard();
         var svc = new ClipboardSyncService(
-            watcher, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(settingsPath), log);
+            clipboard, new ClipboardLoopGate(new SystemClock()), new ClipboardSettingsStore(settingsPath), log);
         try
         {
-            var applied = new List<string>();
             var refused = 0;
-            svc.TestApplyOverride = text => { applied.Add(text); return Task.CompletedTask; };
             Task Refuse(ClipboardRefusedEnvelope _) { refused++; return Task.CompletedTask; }
-            watcher.Change(Unavailable);
+            clipboard.Change(Unavailable);
 
             await svc.ReceiveSetAsync(SetEnvelope("secret-text"), Refuse);
 
-            applied.Should().BeEmpty();
+            clipboard.Writes.Should().BeEmpty();
             refused.Should().Be(0);
             log.Snapshot().Should().Contain(l => l.Contains("dropped") && l.Contains("browser-1"));
             log.Snapshot().Should().NotContain(l => l.Contains("secret-text"));
 
             // The same text is applied once the clipboard is back.
-            watcher.Change(CapabilityStatus.Available);
+            clipboard.Change(CapabilityStatus.Available);
             await svc.ReceiveSetAsync(SetEnvelope("secret-text"), Refuse);
-            applied.Should().Equal("secret-text");
+            clipboard.Writes.Should().Equal("secret-text");
         }
         finally { Cleanup(settingsPath); }
     }

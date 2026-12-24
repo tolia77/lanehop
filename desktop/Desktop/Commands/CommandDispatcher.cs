@@ -475,6 +475,9 @@ public class CommandDispatcher : IDisposable
         if (!permissions.AccessMouse) _inputTracker.ReleaseButtons(_mouse);
     }
 
+    /// <summary>Call once messages reach the backend again. Never throws.</summary>
+    public Task ResendFailedStatusAsync() => _webRtcService.ResendFailedStatusAsync();
+
     public void Dispose()
     {
         if (_disposed) return;

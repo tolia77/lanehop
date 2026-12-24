@@ -2,7 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Desktop.Models;
 using Desktop.Services;
-using Desktop.ViewModels;
+using Desktop.Host;
 
 namespace Desktop.Tests.Permissions;
 
@@ -20,7 +20,7 @@ public class RequestEnvelopePermissionsTests
         }
         """))
         {
-            request = MainViewModel.ReadRequest(message.RootElement);
+            request = DeviceHost.ReadRequest(message.RootElement);
         }
 
         var permissions = WebRtcService.ParsePermissionsSnapshot(request.Permissions);
@@ -36,7 +36,7 @@ public class RequestEnvelopePermissionsTests
     {
         using var message = JsonDocument.Parse("""{ "id": 7, "command": "mouse.move", "payload": { "x": 1 } }""");
 
-        var request = MainViewModel.ReadRequest(message.RootElement);
+        var request = DeviceHost.ReadRequest(message.RootElement);
 
         request.Id.Should().Be("7");
         request.Command.Should().Be("mouse.move");

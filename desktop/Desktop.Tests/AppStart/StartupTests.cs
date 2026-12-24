@@ -3,10 +3,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Desktop.AppStart;
 using Desktop.Commands;
+using Desktop.Host;
 using Desktop.Models;
 using Desktop.Protocol.Generated;
 using Desktop.Services;
@@ -16,6 +16,7 @@ using Desktop.Services.Files;
 using Desktop.Services.Interfaces;
 using Desktop.Tests.Clipboard;
 using Desktop.Tests.Commands.Fakes;
+using Desktop.Tests.Host;
 using Desktop.Tests.Services.Display;
 using Desktop.ViewModels;
 using Desktop.Views;
@@ -34,7 +35,7 @@ public sealed class StartupCollection;
 
 /// <summary>
 /// The real start sequence on the real desktop lifetime, with no visible screen: which window shows,
-/// and whether the clipboard is watched.
+/// and that the device works without one.
 /// </summary>
 [Collection(nameof(StartupTests))]
 public sealed class StartupTests : IDisposable
@@ -61,7 +62,7 @@ public sealed class StartupTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private ServiceProvider Services(bool signedIn, IClipboardWatcher watcher)
+    private ServiceProvider Services(bool signedIn, ISystemClipboard watcher)
     {
         var services = new ServiceCollection();
         services.AddSingleton(_log);
@@ -88,6 +89,7 @@ public sealed class StartupTests : IDisposable
             new ProcessService(_log), new FakePowerService(), new FakeKeyboardService(), new FakeMouseService(),
             sp.GetRequiredService<InputStateTracker>(), sp.GetRequiredService<AllowlistService>(),
             sp.GetRequiredService<IDisplayBackend>()));
+        services.AddSingleton<DeviceHost>();
         services.AddTransient<LoginViewModel>();
         services.AddTransient(sp => new DashboardViewModel(
             sp.GetRequiredService<ISystemInfoService>(), sp.GetRequiredService<AuthService>(), _log,
@@ -102,7 +104,7 @@ public sealed class StartupTests : IDisposable
     private async Task RunAsync(
         bool signedIn,
         bool startMinimized,
-        IClipboardWatcher watcher,
+        ISystemClipboard watcher,
         Func<ServiceProvider, ClassicDesktopStyleApplicationLifetime, Task> check)
     {
         using var session = HeadlessUnitTestSession.StartNew(typeof(StylesOnlyApp));
@@ -146,47 +148,115 @@ public sealed class StartupTests : IDisposable
         Ts = 1,
     };
 
-    [Fact]
-    public async Task Minimised_start_shows_no_window_and_syncs_the_clipboard_both_ways()
-    {
-        var watcher = new FakeClipboardWatcher();
-        await RunAsync(signedIn: true, startMinimized: true, watcher, async (services, lifetime) =>
-        {
-            var window = lifetime.MainWindow.Should().BeOfType<MainWindow>().Subject;
-            window.IsVisible.Should().BeFalse();
-            lifetime.Windows.Should().NotContain(w => w.IsVisible);
-            watcher.StartCalls.Should().Be(1);
+    /// <summary>Lets what other threads posted run.</summary>
+    private static async Task SettleAsync() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
-            // Both paths use the hidden window's clipboard.
+    private static int Listeners<T>(T source, string eventName) =>
+        ((Delegate?)typeof(T).GetField(eventName, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source))
+        ?.GetInvocationList().Length ?? 0;
+
+    [Fact]
+    public async Task Minimised_start_creates_no_window_and_syncs_the_clipboard_both_ways()
+    {
+        var clipboard = new FakeClipboard { Text = "copied on the device" };
+        await RunAsync(signedIn: true, startMinimized: true, clipboard, async (services, lifetime) =>
+        {
+            clipboard.StartCalls.Should().Be(1);
+
             var sync = services.GetRequiredService<ClipboardSyncService>();
             var sent = new List<object>();
             sync.TestSendOverride = envelope => { sent.Add(envelope); return true; };
-
-            await window.Clipboard!.SetTextAsync("copied on the device");
             sync.TestAttachChannelMock("device-1");
             await sync.SessionStartPushTask;
             sent.OfType<ClipboardSetEnvelope>().Should().ContainSingle()
                 .Which.Content.Should().Be("copied on the device");
 
             await sync.ReceiveSetAsync(Received("copied in the browser"));
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            (await window.Clipboard.TryGetTextAsync()).Should().Be("copied in the browser");
+            clipboard.Text.Should().Be("copied in the browser");
 
-            window.IsVisible.Should().BeFalse();
+            lifetime.MainWindow.Should().BeNull();
+            lifetime.Windows.Should().BeEmpty();
         });
     }
 
     [Fact]
-    public async Task Tray_opens_the_window_after_a_minimised_start()
+    public async Task Minimised_start_connects_before_the_tray_opens_a_window_that_shows_the_state()
     {
-        var watcher = new FakeClipboardWatcher();
-        await RunAsync(signedIn: true, startMinimized: true, watcher, async (_, lifetime) =>
+        var clipboard = new FakeClipboard();
+        await RunAsync(signedIn: true, startMinimized: true, clipboard, async (services, lifetime) =>
         {
+            // The real attempt fails without a token; only after that does the raised state last.
+            var host = services.GetRequiredService<DeviceHost>();
+            await HostKit.UntilAsync(() => host.Connection == HostConnection.Reconnecting, "the failed first attempt");
+            Raise(services.GetRequiredService<WebSocketClient>(), nameof(WebSocketClient.ConnectionStatusChanged), true);
+
             TrayItem("Show/Hide").Command!.Execute(null);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await SettleAsync();
 
             lifetime.MainWindow!.IsVisible.Should().BeTrue();
-            watcher.StartCalls.Should().Be(1);
+            ((MainViewModel)lifetime.MainWindow.DataContext!).ConnectionStatus.Should().Be("Connected");
+            clipboard.StartCalls.Should().Be(1);
+        });
+    }
+
+    [Fact]
+    public async Task Hiding_and_recreating_the_window_never_makes_a_command_run_twice()
+    {
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboard(), async (services, lifetime) =>
+        {
+            var host = services.GetRequiredService<DeviceHost>();
+            var webSocket = services.GetRequiredService<WebSocketClient>();
+            TrayItem("Show/Hide").Command!.Execute(null);
+            var first = lifetime.MainWindow!;
+            var listeners = Listeners(host, nameof(DeviceHost.ConnectionChanged));
+            TrayItem("Show/Hide").Command!.Execute(null);
+            TrayItem("Show/Hide").Command!.Execute(null);
+
+            Raise(host, nameof(DeviceHost.SignedOut), SignedOutReason.SignInRejected);
+            await SettleAsync();
+            var login = lifetime.MainWindow.Should().BeOfType<LoginWindow>().Subject;
+            Raise((LoginViewModel)login.DataContext!, nameof(LoginViewModel.LoginSucceeded));
+            await SettleAsync();
+
+            lifetime.MainWindow.Should().BeOfType<MainWindow>().Which.Should().NotBeSameAs(first);
+            Listeners(webSocket, nameof(WebSocketClient.MessageReceived)).Should().Be(1);
+            Listeners(host, nameof(DeviceHost.ConnectionChanged)).Should().Be(listeners);
+
+            var terminal = (FakeTerminalService)services.GetRequiredService<ITerminalService>();
+            Raise(webSocket, nameof(WebSocketClient.MessageReceived), """{"message":{"command":"terminal.whoAmI"}}""");
+            await HostKit.UntilAsync(() => terminal.WhoAmICalls > 0, "command");
+            await Task.Delay(50);
+            terminal.WhoAmICalls.Should().Be(1);
+        });
+    }
+
+    [Fact]
+    public async Task Quitting_releases_held_input()
+    {
+        FakeKeyboardService? keyboard = null;
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (services, _) =>
+        {
+            var display = services.GetRequiredService<IDisplayBackend>();
+            keyboard = (FakeKeyboardService)display.Keyboard;
+            services.GetRequiredService<InputStateTracker>().KeyDown(0x10, keyboard);
+            // As App does.
+            Application.Current!.ApplicationLifetime.Should().BeOfType<ClassicDesktopStyleApplicationLifetime>()
+                .Which.Exit += (_, _) => services.GetRequiredService<DeviceHost>().Shutdown();
+            return Task.CompletedTask;
+        });
+
+        keyboard!.KeyUpCalls.Should().Equal(0x10);
+    }
+
+    [Fact]
+    public async Task The_end_of_the_users_session_is_not_refused_by_an_open_window()
+    {
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (_, lifetime) =>
+        {
+            lifetime.TryShutdown().Should().BeTrue();
+
+            lifetime.Windows.Should().BeEmpty();
+            return Task.CompletedTask;
         });
     }
 
@@ -195,14 +265,14 @@ public sealed class StartupTests : IDisposable
     {
         var tray = new TaskCompletionSource<bool>();
         _tray = tray.Task;
-        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboard(), async (_, lifetime) =>
         {
-            lifetime.MainWindow!.IsVisible.Should().BeFalse();
+            lifetime.MainWindow.Should().BeNull();
 
             tray.SetResult(false);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await SettleAsync();
 
-            lifetime.MainWindow.IsVisible.Should().BeTrue();
+            lifetime.MainWindow!.IsVisible.Should().BeTrue();
             lifetime.MainWindow.WindowState.Should().Be(WindowState.Minimized);
         });
     }
@@ -212,13 +282,13 @@ public sealed class StartupTests : IDisposable
     {
         var tray = new TaskCompletionSource<bool>();
         _tray = tray.Task;
-        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboard(), async (services, lifetime) =>
         {
-            var main = lifetime.MainWindow.Should().BeOfType<MainWindow>().Subject;
-            Raise((MainViewModel)main.DataContext!, nameof(MainViewModel.LogoutRequested));
+            Raise(services.GetRequiredService<DeviceHost>(), nameof(DeviceHost.SignedOut), SignedOutReason.Requested);
+            await SettleAsync();
 
             tray.SetResult(false);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await SettleAsync();
 
             lifetime.Windows.Where(w => w.IsVisible).Should().ContainSingle().Which.Should().BeOfType<LoginWindow>();
         });
@@ -227,7 +297,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task Losing_the_connection_releases_held_keys_and_buttons()
     {
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (services, _) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (services, _) =>
         {
             var tracker = services.GetRequiredService<InputStateTracker>();
             var display = services.GetRequiredService<IDisplayBackend>();
@@ -246,7 +316,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task Tray_opens_a_minimised_window_at_normal_size()
     {
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (_, lifetime) =>
         {
             lifetime.MainWindow!.WindowState = WindowState.Minimized;
 
@@ -265,12 +335,12 @@ public sealed class StartupTests : IDisposable
     {
         var tray = new TaskCompletionSource<bool>();
         _tray = tray.Task;
-        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboard(), async (_, lifetime) =>
         {
             TrayItem("Show/Hide").Command!.Execute(null);
 
             tray.SetResult(false);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await SettleAsync();
 
             lifetime.MainWindow!.IsVisible.Should().BeTrue();
             lifetime.MainWindow.WindowState.Should().Be(WindowState.Normal);
@@ -280,7 +350,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task Normal_start_shows_the_window()
     {
-        var watcher = new FakeClipboardWatcher();
+        var watcher = new FakeClipboard();
         await RunAsync(signedIn: true, startMinimized: false, watcher, (_, lifetime) =>
         {
             lifetime.MainWindow.Should().BeOfType<MainWindow>().Which.IsVisible.Should().BeTrue();
@@ -292,7 +362,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task Closing_the_window_hides_it_to_the_tray()
     {
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (_, lifetime) =>
         {
             lifetime.MainWindow!.Close();
 
@@ -307,7 +377,7 @@ public sealed class StartupTests : IDisposable
     public async Task Closing_the_window_keeps_it_in_the_taskbar_without_a_known_tray(bool stillLooking)
     {
         _tray = stillLooking ? new TaskCompletionSource<bool>().Task : Task.FromResult(false);
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (_, lifetime) =>
         {
             lifetime.MainWindow!.Close();
 
@@ -322,7 +392,7 @@ public sealed class StartupTests : IDisposable
     {
         var tray = new TaskCompletionSource<bool>();
         _tray = tray.Task;
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), (_, lifetime) =>
         {
             tray.SetResult(true);
             lifetime.MainWindow!.Close();
@@ -336,13 +406,13 @@ public sealed class StartupTests : IDisposable
     private async Task LaunchAgainAsync()
     {
         await Task.Run(_launchAgain!);
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await SettleAsync();
     }
 
     [Fact]
-    public async Task A_second_launch_opens_a_hidden_window()
+    public async Task A_second_launch_opens_the_window_after_a_minimised_start()
     {
-        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: true, new FakeClipboard(), async (_, lifetime) =>
         {
             await LaunchAgainAsync();
 
@@ -356,7 +426,7 @@ public sealed class StartupTests : IDisposable
     [InlineData(WindowState.Maximized, WindowState.Maximized)]
     public async Task A_second_launch_restores_only_a_minimised_window(WindowState before, WindowState after)
     {
-        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: true, startMinimized: false, new FakeClipboard(), async (_, lifetime) =>
         {
             lifetime.MainWindow!.WindowState = before;
 
@@ -370,7 +440,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task A_second_launch_uses_the_open_sign_in_window()
     {
-        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboard(), async (_, lifetime) =>
         {
             var login = lifetime.MainWindow!;
             login.WindowState = WindowState.Minimized;
@@ -385,7 +455,7 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public async Task A_second_launch_opens_a_new_sign_in_window_after_it_was_closed()
     {
-        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboardWatcher(), async (_, lifetime) =>
+        await RunAsync(signedIn: false, startMinimized: false, new FakeClipboard(), async (_, lifetime) =>
         {
             var closed = lifetime.MainWindow!;
             closed.Close();
@@ -400,10 +470,10 @@ public sealed class StartupTests : IDisposable
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 2)]
-    public async Task Signing_in_retries_a_failed_watcher_and_leaves_a_running_one_alone(
+    public async Task Signing_in_retries_a_failed_clipboard_and_leaves_a_running_one_alone(
         bool firstOpenFails, int opensAfterSignIn)
     {
-        var watcher = new OpenCountingWatcher(_log, firstOpenFails);
+        var watcher = new OpenCountingClipboard(_log, firstOpenFails);
         await RunAsync(signedIn: false, startMinimized: true, watcher, async (_, lifetime) =>
         {
             var login = lifetime.MainWindow.Should().BeOfType<LoginWindow>().Subject;
@@ -413,7 +483,7 @@ public sealed class StartupTests : IDisposable
 
             // What LoginViewModel does once the server accepts the password.
             Raise((LoginViewModel)login.DataContext!, nameof(LoginViewModel.LoginSucceeded));
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await SettleAsync();
 
             lifetime.MainWindow.Should().BeOfType<MainWindow>().Which.IsVisible.Should().BeTrue();
             watcher.Opens.Should().Be(opensAfterSignIn);
@@ -422,19 +492,19 @@ public sealed class StartupTests : IDisposable
     }
 
     [Fact]
-    public async Task A_watcher_that_throws_does_not_stop_the_app()
+    public async Task A_clipboard_that_throws_does_not_stop_the_app()
     {
-        var watcher = new FakeClipboardWatcher { StartFailure = new InvalidOperationException("broken") };
+        var watcher = new FakeClipboard { StartFailure = new InvalidOperationException("broken") };
         await RunAsync(signedIn: true, startMinimized: false, watcher, (_, lifetime) =>
         {
             lifetime.MainWindow!.IsVisible.Should().BeTrue();
-            _log.Snapshot().Should().Contain(l => l.Contains("Clipboard watcher failed to start"));
+            _log.Snapshot().Should().Contain(l => l.Contains("clipboard failed to start"));
             return Task.CompletedTask;
         });
     }
 
     /// <summary>The real start and retry rules, without a system clipboard.</summary>
-    private sealed class OpenCountingWatcher(LogService log, bool firstOpenFails) : ClipboardWatcherBase(log)
+    private sealed class OpenCountingClipboard(LogService log, bool firstOpenFails) : SystemClipboardBase(log)
     {
         public int Opens { get; private set; }
 
@@ -445,6 +515,9 @@ public sealed class StartupTests : IDisposable
         }
 
         protected override void CloseWatch() { }
+        protected override void WakeThread() { }
+        protected override void ReadText(TaskCompletionSource<string?> result) => result.SetResult(null);
+        protected override void WriteText(string text) { }
     }
 
     private sealed class Tray(Task<bool> answer) : ITrayAvailability
