@@ -21,6 +21,7 @@ internal class WindowsMouseService : IMouseService
     private readonly PointerPlacement _placement = new(() => WindowsPrimaryMonitor.Read()?.Area);
 
     // mouse_event flag constants
+    private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
     private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -34,7 +35,13 @@ internal class WindowsMouseService : IMouseService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void MoveTo(int x, int y, PictureSize? picture) => Place(_placement.Move(x, y, picture));
+    public void MoveTo(int x, int y, PictureSize? picture)
+    {
+        Place(_placement.Move(x, y, picture));
+        // SetCursorPos is not user input for Windows. This move by nothing is, so it wakes a
+        // sleeping monitor and keeps it awake, as a real mouse does.
+        mouse_event(MOUSEEVENTF_MOVE, 0, 0, 0, UIntPtr.Zero);
+    }
 
     private void Place((int X, int Y) position)
     {
