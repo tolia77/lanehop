@@ -45,7 +45,7 @@ export const deviceControl = {
       keyUp: "Відпустити",
       keyPress: "Натискання",
       typeText: "Ввести текст",
-      textToType: "Текст для введення (кожен символ — окреме натискання)",
+      textToType: "Текст для введення",
       clear: "Очистити",
     },
     power: {

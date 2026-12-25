@@ -45,7 +45,7 @@ export const deviceControl = {
       keyUp: "Key Up",
       keyPress: "Key Press",
       typeText: "Type Text",
-      textToType: "Text to type (each character sent as key press)",
+      textToType: "Text to type",
       clear: "Clear",
     },
     power: {

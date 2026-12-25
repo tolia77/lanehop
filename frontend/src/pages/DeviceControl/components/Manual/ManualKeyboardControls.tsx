@@ -45,17 +45,6 @@ const ManualKeyboardControls: React.FC<{
     [sendKeyDown, sendKeyUp],
   );
 
-  const typeText = useCallback(
-    async (text: string) => {
-      if (!text) return;
-      for (const ch of text) {
-        await keyPress(ch);
-        await sleep(CLICK_DELAY_MS);
-      }
-    },
-    [keyPress],
-  );
-
   return (
     <div className="space-y-6">
       <h3 className="text-foreground mb-4 text-heading font-semibold">
@@ -136,9 +125,7 @@ const ManualKeyboardControls: React.FC<{
               variant="primary"
               size="sm"
               disabled={disabled || !textInput}
-              onClick={() => {
-                void typeText(textInput);
-              }}
+              onClick={() => send("keyboard.typeText", { Text: textInput })}
             >
               {t("manual.keyboard.typeText")}
             </Button>
