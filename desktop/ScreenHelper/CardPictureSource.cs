@@ -39,6 +39,7 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
 
     private Picture? ReadCards()
     {
+        int monitors = Monitors.Count();
         foreach (var (path, card) in _cards.OrderBy(c => c.Key, StringComparer.Ordinal).ToList())
         {
             if (card.IsGone)
@@ -46,7 +47,7 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
                 card.Dispose();
                 _cards.Remove(path);
             }
-            else if (card.Read() is { } picture) return picture;
+            else if (card.Read(monitors) is { } picture) return picture;
         }
         return null;
     }

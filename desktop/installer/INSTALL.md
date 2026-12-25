@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `5cfc70f58279ef478d8c32482516211533453fbf67aa87ba70a40d7415ec9d6c` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `62692eff82f93f1f05af8031460e622e2a0f76b680937c3b06c281442c043dd3` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `2483245b13e68569d8298ccd3fbdfdad83f63d2744580c80ca8338124948ff03` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `275dd4fd5cb8e17795d2937a8ffb0610eaf3e97ed439a0a773a2995b9ed30df3` |
-| `dist/lanehop-linux-x64.tar.gz` | `95c3827c2434e5bba809e21c5a23a4dfb27ea15758d027f01a68dc67ab3e9873` |
+| `dist/lanehop_1.0.0_amd64.deb` | `b916634329aa49422b43c3f043b430529ee08fedad9d31c5b0bc8e4ed75c2320` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `0d8ce52d9213d54c4cbd28ddccb343042d447399ca8988f21655426a29ab8c29` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `7d42e02fd5fb9e65d7f715bc61a589fbba1df45be68ac5eabda624d72a7f8351` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `d09c99a24ea0b74f1d228855691ac29262fab700c72eaf0cb3fab1846140f874` |
+| `dist/lanehop-linux-x64.tar.gz` | `5924afd952ba890a5031c65c2313ebcb4c0c5aa46d186d9f9aa8822babfffea7` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -226,8 +226,8 @@ sudo rpm -e lanehop
 
 ### Wayland desktops — `lanehop-helper`
 
-On a Wayland desktop the app cannot read the screen by itself. The optional `lanehop-helper`
-package adds a small system service that does. X11 desktops do not need it. Install it next to
+On a Wayland desktop the app cannot read the screen or use mouse and keyboard by itself. The optional
+`lanehop-helper` package adds a small system service that does. X11 desktops do not need it. Install it next to
 the app, of the same version:
 
 ```bash
@@ -242,14 +242,22 @@ This installs:
 - The service program: `/usr/libexec/lanehop-helper`
 - Its systemd unit: `/usr/lib/systemd/system/lanehop-helper.service`
 - While it runs, a local socket: `/run/lanehop-helper/helper.sock`
+- While the app is connected, two virtual devices, "Lanehop keyboard" and "Lanehop pointer". They
+  appear in the desktop's keyboard and mouse settings, and the device's keyboard layout applies to them.
 
 What to know:
 - The service runs as root, has no network access, and answers only the app installed at
   `/usr/lib/lanehop/Lanehop`, run by the user who is in front of the screen. The app from the
   `.tar.gz` is refused.
 - After an update of the app, restart it: the running old version is refused.
-- It shows the screen and the mouse pointer. Mouse and keyboard control does not work on Wayland yet.
-- With several monitors, the first active one is shown.
+- After an update of the helper alone, or of the app alone, control and picture stop: both must have the
+  same version.
+- It accepts a fixed list of keys, three mouse buttons, the wheel and pointer positions, and logs none of
+  them. Alt+PrintScreen and Ctrl+Alt+F1 to F12 are refused, because they control the system itself.
+- Typing text from a phone or in another language does not work on Wayland yet.
+- With several monitors, the first active one is shown, and the mouse works on that one.
+- Control needs the kernel's `uinput` module, which the service loads. Without it the picture works, and
+  the log says `no virtual keyboard and mouse`.
 
 Check and troubleshoot:
 
@@ -258,7 +266,7 @@ systemctl status lanehop-helper
 journalctl -u lanehop-helper
 ```
 
-**Uninstall** (stops the service and removes everything it added):
+**Uninstall** (stops the service and removes everything it added, the virtual devices too):
 
 ```bash
 sudo apt remove lanehop-helper      # or: dnf remove, zypper remove

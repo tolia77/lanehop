@@ -212,6 +212,7 @@ describe.each([
   it.each([
     ["unsupported_session", "not supported in the device's current desktop session", "поки що не підтримується"],
     ["helper_missing", "lanehop-helper package", "пакет lanehop-helper"],
+    ["no_picture", "Another user may be using the device", "працює інший користувач"],
   ])("shows the video and explains %s for the input, in both languages", async (reason, en, uk) => {
     await connect({ screen: AVAILABLE, input: unavailable(reason) });
 

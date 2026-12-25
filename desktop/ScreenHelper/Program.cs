@@ -4,7 +4,8 @@ using HelperProtocol;
 namespace ScreenHelper;
 
 /// <summary>
-/// Runs as root and hands the graphics buffers of the shown picture to the installed desktop app.
+/// Runs as root, hands the graphics buffers of the shown picture to the installed desktop app, and
+/// passes on its mouse and keyboard input.
 /// Opens no network connection and starts no process.
 /// </summary>
 internal static class Program
@@ -13,7 +14,8 @@ internal static class Program
     {
         var access = new CallerCheck(HelperPaths.App, ActiveUser.Find);
         using var server = new HelperServer(
-            HelperPaths.Socket, access.Check, () => new CardPictureSource(Console.WriteLine), Console.WriteLine);
+            HelperPaths.Socket, access.Check, () => new CardPictureSource(Console.WriteLine), KernelDevice.OpenBoth,
+            Console.WriteLine);
 
         void Stop(PosixSignalContext context)
         {

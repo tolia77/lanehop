@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 
 namespace HelperProtocol;
 
@@ -9,6 +10,12 @@ public enum RequestKind : ushort
 
     /// <summary>Asks for the buffers of the picture that is on the screen now.</summary>
     Picture = 2,
+
+    /// <summary>
+    /// Passes on keys, buttons, wheel and pointer positions. Without events it only creates the
+    /// virtual devices, or keeps them and what they hold.
+    /// </summary>
+    Input = 3,
 }
 
 public enum ReplyStatus : ushort
@@ -30,6 +37,52 @@ public enum ReplyStatus : ushort
 
     /// <summary>The caller speaks another version of this protocol.</summary>
     OtherVersion = 5,
+
+    /// <summary>The virtual keyboard and mouse cannot be created.</summary>
+    NoInputDevice = 6,
+
+    /// <summary>
+    /// A key was not pressed, because together with the held ones it would control the system itself.
+    /// </summary>
+    ReservedKeys = 7,
+}
+
+public enum InputEventKind : ushort { Key = 1, Button = 2, Wheel = 3, Position = 4 }
+
+public enum PointerButton : ushort { Left = 0, Right = 1, Middle = 2 }
+
+/// <summary>One thing the viewer did with the mouse or keyboard. Made by the methods below.</summary>
+/// <param name="Code">Key, button, or horizontal position.</param>
+/// <param name="Value">1 for pressed and 0 for released, wheel clicks, or vertical position.</param>
+public readonly record struct InputEvent(InputEventKind Kind, ushort Code, int Value)
+{
+    /// <summary>The most wheel clicks in one event.</summary>
+    public const int MaxClicks = 100;
+
+    /// <param name="code">The kernel's number of the key.</param>
+    public static InputEvent Key(ushort code, bool pressed) => new(InputEventKind.Key, code, pressed ? 1 : 0);
+
+    public static InputEvent Button(PointerButton button, bool pressed) =>
+        new(InputEventKind.Button, (ushort)button, pressed ? 1 : 0);
+
+    /// <param name="clicks">Positive is up, away from the user.</param>
+    public static InputEvent Wheel(int clicks) =>
+        new(InputEventKind.Wheel, 0, Math.Clamp(clicks, -MaxClicks, MaxClicks));
+
+    /// <summary>A place on the whole desktop: 0 is its left or upper edge, 65535 the opposite one.</summary>
+    public static InputEvent Position(ushort x, ushort y) => new(InputEventKind.Position, x, y);
+
+    internal bool IsValid => Kind switch
+    {
+        InputEventKind.Key => Value is 0 or 1,
+        InputEventKind.Button => Code <= (ushort)PointerButton.Middle && Value is 0 or 1,
+        InputEventKind.Wheel => Code == 0 && Value is >= -MaxClicks and <= MaxClicks,
+        InputEventKind.Position => Value is >= 0 and <= ushort.MaxValue,
+        _ => false,
+    };
+
+    /// <summary>What was typed is private, so it must not get into a log by accident.</summary>
+    public override string ToString() => nameof(InputEvent);
 }
 
 /// <summary>How a layer covers the ones below it.</summary>
@@ -69,8 +122,11 @@ public sealed record Layer(
 
 /// <summary>What one monitor shows. Owns the descriptors of its layers.</summary>
 /// <param name="RenderNode">Number N of /dev/dri/renderDN on the same graphics card.</param>
+/// <param name="Monitor">Name of the monitor's connector, such as "eDP-1". Empty when it is not known.</param>
+/// <param name="MonitorCount">How many monitors the desktop uses, on all graphics cards.</param>
 /// <param name="Layers">From the lowest to the highest.</param>
-public sealed record Picture(int Width, int Height, uint RenderNode, IReadOnlyList<Layer> Layers) : IDisposable
+public sealed record Picture(
+    int Width, int Height, uint RenderNode, string Monitor, int MonitorCount, IReadOnlyList<Layer> Layers) : IDisposable
 {
     private bool _disposed;
 
@@ -91,21 +147,59 @@ public sealed record Picture(int Width, int Height, uint RenderNode, IReadOnlyLi
 /// </summary>
 public static class Messages
 {
-    public const ushort Version = 1;
+    public const ushort Version = 2;
 
     public const int MaxLayers = 16;
     public const int MaxPlanes = 4;
     public const int MaxDescriptors = MaxLayers * MaxPlanes;
+    public const int MaxNameLength = 32;
+    public const int MaxEvents = 16;
 
     private const int HeaderSize = 4;
-    private const int PictureSize = 16;
+    private const int PictureSize = 20 + MaxNameLength;
     private const int LayerSize = 60;
     private const int PlaneSize = 8;
     public const int MaxSize = HeaderSize + PictureSize + MaxLayers * (LayerSize + MaxPlanes * PlaneSize);
 
+    private const int EventSize = 8;
+    public const int MaxRequestSize = HeaderSize + 4 + MaxEvents * EventSize;
+
     private const int MaxSide = 32768;
 
+    /// <summary>A request that is only its kind. See <see cref="InputRequest"/> for the other one.</summary>
     public static byte[] Request(RequestKind kind) => Header((ushort)kind);
+
+    public static byte[] InputRequest(params ReadOnlySpan<InputEvent> events)
+    {
+        if (events.Length > MaxEvents) throw new ArgumentException("too many events", nameof(events));
+        var message = new byte[HeaderSize + 4 + events.Length * EventSize];
+        var writer = new Writer(message);
+        writer.U16(Version);
+        writer.U16((ushort)RequestKind.Input);
+        writer.U32((uint)events.Length);
+        foreach (var e in events)
+        {
+            writer.U16((ushort)e.Kind);
+            writer.U16(e.Code);
+            writer.U32((uint)e.Value);
+        }
+        return message;
+    }
+
+    /// <summary>The events of a request that <see cref="ReadRequest"/> recognized as input.</summary>
+    public static InputEvent[] ReadInput(ReadOnlySpan<byte> message)
+    {
+        var reader = new Reader(message[HeaderSize..]);
+        uint count = reader.U32();
+        if (count > MaxEvents) throw new InvalidDataException("too many events");
+        var events = new InputEvent[count];
+        for (int i = 0; i < count; i++)
+        {
+            events[i] = new InputEvent((InputEventKind)reader.U16(), reader.U16(), (int)reader.U32());
+            if (!events[i].IsValid) throw new InvalidDataException("unusable event");
+        }
+        return reader.AtEnd ? events : throw new InvalidDataException("unexpected data after the events");
+    }
 
     /// <summary>Null when the other side speaks another version.</summary>
     public static RequestKind? ReadRequest(ReadOnlySpan<byte> message)
@@ -114,7 +208,7 @@ public static class Messages
         ushort version = reader.U16();
         var kind = (RequestKind)reader.U16();
         if (version != Version) return null;
-        return kind is RequestKind.Check or RequestKind.Picture
+        return kind is RequestKind.Check or RequestKind.Picture or RequestKind.Input
             ? kind
             : throw new InvalidDataException("unknown request");
     }
@@ -132,6 +226,8 @@ public static class Messages
         writer.U32((uint)picture.Width);
         writer.U32((uint)picture.Height);
         writer.U32(picture.RenderNode);
+        writer.U32((uint)picture.MonitorCount);
+        writer.Name(picture.Monitor);
         writer.U32((uint)picture.Layers.Count);
         var descriptors = new List<int>();
         foreach (var layer in picture.Layers)
@@ -176,6 +272,8 @@ public static class Messages
 
         int width = Side(reader.U32()), height = Side(reader.U32());
         uint renderNode = reader.U32();
+        int monitorCount = (int)reader.U32();
+        string monitor = reader.Name();
         uint count = reader.U32();
         if (count is 0 or > MaxLayers) throw new InvalidDataException("unusable number of layers");
         var layers = new Layer[count];
@@ -198,7 +296,7 @@ public static class Messages
             layers[i] = new Layer(bufferWidth, bufferHeight, format, modifier, source, target, alpha, blend, planes);
         }
         if (!reader.AtEnd || next != descriptors.Count) throw new InvalidDataException("unexpected data after the layers");
-        return (status, new Picture(width, height, renderNode, layers));
+        return (status, new Picture(width, height, renderNode, monitor, monitorCount, layers));
     }
 
     private static int Side(uint value) =>
@@ -229,6 +327,14 @@ public static class Messages
             BinaryPrimitives.WriteUInt32LittleEndian(_target[Position..], value);
             Position += 4;
         }
+
+        /// <summary>The rest of its place stays zero.</summary>
+        public void Name(string value)
+        {
+            if (value.Length > MaxNameLength) throw new InvalidDataException("the name is too long");
+            Encoding.ASCII.GetBytes(value, _target[Position..]);
+            Position += MaxNameLength;
+        }
     }
 
     private ref struct Reader(ReadOnlySpan<byte> source)
@@ -238,6 +344,8 @@ public static class Messages
 
         public ushort U16() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
         public uint U32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+
+        public string Name() => Encoding.ASCII.GetString(Take(MaxNameLength).TrimEnd((byte)0));
 
         private ReadOnlySpan<byte> Take(int count)
         {

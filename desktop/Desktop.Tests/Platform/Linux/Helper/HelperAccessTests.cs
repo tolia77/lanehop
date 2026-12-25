@@ -10,6 +10,7 @@ public sealed class HelperAccessTests : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
     private readonly FakePictureSource _source = new();
+    private readonly FakeDevices _devices = new();
     private readonly List<Process> _processes = [];
     private readonly string _installed;
     private readonly string _socket;
@@ -37,7 +38,7 @@ public sealed class HelperAccessTests : IDisposable
     {
         Install(_installed);
         if (_activeUser < 0) _activeUser = OwnUser();
-        _helper = new RunningHelper(_socket, new CallerCheck(_installed, () => (uint)Volatile.Read(ref _activeUser)).Check, _source);
+        _helper = new RunningHelper(_socket, new CallerCheck(_installed, () => (uint)Volatile.Read(ref _activeUser)).Check, _source, _devices);
     }
 
     private static uint OwnUser() =>
@@ -67,6 +68,13 @@ public sealed class HelperAccessTests : IDisposable
     private static string? Ask(Process process, RequestKind kind = RequestKind.Picture)
     {
         process.StandardInput.WriteLine(kind);
+        return process.StandardOutput.ReadLine();
+    }
+
+    /// <summary>Holds the left button and the given keys.</summary>
+    private static string? Hold(Process process, params ushort[] keys)
+    {
+        process.StandardInput.WriteLine($"Input {string.Join(' ', keys)}".Trim());
         return process.StandardOutput.ReadLine();
     }
 
@@ -124,6 +132,70 @@ public sealed class HelperAccessTests : IDisposable
 
         Volatile.Write(ref _activeUser, own);
         Ask(app).Should().Be("Ok 1");
+    }
+
+    [LinuxFact]
+    public void A_killed_app_lets_go_of_everything()
+    {
+        Start();
+        var app = Run(_installed, _socket);
+        Hold(app, 42).Should().Be("Ok 0");
+        _devices.Held.Should().Equal(42, 272);
+
+        app.Kill();
+
+        SpinWait.SpinUntil(() => _devices.Open == 0, 1000).Should().BeTrue();
+        _devices.Held.Should().BeEmpty();
+        _devices.Reported.Where(e => e.Value == 0).Select(e => e.Code).Should().BeEquivalentTo(
+            [(ushort)42, (ushort)272], "they are released before the devices go");
+    }
+
+    [LinuxFact]
+    public void Another_program_or_user_presses_nothing()
+    {
+        Start();
+        Hold(Run(Install(Path.Combine(_directory, "other")), _socket), 42).Should().Be("OtherProgram 0");
+        _devices.Opened.Should().Be(0);
+
+        var app = Run(_installed, _socket);
+        Hold(app, 42).Should().Be("Ok 0");
+        Volatile.Write(ref _activeUser, _activeUser + 1);
+        Hold(app, 30).Should().Be("OtherUser 0");
+
+        _devices.Open.Should().Be(0);
+        _devices.Held.Should().BeEmpty();
+        _devices.Reported.Should().NotContain(e => e.Code == 30);
+    }
+
+    [LinuxFact]
+    public void A_reserved_combination_cannot_be_put_together_from_two_connections()
+    {
+        Start();
+        var first = Run(_installed, _socket);
+        var second = Run(_installed, _socket);
+
+        Hold(first, 29, 56).Should().Be("Ok 0");
+        Hold(second, 61).Should().Be("ReservedKeys 0");
+        _devices.Held.Should().NotContain(61);
+
+        first.Kill();
+        SpinWait.SpinUntil(() => _devices.Open == 2, 1000).Should().BeTrue();
+        Hold(second, 61).Should().Be("Ok 0");
+    }
+
+    [LinuxFact]
+    public void An_unusable_request_presses_nothing_and_ends_the_connection()
+    {
+        Start();
+        var app = Run(_installed, _socket);
+        Hold(app, 42).Should().Be("Ok 0");
+        _devices.Forget();
+
+        Hold(app, 30, 240).Should().Be("closed");
+
+        SpinWait.SpinUntil(() => _devices.Open == 0, 1000).Should().BeTrue();
+        _devices.Reported.Should().NotContain(e => e.Value != 0);
+        _helper!.Log.Should().NotContain(l => l.Contains("240") || l.Contains("30") || l.Contains("42"));
     }
 
     [LinuxFact]

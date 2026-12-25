@@ -189,6 +189,8 @@ export const deviceControl = {
         helper_missing:
           "Its desktop session needs the lanehop-helper package, which is not installed or not running on the device.",
         no_display: "No display was found on the device.",
+        no_picture:
+          "Another user may be using the device right now. Control returns once the user you connected to is active again.",
         error: "Something went wrong with mouse and keyboard control on the device.",
       },
     },

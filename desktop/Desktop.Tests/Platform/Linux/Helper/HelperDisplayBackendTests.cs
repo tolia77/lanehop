@@ -22,6 +22,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
     private readonly string _directory = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
     private readonly string _socket;
     private readonly FakePictureSource _source = new();
+    private readonly FakeDevices _devices = new();
     private readonly FakeDrawer _drawer = new();
     private readonly LogService _log = TestLog.Create();
     private volatile ReplyStatus _access = ReplyStatus.Ok;
@@ -37,7 +38,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
         Directory.Delete(_directory, recursive: true);
     }
 
-    private void StartHelper() => _helper = new RunningHelper(_socket, _ => _access, _source);
+    private void StartHelper() => _helper = new RunningHelper(_socket, _ => _access, _source, _devices);
 
     private void StopHelper()
     {
@@ -54,7 +55,29 @@ public sealed class HelperDisplayBackendTests : IDisposable
             new HelperDisplayBackendProvider(LinuxSessionKind.Wayland, _socket, _drawer.Start),
         ], _log);
 
-    private string Status => $"{_backend!.ScreenStatus.WireReason ?? "available"}/{_backend.InputStatus.WireReason}";
+    private string Status => $"{_backend!.ScreenStatus.WireReason ?? "available"}/{_backend.InputStatus.WireReason ?? "available"}";
+
+    /// <summary>Screen and input change independently of each other, so each has its own row.</summary>
+    private (ConcurrentQueue<string> Screen, ConcurrentQueue<string> Input) FollowReports()
+    {
+        var reports = (Screen: new ConcurrentQueue<string>(), Input: new ConcurrentQueue<string>());
+        _backend!.StatusChanged += () =>
+        {
+            var parts = Status.Split('/');
+            reports.Screen.Enqueue(parts[0]);
+            reports.Input.Enqueue(parts[1]);
+        };
+        return reports;
+    }
+
+    private void ShouldHaveReported((ConcurrentQueue<string> Screen, ConcurrentQueue<string> Input) reports, params string[] expected)
+    {
+        // The event follows right after the status.
+        bool Ended(ConcurrentQueue<string> r) => r.LastOrDefault() == expected[^1];
+        SpinWait.SpinUntil(() => Ended(reports.Screen) && Ended(reports.Input), Deadline);
+        foreach (var row in new[] { reports.Screen, reports.Input })
+            row.Where((s, i) => i == 0 || row.ElementAt(i - 1) != s).SkipWhile(s => s != expected[0]).Should().Equal(expected);
+    }
 
     private void ShouldBecome(string status)
     {
@@ -74,10 +97,8 @@ public sealed class HelperDisplayBackendTests : IDisposable
 
         StartHelper();
 
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
         backend.Screen.Should().BeSameAs(screen).And.NotBeNull();
-        backend.Invoking(b => b.Mouse.Click()).Should().Throw<DisplayUnavailableException>()
-            .Which.Reason.Should().Be(UnavailableReason.UnsupportedSession);
         backend.Screen!.Capture().Frame.Should().BeEquivalentTo(new { Width = 4, Height = 3 });
     }
 
@@ -86,17 +107,16 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         StartHelper();
         Open();
-        ShouldBecome("available/unsupported_session");
-        var reports = new ConcurrentQueue<string>();
-        _backend!.StatusChanged += () => reports.Enqueue(Status);
+        ShouldBecome("available/available");
+        var reports = FollowReports();
 
         StopHelper();
         ShouldBecome("helper_missing/helper_missing");
 
         _access = ReplyStatus.Ok;
         StartHelper();
-        ShouldBecome("available/unsupported_session");
-        reports.Should().Equal("helper_missing/helper_missing", "available/unsupported_session");
+        ShouldBecome("available/available");
+        ShouldHaveReported(reports, "helper_missing", "available");
     }
 
     [LinuxFact]
@@ -107,10 +127,10 @@ public sealed class HelperDisplayBackendTests : IDisposable
         Open();
 
         Thread.Sleep(3000);
-        Status.Should().Be("no_picture/unsupported_session");
+        Status.Should().Be("no_picture/available");
 
         _source.Status = ReplyStatus.Ok;
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
     }
 
     [LinuxFact]
@@ -118,7 +138,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         StartHelper();
         var backend = Open();
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
 
         _source.Status = ReplyStatus.NoPicture;
         var lost = Stopwatch.StartNew();
@@ -127,12 +147,12 @@ public sealed class HelperDisplayBackendTests : IDisposable
             backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Lost);
             Thread.Sleep(30);
         }
-        Status.Should().Be("no_picture/unsupported_session");
+        Status.Should().Be("no_picture/available");
         lost.ElapsedMilliseconds.Should().BeGreaterThan(1900);
 
         _source.Status = ReplyStatus.Ok;
         backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.New);
-        Status.Should().Be("available/unsupported_session");
+        Status.Should().Be("available/available");
     }
 
     [LinuxFact]
@@ -140,13 +160,13 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         StartHelper();
         Open();
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
 
         _access = ReplyStatus.OtherUser;
-        ShouldBecome("no_picture/unsupported_session");
+        ShouldBecome("no_picture/no_picture");
 
         _access = ReplyStatus.Ok;
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
     }
 
     [LinuxFact]
@@ -156,7 +176,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
         StartHelper();
         Open();
 
-        ShouldBecome("error/unsupported_session");
+        ShouldBecome("error/error");
         _log.Snapshot().Should().ContainSingle(l => l.Contains(HelperPaths.App));
     }
 
@@ -178,14 +198,13 @@ public sealed class HelperDisplayBackendTests : IDisposable
         _access = ReplyStatus.OtherProgram;
         StartHelper();
         Open();
-        var reports = new ConcurrentQueue<string>();
-        _backend!.StatusChanged += () => reports.Enqueue(Status);
+        var reports = FollowReports();
 
-        ShouldBecomeWithAViewer("error/unsupported_session");
+        ShouldBecomeWithAViewer("error/error");
         StopHelper();
         ShouldBecomeWithAViewer("helper_missing/helper_missing");
 
-        reports.Should().Equal("error/unsupported_session", "helper_missing/helper_missing");
+        ShouldHaveReported(reports, "error", "helper_missing");
     }
 
     [LinuxTheory]
@@ -195,12 +214,12 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         StartHelper();
         Open();
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
 
         _access = ReplyStatus.OtherProgram;
 
-        if (viewer) ShouldBecomeWithAViewer("error/unsupported_session");
-        else ShouldBecome("error/unsupported_session");
+        if (viewer) ShouldBecomeWithAViewer("error/error");
+        else ShouldBecome("error/error");
     }
 
     [LinuxFact]
@@ -208,9 +227,9 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         using var answers = new ManualResetEventSlim(true);
         using var helper = new RunningHelper(
-            _socket, _ => { answers.Wait(); return ReplyStatus.Ok; }, _source);
+            _socket, _ => { answers.Wait(); return ReplyStatus.Ok; }, _source, _devices);
         Open();
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
         try
         {
             answers.Reset();
@@ -220,7 +239,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
         {
             answers.Set();
         }
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
         _backend!.Dispose();
     }
 
@@ -231,13 +250,13 @@ public sealed class HelperDisplayBackendTests : IDisposable
         StartHelper();
         var backend = Open();
 
-        ShouldBecome("gpu_unsupported/unsupported_session");
+        ShouldBecome("gpu_unsupported/available");
         for (int i = 0; i < 100; i++) backend.Screen!.Capture();
         _log.Snapshot().Should().ContainSingle(l => l.Contains("no such format"));
         _drawer.Opened.Should().BeLessThan(10, "preparing the card is not repeated for every picture");
 
         _drawer.Fails = false;
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
     }
 
     [LinuxFact]
@@ -247,7 +266,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
         StartHelper();
         Open();
 
-        ShouldBecome("gpu_unsupported/unsupported_session");
+        ShouldBecome("gpu_unsupported/available");
     }
 
     [LinuxFact]
@@ -258,7 +277,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
 
         var capture = Stopwatch.StartNew();
         for (int i = 0; i < 3; i++) backend.Screen!.Capture().Outcome.Should().Be(ScreenCaptureOutcome.Lost);
-        capture.ElapsedMilliseconds.Should().BeLessThan(3000);
+        capture.ElapsedMilliseconds.Should().BeLessThan(3500, "each may wait for the watcher first");
         ShouldBecome("helper_missing/helper_missing");
 
         var closing = Stopwatch.StartNew();
@@ -271,7 +290,7 @@ public sealed class HelperDisplayBackendTests : IDisposable
     {
         StartHelper();
         var backend = Open();
-        ShouldBecome("available/unsupported_session");
+        ShouldBecome("available/available");
         static int Count() => Directory.GetFiles("/proc/self/fd").Length;
 
         int before = Count();

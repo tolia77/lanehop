@@ -89,6 +89,15 @@ public sealed class DisplayNoticeTests : IDisposable
     }
 
     [Fact]
+    public void Input_that_is_away_with_the_picture_gets_no_notice()
+    {
+        var away = CapabilityStatus.Unavailable(UnavailableReason.NoPicture);
+
+        DisplayStatusText.Describe(away, away).Should().BeNull();
+        DisplayStatusText.Describe(CapabilityStatus.Available, away).Should().BeNull();
+    }
+
+    [Fact]
     public void Each_reason_has_its_own_text()
     {
         var texts = new[]

@@ -38,9 +38,59 @@ public class MessagesTests
     }
 
     [Fact]
+    public void Input_arrives_as_it_was_sent()
+    {
+        InputEvent[] events =
+        [
+            InputEvent.Key(30, true), InputEvent.Button(PointerButton.Middle, false), InputEvent.Wheel(-3),
+            InputEvent.Position(0, 65535),
+        ];
+        var message = Messages.InputRequest(events);
+
+        Messages.ReadRequest(message).Should().Be(RequestKind.Input);
+        Messages.ReadInput(message).Should().Equal(events);
+        Messages.ReadInput(Messages.InputRequest()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_largest_input_request_fits_its_limit()
+    {
+        var most = new InputEvent[Messages.MaxEvents];
+        Array.Fill(most, InputEvent.Position(1, 2));
+
+        Messages.InputRequest(most).Length.Should().Be(Messages.MaxRequestSize);
+        FluentActions.Invoking(() => Messages.InputRequest([.. most, most[0]])).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Broken_input_is_refused()
+    {
+        var message = Messages.InputRequest(InputEvent.Key(30, true), InputEvent.Wheel(1));
+        void ShouldBeRefused(byte[] broken) => FluentActions.Invoking(() => Messages.ReadInput(broken))
+            .Should().Throw<InvalidDataException>().Which.Message.Should().NotContain("30");
+
+        for (int length = 4; length < message.Length; length++) ShouldBeRefused(message[..length]);
+        ShouldBeRefused([.. message, 0]);
+        byte[] tooMany = [.. message];
+        tooMany[4] = Messages.MaxEvents + 1;
+        ShouldBeRefused(tooMany);
+        foreach (var e in new InputEvent[]
+        {
+            new((InputEventKind)9, 1, 1), new(InputEventKind.Key, 30, 2), new(InputEventKind.Button, 3, 1),
+            new(InputEventKind.Wheel, 0, InputEvent.MaxClicks + 1), new(InputEventKind.Position, 1, 65536),
+            new(InputEventKind.Position, 1, -1),
+        })
+            ShouldBeRefused(Messages.InputRequest(e));
+    }
+
+    [Fact]
+    public void An_event_does_not_tell_what_it_is() =>
+        $"{InputEvent.Key(30, true)}".Should().Be(nameof(InputEvent));
+
+    [Fact]
     public void Another_version_is_recognized_whatever_follows()
     {
-        byte[] message = [2, 0, 0, 0, 1, 2, 3];
+        byte[] message = [99, 0, 0, 0, 1, 2, 3];
 
         Messages.ReadRequest(message).Should().BeNull();
         Messages.ReadReply(message, []).Status.Should().Be(ReplyStatus.OtherVersion);

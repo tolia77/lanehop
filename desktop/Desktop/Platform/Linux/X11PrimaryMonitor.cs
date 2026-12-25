@@ -52,21 +52,35 @@ internal sealed class X11PrimaryMonitor
         return (ReadMonitors(), new MonitorArea(0, 0, (int)width, (int)height));
     }
 
-    private (MonitorArea, bool)[] ReadMonitors()
-    {
-        if (!_hasMonitorList) return [];
+    private (MonitorArea, bool)[] ReadMonitors() => _hasMonitorList
+        ? ReadList(_display, _rootWindow, info => (AreaOf(info), info.primary != 0))
+        : [];
 
-        var list = X11Interop.XRRGetMonitors(_display, _rootWindow, 1, out int count);
+    /// <summary>All monitors with the names of their connectors. Empty when the X server lists none.</summary>
+    public static (string Name, MonitorArea Area)[] ReadNamed(IntPtr display, IntPtr rootWindow) => HasMonitorList(display)
+        ? ReadList(display, rootWindow, info => (NameOf(display, info.name), AreaOf(info)))
+        : [];
+
+    private static MonitorArea AreaOf(X11Interop.XRRMonitorInfo info) => new(info.x, info.y, info.width, info.height);
+
+    private static string NameOf(IntPtr display, IntPtr atom)
+    {
+        var name = X11Interop.XGetAtomName(display, atom);
+        if (name == IntPtr.Zero) return "";
+        try { return Marshal.PtrToStringUTF8(name) ?? ""; }
+        finally { X11Interop.XFree(name); }
+    }
+
+    private static T[] ReadList<T>(IntPtr display, IntPtr rootWindow, Func<X11Interop.XRRMonitorInfo, T> read)
+    {
+        var list = X11Interop.XRRGetMonitors(display, rootWindow, 1, out int count);
         if (list == IntPtr.Zero) return [];
         try
         {
-            var monitors = new (MonitorArea, bool)[Math.Max(0, count)];
+            var monitors = new T[Math.Max(0, count)];
             int size = Marshal.SizeOf<X11Interop.XRRMonitorInfo>();
             for (int i = 0; i < monitors.Length; i++)
-            {
-                var info = Marshal.PtrToStructure<X11Interop.XRRMonitorInfo>(list + i * size);
-                monitors[i] = (new MonitorArea(info.x, info.y, info.width, info.height), info.primary != 0);
-            }
+                monitors[i] = read(Marshal.PtrToStructure<X11Interop.XRRMonitorInfo>(list + i * size));
             return monitors;
         }
         finally

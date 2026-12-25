@@ -5,8 +5,8 @@ public static class DisplayStatusText
 {
     /// <summary>
     /// The notice to show, or null when both parts work. When both are unavailable, one notice
-    /// covers them, with the screen's reason. A missing picture gets no notice: whoever reads this
-    /// text sees the screen.
+    /// covers them, with the screen's reason. A missing picture gets no notice for either: whoever
+    /// reads this text sees the screen.
     /// </summary>
     public static (string Title, string Reason)? Describe(CapabilityStatus screen, CapabilityStatus input)
     {
@@ -16,7 +16,7 @@ public static class DisplayStatusText
                     ? "This screen can't be viewed remotely"
                     : "This screen can't be viewed or controlled remotely",
                 Explain(screen.Reason));
-        if (!input.IsAvailable)
+        if (!input.IsAvailable && input.Reason != UnavailableReason.NoPicture)
             return ("Remote mouse and keyboard don't work", Explain(input.Reason));
         return null;
     }

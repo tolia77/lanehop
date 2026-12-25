@@ -329,6 +329,10 @@ internal static class X11Interop
     [DllImport(LibX11, CharSet = CharSet.Ansi)]
     public static extern IntPtr XInternAtom(IntPtr display, string name, bool onlyIfExists);
 
+    /// <summary>Free the name with <see cref="XFree"/>.</summary>
+    [DllImport(LibX11)]
+    public static extern IntPtr XGetAtomName(IntPtr display, IntPtr atom);
+
     [DllImport(LibX11)]
     public static extern IntPtr XCreateSimpleWindow(
         IntPtr display, IntPtr parent,

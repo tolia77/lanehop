@@ -24,6 +24,9 @@ internal static unsafe class DrmNative
     [DllImport(Drm)] public static extern void drmModeFreeResources(Resources* resources);
     [DllImport(Drm)] public static extern Output* drmModeGetCrtc(int fd, uint id);
     [DllImport(Drm)] public static extern void drmModeFreeCrtc(Output* output);
+    /// <summary>Answers from what the kernel knows already, without asking the monitor.</summary>
+    [DllImport(Drm)] public static extern Connector* drmModeGetConnectorCurrent(int fd, uint id);
+    [DllImport(Drm)] public static extern void drmModeFreeConnector(Connector* connector);
     [DllImport(Drm)] public static extern PlaneList* drmModeGetPlaneResources(int fd);
     [DllImport(Drm)] public static extern void drmModeFreePlaneResources(PlaneList* planes);
     [DllImport(Drm)] public static extern ObjectProperties* drmModeObjectGetProperties(int fd, uint id, uint type);
@@ -42,6 +45,16 @@ internal static unsafe class DrmNative
         public uint* Buffers;
         public int OutputCount;
         public uint* Outputs;
+        public int ConnectorCount;
+        public uint* Connectors;
+        // The rest is not used.
+    }
+
+    /// <summary>drmModeConnector.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Connector
+    {
+        public uint Id, EncoderId, Type, TypeNumber;
         // The rest is not used.
     }
 

@@ -3,8 +3,8 @@
  * `pill.tooltip.unavailable` for the clipboard.
  */
 const COMMON_REASONS = ["unsupported_session", "no_display", "error"] as const;
-const INPUT_REASONS = [...COMMON_REASONS, "helper_missing"] as const;
-const SCREEN_REASONS = [...INPUT_REASONS, "no_picture", "gpu_unsupported"] as const;
+const INPUT_REASONS = [...COMMON_REASONS, "helper_missing", "no_picture"] as const;
+const SCREEN_REASONS = [...INPUT_REASONS, "gpu_unsupported"] as const;
 const CLIPBOARD_REASONS = [...COMMON_REASONS, "login_screen"] as const;
 
 export type InputReasonKey = (typeof INPUT_REASONS)[number];
@@ -20,7 +20,7 @@ export function inputReasonKey(reason: string | undefined): InputReasonKey {
   return reasonKey(INPUT_REASONS, reason);
 }
 
-/** The screen alone can be without a picture for a while, or on graphics that cannot be read. */
+/** The screen alone can be on graphics that cannot be read. */
 export function screenReasonKey(reason: string | undefined): ScreenReasonKey {
   return reasonKey(SCREEN_REASONS, reason);
 }

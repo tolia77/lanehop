@@ -9,7 +9,7 @@ namespace ScreenHelper;
 /// <summary>One graphics card, opened only to look at what it shows.</summary>
 internal sealed unsafe class DisplayCard : IDisposable
 {
-    private const uint OutputObject = 0xCCCCCCCC, PlaneObject = 0xEEEEEEEE;
+    private const uint OutputObject = 0xCCCCCCCC, PlaneObject = 0xEEEEEEEE, ConnectorObject = 0xC0C0C0C0;
     private const ulong AllPlanes = 2, AtomicProperties = 3, VirtualCursor = 6;
     private const int Attempts = 3;
 
@@ -59,14 +59,15 @@ internal sealed unsafe class DisplayCard : IDisposable
     public bool IsGone => !File.Exists(_path);
 
     /// <summary>Null when the card shows nothing. Throws <see cref="IOException"/> when a buffer cannot be taken.</summary>
-    public Picture? Read()
+    /// <param name="monitorCount">Passed on with the picture.</param>
+    public Picture? Read(int monitorCount)
     {
         for (int attempt = 1; ; attempt++)
         {
             if (LayerSelection.Choose(Outputs(), Planes()) is not { } chosen) return null;
             try
             {
-                return Export(chosen.Output, chosen.Planes);
+                return Export(chosen.Output, chosen.Planes, monitorCount);
             }
             catch (IOException) when (attempt < Attempts)
             {
@@ -81,19 +82,46 @@ internal sealed unsafe class DisplayCard : IDisposable
         _fd = -1;
     }
 
-    private Picture Export(OutputState output, IReadOnlyList<PlaneState> planes)
+    private Picture Export(OutputState output, IReadOnlyList<PlaneState> planes, int monitorCount)
     {
         if (planes.Count > Messages.MaxLayers) throw new IOException($"{planes.Count} layers are too many");
         var layers = new List<Layer>();
+        var picture = new Picture(
+            output.Width, output.Height, _renderNode, MonitorName(output.Id), monitorCount, layers);
         try
         {
             foreach (var plane in planes) layers.Add(Export(plane));
-            return new Picture(output.Width, output.Height, _renderNode, layers);
+            return picture;
         }
         catch
         {
-            new Picture(output.Width, output.Height, _renderNode, layers).Dispose();
+            picture.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>The connector that an output feeds, or empty when there is none.</summary>
+    private string MonitorName(uint outputId)
+    {
+        Resources* resources = drmModeGetResources(_fd);
+        if (resources == null) return "";
+        try
+        {
+            for (int i = 0; i < resources->ConnectorCount; i++)
+            {
+                uint id = resources->Connectors[i];
+                if (Properties(id, ConnectorObject).GetValueOrDefault("CRTC_ID").Value != outputId) continue;
+                Connector* connector = drmModeGetConnectorCurrent(_fd, id);
+                if (connector == null) continue;
+                string name = Monitors.Name(connector->Type, connector->TypeNumber);
+                drmModeFreeConnector(connector);
+                return name;
+            }
+            return "";
+        }
+        finally
+        {
+            drmModeFreeResources(resources);
         }
     }
 

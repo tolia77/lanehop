@@ -14,15 +14,16 @@ internal interface IPictureSource : IDisposable
 
 /// <summary>
 /// Answers requests on the local socket, each connection on its own thread. Every request is checked
-/// again. The graphics card is open only while a permitted caller is connected.
+/// again. The graphics card is open, and the virtual keyboard and mouse exist, only while a permitted
+/// caller is connected.
 /// </summary>
 internal sealed class HelperServer : IDisposable
 {
     /// <summary>The app asks at least once a second, so a longer silence means it is stuck.</summary>
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(1);
 
-    private static readonly TimeSpan LogSpacing = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan DefaultLogSpacing = TimeSpan.FromMinutes(1);
 
     private const int MaxPerUser = 4;
     private const int MaxRefused = 8;
@@ -30,19 +31,28 @@ internal sealed class HelperServer : IDisposable
     private readonly HelperSocket _listener;
     private readonly Func<Caller, ReplyStatus> _check;
     private readonly Func<IPictureSource> _openSource;
+    private readonly Func<(IVirtualDevice Keyboard, IVirtualDevice Pointer)> _openDevices;
+    private readonly HeldKeys _heldKeys = new();
     private readonly Action<string> _log;
+    private readonly TimeSpan _idleTimeout, _logSpacing;
     private readonly object _sync = new();
     private readonly Dictionary<uint, int> _perUser = [];
     private int _refused;
     private readonly Dictionary<string, DateTime> _loggedAt = [];
     private volatile bool _stopping;
 
+    /// <param name="openDevices">Throws <see cref="IOException"/> when there can be none.</param>
     public HelperServer(
-        string socketPath, Func<Caller, ReplyStatus> check, Func<IPictureSource> openSource, Action<string> log)
+        string socketPath, Func<Caller, ReplyStatus> check, Func<IPictureSource> openSource,
+        Func<(IVirtualDevice Keyboard, IVirtualDevice Pointer)> openDevices, Action<string> log,
+        TimeSpan? idleTimeout = null, TimeSpan? logSpacing = null)
     {
         _check = check;
         _openSource = openSource;
+        _openDevices = openDevices;
         _log = log;
+        _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
+        _logSpacing = logSpacing ?? DefaultLogSpacing;
         _listener = HelperSocket.Listen(socketPath);
     }
 
@@ -121,12 +131,35 @@ internal sealed class HelperServer : IDisposable
         else _perUser.Remove(user);
     }
 
+    /// <summary>What one connection has open.</summary>
+    private sealed class Resources
+    {
+        public IPictureSource? Source;
+        public VirtualInput? Input;
+
+        /// <summary>The log says already that there are no virtual devices.</summary>
+        public bool NoInputLogged;
+
+        public void Close()
+        {
+            CloseInput();
+            Source?.Dispose();
+            Source = null;
+        }
+
+        public void CloseInput()
+        {
+            Input?.Dispose();
+            Input = null;
+        }
+    }
+
     private void Serve(HelperSocket connection, uint user, bool refused)
     {
-        IPictureSource? source = null;
+        var resources = new Resources();
         try
         {
-            while (Answer(connection, refused, ref source)) { }
+            while (Answer(connection, refused, resources)) { }
         }
         catch (TimeoutException)
         {
@@ -142,7 +175,7 @@ internal sealed class HelperServer : IDisposable
         }
         finally
         {
-            source?.Dispose();
+            resources.Close();
             connection.Dispose();
             lock (_sync) Count(user, refused, -1);
         }
@@ -150,10 +183,10 @@ internal sealed class HelperServer : IDisposable
 
     /// <summary>Returns false when the connection is over.</summary>
     /// <param name="refused">Another program opened the connection, so nobody is served on it.</param>
-    private bool Answer(HelperSocket connection, bool refused, ref IPictureSource? source)
+    private bool Answer(HelperSocket connection, bool refused, Resources resources)
     {
-        Span<byte> buffer = stackalloc byte[64];
-        var received = connection.Receive(buffer, refused ? SendTimeout : IdleTimeout);
+        Span<byte> buffer = stackalloc byte[Messages.MaxRequestSize];
+        var received = connection.Receive(buffer, refused ? SendTimeout : _idleTimeout);
         foreach (int descriptor in received.Descriptors) HelperSocket.CloseDescriptor(descriptor);
         if (received.IsClosed) return false;
 
@@ -170,8 +203,7 @@ internal sealed class HelperServer : IDisposable
         if (access != ReplyStatus.Ok)
         {
             Log($"refused user {sender.Uid}: {access}");
-            source?.Dispose();
-            source = null;
+            resources.Close();
             Reply(connection, access);
             return access != ReplyStatus.OtherProgram;
         }
@@ -181,12 +213,18 @@ internal sealed class HelperServer : IDisposable
             return true;
         }
 
-        if (source == null)
+        if (request == RequestKind.Input)
         {
-            source = _openSource();
+            Reply(connection, PassOn(Messages.ReadInput(buffer[..received.Length]), resources));
+            return true;
+        }
+
+        if (resources.Source == null)
+        {
+            resources.Source = _openSource();
             Log($"serving user {sender.Uid}");
         }
-        var (status, picture) = source.Read();
+        var (status, picture) = resources.Source.Read();
         using (picture)
         {
             // The user may have been switched while the buffers were taken.
@@ -202,6 +240,26 @@ internal sealed class HelperServer : IDisposable
         }
     }
 
+    /// <summary>Presses nothing when one of the events cannot be used at all.</summary>
+    private ReplyStatus PassOn(InputEvent[] events, Resources resources)
+    {
+        VirtualInput.Check(events);
+        try
+        {
+            resources.Input ??= new VirtualInput(_openDevices(), _heldKeys);
+            resources.NoInputLogged = false;
+            return resources.Input.Apply(events) ? ReplyStatus.Ok : ReplyStatus.ReservedKeys;
+        }
+        catch (IOException ex)
+        {
+            // The app asks again and again.
+            if (!resources.NoInputLogged) Log($"no virtual keyboard and mouse: {ex.Message}");
+            resources.NoInputLogged = true;
+            resources.CloseInput();
+            return ReplyStatus.NoInputDevice;
+        }
+    }
+
     private static void Reply(HelperSocket connection, ReplyStatus status) =>
         connection.Send(Messages.Reply(status), [], SendTimeout);
 
@@ -211,7 +269,7 @@ internal sealed class HelperServer : IDisposable
         var now = DateTime.UtcNow;
         lock (_sync)
         {
-            if (_loggedAt.TryGetValue(line, out var last) && now >= last && now - last < LogSpacing) return;
+            if (_loggedAt.TryGetValue(line, out var last) && now >= last && now - last < _logSpacing) return;
             _loggedAt[line] = now;
         }
         _log(line);

@@ -1,9 +1,10 @@
 [Unit]
 Description=Lanehop screen helper
 Documentation=https://port3003.kokhan.me
-# DeviceAllow below is worked out when the service starts, and needs the graphics driver's name by then.
-Wants=modprobe@drm.service
-After=modprobe@drm.service
+# DeviceAllow below is worked out when the service starts, and needs the graphics driver's name and
+# /dev/uinput by then.
+Wants=modprobe@drm.service modprobe@uinput.service
+After=modprobe@drm.service modprobe@uinput.service
 
 [Service]
 ExecStart=/usr/libexec/lanehop-helper
@@ -25,6 +26,8 @@ IPAddressDeny=any
 
 DevicePolicy=closed
 DeviceAllow=char-drm rw
+# Creates the virtual keyboard and mouse.
+DeviceAllow=/dev/uinput w
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using Desktop.Services.Display;
 using HelperProtocol;
@@ -25,8 +26,13 @@ internal sealed class HelperClient(string socketPath) : IDisposable
     /// Null when the helper does not answer. The caller disposes the picture, which only
     /// <see cref="ReplyStatus.Ok"/> carries.
     /// </summary>
-    public (ReplyStatus Status, Picture? Picture)? Ask(RequestKind kind)
+    public (ReplyStatus Status, Picture? Picture)? Ask(RequestKind kind) => Ask(Messages.Request(kind), ReplyTimeout);
+
+    /// <inheritdoc cref="Ask(RequestKind)"/>
+    /// <param name="timeout">For the whole exchange.</param>
+    public (ReplyStatus Status, Picture? Picture)? Ask(byte[] request, TimeSpan timeout)
     {
+        long started = Stopwatch.GetTimestamp();
         if (_socket == null)
         {
             // A refusal stands until the next attempt; without one the helper is not there.
@@ -36,8 +42,9 @@ internal sealed class HelperClient(string socketPath) : IDisposable
         try
         {
             _socket ??= HelperSocket.Connect(socketPath);
-            _socket.Send(Messages.Request(kind), [], ReplyTimeout);
-            var received = _socket.Receive(_buffer, ReplyTimeout);
+            _socket.Send(request, [], timeout);
+            var left = timeout - Stopwatch.GetElapsedTime(started);
+            var received = _socket.Receive(_buffer, left > TimeSpan.Zero ? left : TimeSpan.Zero);
             var answer = Read(received);
             // The helper hangs up after these two.
             if (answer is { Status: ReplyStatus.OtherProgram or ReplyStatus.OtherVersion }) _refusal = answer.Value.Status;
@@ -68,7 +75,8 @@ internal sealed class HelperClient(string socketPath) : IDisposable
         }
     }
 
-    private void Disconnect()
+    /// <summary>The helper releases everything that this connection holds.</summary>
+    public void Disconnect()
     {
         _socket?.Dispose();
         _socket = null;

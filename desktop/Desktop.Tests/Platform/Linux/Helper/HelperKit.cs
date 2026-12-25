@@ -56,6 +56,8 @@ internal sealed class FakePictureSource : IPictureSource
     private int _open, _reads;
 
     public volatile ReplyStatus Status = ReplyStatus.Ok;
+    public volatile string Monitor = "eDP-1";
+    public volatile int MonitorCount = 1;
     public int Open => Volatile.Read(ref _open);
     public int Reads => Volatile.Read(ref _reads);
 
@@ -71,7 +73,7 @@ internal sealed class FakePictureSource : IPictureSource
         if (Status != ReplyStatus.Ok) return (Status, null);
         using var file = File.OpenHandle(_file);
         int descriptor = dup((int)file.DangerousGetHandle());
-        return (ReplyStatus.Ok, Pictures.With(descriptor));
+        return (ReplyStatus.Ok, Pictures.With(descriptor) with { Monitor = Monitor, MonitorCount = MonitorCount });
     }
 
     void IDisposable.Dispose() => Interlocked.Decrement(ref _open);
@@ -79,9 +81,83 @@ internal sealed class FakePictureSource : IPictureSource
     [DllImport("libc")] private static extern int dup(int fd);
 }
 
+/// <summary>
+/// Stands in for the kernel: hands out a virtual keyboard and mouse, writes down what they report,
+/// and releases what they hold when they are closed.
+/// </summary>
+internal sealed class FakeDevices
+{
+    private readonly object _sync = new();
+    private readonly List<DeviceEvent> _reported = [];
+    private readonly HashSet<ushort> _held = [];
+    private int _open, _opened;
+
+    /// <summary>The kernel refuses new devices, and the open ones stop working.</summary>
+    public volatile bool Fail;
+
+    /// <summary>How many exist now.</summary>
+    public int Open => Volatile.Read(ref _open);
+    public int Opened => Volatile.Read(ref _opened);
+
+    public DeviceEvent[] Reported { get { lock (_sync) return [.. _reported]; } }
+    public ushort[] Held { get { lock (_sync) return [.. _held.Order()]; } }
+
+    /// <summary>The places the pointer went to.</summary>
+    public (int X, int Y)[] Places =>
+        [.. Reported.Where(e => e.Type == VirtualInput.AbsoluteType).Chunk(2).Select(p => (p[0].Value, p[1].Value))];
+
+    public void Forget() { lock (_sync) _reported.Clear(); }
+
+    public (IVirtualDevice Keyboard, IVirtualDevice Pointer) Start()
+    {
+        if (Fail) throw new IOException("opening the device failed");
+        return (new Device(this), new Device(this));
+    }
+
+    private sealed class Device : IVirtualDevice
+    {
+        private readonly FakeDevices _owner;
+        private readonly HashSet<ushort> _held = [];
+
+        public Device(FakeDevices owner)
+        {
+            _owner = owner;
+            Interlocked.Increment(ref owner._open);
+            Interlocked.Increment(ref owner._opened);
+        }
+
+        public void Report(params ReadOnlySpan<DeviceEvent> changes)
+        {
+            if (_owner.Fail) throw new IOException("the device is gone");
+            lock (_owner._sync)
+                foreach (var change in changes)
+                {
+                    _owner._reported.Add(change);
+                    if (change.Type != VirtualInput.KeyType) continue;
+                    if (change.Value == 0)
+                    {
+                        _held.Remove(change.Code);
+                        _owner._held.Remove(change.Code);
+                    }
+                    else
+                    {
+                        _held.Add(change.Code);
+                        _owner._held.Add(change.Code);
+                    }
+                }
+        }
+
+        public void Dispose()
+        {
+            lock (_owner._sync) _owner._held.ExceptWith(_held);
+            Interlocked.Decrement(ref _owner._open);
+        }
+    }
+}
+
 internal static class Pictures
 {
-    public static Picture With(params int[] descriptors) => new(4, 3, 128, [.. descriptors.Select((d, i) => new Layer(
+    public static Picture With(params int[] descriptors) => new(4, 3, 128, "eDP-1", 1, [.. descriptors.Select((d, i) => new Layer(
         64, 64, 0x34325241, 0x0200_0000_0000_0001,
         new SourceArea(0, 0, 64 << 16, 64 << 16), new TargetArea(-5 + i, 7, 64, 64), 40000, LayerBlend.Coverage,
         [new BufferPlane(d, 16, 256)]))]);
@@ -119,9 +195,12 @@ internal sealed class RunningHelper : IDisposable
     private readonly HelperServer _server;
     private readonly Thread _thread;
 
-    public RunningHelper(string socketPath, Func<Caller, ReplyStatus> check, FakePictureSource source)
+    public RunningHelper(
+        string socketPath, Func<Caller, ReplyStatus> check, FakePictureSource source, FakeDevices? devices = null,
+        TimeSpan? idleTimeout = null, TimeSpan? logSpacing = null)
     {
-        _server = new HelperServer(socketPath, check, source.Start, Log.Enqueue);
+        _server = new HelperServer(
+            socketPath, check, source.Start, (devices ?? new FakeDevices()).Start, Log.Enqueue, idleTimeout, logSpacing);
         _thread = new Thread(_server.Run) { IsBackground = true };
         _thread.Start();
     }

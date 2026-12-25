@@ -15,6 +15,11 @@ internal interface ILayerDrawer : IDisposable
     ScreenFrame Draw(Picture picture, ScreenFrame? recycled);
 }
 
+/// <summary>What the last picture said about its monitor.</summary>
+/// <param name="Monitor">Name of its connector, empty when that is not known.</param>
+/// <param name="MonitorCount">How many monitors the desktop uses.</param>
+internal sealed record ShownPicture(int Width, int Height, string Monitor, int MonitorCount);
+
 /// <summary>
 /// Takes pictures with the help of the root service. Always answers with a new picture, because the
 /// same buffer can hold another one.
@@ -33,6 +38,7 @@ internal sealed class HelperScreen : IScreenCaptureService
     private uint _drawerNode;
     private string? _lastProblem;
     private long _lastCaptureMs;
+    private volatile ShownPicture? _shown;
     private bool _disposed;
 
     /// <param name="openDrawer">Prepares the graphics card with the given render node.</param>
@@ -45,6 +51,9 @@ internal sealed class HelperScreen : IScreenCaptureService
 
     /// <summary><see cref="Environment.TickCount64"/> at the end of the last capture; 0 before the first.</summary>
     public long LastCaptureMs => Interlocked.Read(ref _lastCaptureMs);
+
+    /// <summary>The last picture, also while there is none now. Null before the first.</summary>
+    public ShownPicture? Shown => _shown;
 
     /// <summary>Whether the helper is there and would answer. Takes no picture.</summary>
     public bool IsServed()
@@ -77,6 +86,8 @@ internal sealed class HelperScreen : IScreenCaptureService
             switch (status)
             {
                 case ReplyStatus.Ok when picture != null:
+                    var shown = new ShownPicture(picture.Width, picture.Height, picture.Monitor, picture.MonitorCount);
+                    if (_shown != shown) _shown = shown;
                     return Draw(picture, recycled);
                 // Another user is in front of the screen, so there is nothing of this one to see.
                 case ReplyStatus.NoPicture or ReplyStatus.OtherUser:

@@ -101,7 +101,7 @@ public sealed class GpuLayerDrawerTests
 
     private static ScreenFrame Draw(params Layer[] layers)
     {
-        using var picture = new Picture(Width, Height, TestBuffers.RenderNode, layers);
+        using var picture = new Picture(Width, Height, TestBuffers.RenderNode, "eDP-1", 1, layers);
         using var drawer = new GpuLayerDrawer(TestBuffers.RenderNode);
         // Captures run on changing threads.
         var first = Task.Run(() => drawer.Draw(picture, null)).Result;

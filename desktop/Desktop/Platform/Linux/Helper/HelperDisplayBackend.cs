@@ -8,8 +8,8 @@ using Desktop.Services.Video;
 namespace Desktop.Platform.Linux.Helper;
 
 /// <summary>
-/// The screen through the root service of the optional helper package. The service can come and go
-/// while the app runs, so the backend keeps trying. Mouse and keyboard are not supported yet.
+/// Screen, mouse and keyboard through the root service of the optional helper package. The service
+/// can come and go while the app runs, so the backend keeps trying.
 /// </summary>
 internal sealed class HelperDisplayBackend : IDisplayBackend
 {
@@ -18,20 +18,25 @@ internal sealed class HelperDisplayBackend : IDisplayBackend
 
     private readonly HelperScreen _source;
     private readonly WatchedScreen _screen;
+    private readonly HelperInput _input;
     private readonly LogService _log;
     private readonly ManualResetEventSlim _stop = new();
     private readonly Thread _watcher;
     private bool _disposed;
 
-    public HelperDisplayBackend(string name, HelperScreen source, bool helperSeen, LogService log)
+    public HelperDisplayBackend(
+        string name, HelperScreen source, HelperClient inputClient, FindMonitor findMonitor, bool helperSeen,
+        LogService log)
     {
         Name = name;
         _source = source;
         _log = log;
-        _screen = new WatchedScreen(source, power: null, log, unavailableUntilSeen:
-            helperSeen ? UnavailableReason.NoPicture : UnavailableReason.HelperMissing);
-        Keyboard = new UnavailableKeyboardService(() => InputStatus);
-        Mouse = new UnavailableMouseService(() => InputStatus);
+        var untilSeen = helperSeen ? UnavailableReason.NoPicture : UnavailableReason.HelperMissing;
+        _screen = new WatchedScreen(source, power: null, log, unavailableUntilSeen: untilSeen);
+        _input = new HelperInput(inputClient, untilSeen, log);
+        Keyboard = new HelperKeyboardService(_input, log);
+        Mouse = new HelperMouseService(
+            _input, () => source.Shown, () => _screen.Status.Reason == UnavailableReason.NoPicture, findMonitor);
         _watcher = new Thread(Watch) { IsBackground = true, Name = "screen helper watcher" };
         _watcher.Start();
     }
@@ -39,18 +44,22 @@ internal sealed class HelperDisplayBackend : IDisplayBackend
     public string Name { get; }
     public CapabilityStatus ScreenStatus => _screen.Status;
 
-    /// <summary>Follows from the screen's status, so both always change together.</summary>
-    public CapabilityStatus InputStatus => CapabilityStatus.Unavailable(
-        _screen.Status.Reason == UnavailableReason.HelperMissing
-            ? UnavailableReason.HelperMissing
-            : UnavailableReason.UnsupportedSession);
+    public CapabilityStatus InputStatus => _input.Status;
 
     public bool MayRecover => true;
 
     public event Action? StatusChanged
     {
-        add => _screen.StatusChanged += value;
-        remove => _screen.StatusChanged -= value;
+        add
+        {
+            _screen.StatusChanged += value;
+            _input.StatusChanged += value;
+        }
+        remove
+        {
+            _screen.StatusChanged -= value;
+            _input.StatusChanged -= value;
+        }
     }
 
     public IScreenCaptureService Screen => _screen;
@@ -90,6 +99,7 @@ internal sealed class HelperDisplayBackend : IDisplayBackend
         if (_disposed) return;
         _disposed = true;
         _stop.Set();
+        _input.Dispose();
         // Every step of the watcher ends within the helper's reply timeout.
         if (_watcher.Join(TimeSpan.FromSeconds(3))) _stop.Dispose();
         _screen.Dispose();
