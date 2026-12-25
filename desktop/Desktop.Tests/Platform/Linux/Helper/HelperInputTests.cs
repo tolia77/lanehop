@@ -22,6 +22,7 @@ public sealed class HelperInputTests : IDisposable
 
     private readonly string _directory = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
     private readonly string _socket;
+    private readonly string _desktopSocket;
     private readonly FakePictureSource _source = new();
     private readonly FakeDevices _devices = new();
     private readonly LogService _log = TestLog.Create();
@@ -33,7 +34,11 @@ public sealed class HelperInputTests : IDisposable
     private RunningHelper? _helper;
     private IDisplayBackend? _backend;
 
-    public HelperInputTests() => _socket = Path.Combine(_directory, "helper.sock");
+    public HelperInputTests()
+    {
+        _socket = Path.Combine(_directory, "helper.sock");
+        _desktopSocket = Path.Combine(_directory, "wayland-0");
+    }
 
     public void Dispose()
     {
@@ -56,7 +61,8 @@ public sealed class HelperInputTests : IDisposable
     {
         _backend = new HelperDisplayBackendProvider(
             LinuxSessionKind.Wayland, _socket, new FakeDrawer().Start,
-            name => _monitors.TryGetValue(name, out var place) ? place : null).Open(_log);
+            name => _monitors.TryGetValue(name, out var place) ? place : null, _desktopSocket,
+            connectX11: () => null).Open(_log);
         InputShouldBecome("available");
         if (_source.Status == ReplyStatus.Ok)
             SpinWait.SpinUntil(() => _backend.ScreenStatus.IsAvailable, 5000).Should().BeTrue();
@@ -190,14 +196,62 @@ public sealed class HelperInputTests : IDisposable
         _helper!.Log.Should().OnlyContain(l => l == "ready" || l.StartsWith("serving user"));
     }
 
-    [LinuxFact]
-    public void Typing_text_answers_with_an_error()
+    /// <summary>Neither the text nor one of its characters or their numbers.</summary>
+    private void LogShouldNotTell(string text)
     {
+        var secrets = text.SelectMany(c => new[] { $"{c}", $"{0x01000000 + c}", $"{0x01000000 + c:x}" }).ToArray();
+        _log.Snapshot().Should().NotContain(l => secrets.Any(s => l.Contains(s, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [LinuxFact]
+    public void Text_is_typed_by_the_desktop_and_reaches_neither_the_helper_nor_a_log()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket);
         StartHelper();
         var backend = Open();
 
-        backend.Invoking(b => b.Keyboard.TypeText("a")).Should().Throw<DisplayUnavailableException>();
+        backend.Keyboard.TypeText("Привіт");
+
+        desktop.Typed.Should().Be("Привіт");
+        desktop.Problems.Should().BeEmpty();
         _devices.Reported.Should().BeEmpty();
+        LogShouldNotTell("Привіт");
+    }
+
+    [LinuxFact]
+    public void A_desktop_that_cannot_type_refuses_text_but_not_keys()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket) { TypingVersion = null };
+        StartHelper();
+        var backend = Open();
+
+        backend.Invoking(b => b.Keyboard.TypeText("Привіт")).Should().Throw<DisplayUnavailableException>()
+            .Which.Reason.Should().Be(UnavailableReason.UnsupportedSession);
+        LogShouldNotTell("Привіт");
+
+        InputStatus.Should().Be("available");
+        backend.Keyboard.KeyDown(VkC);
+        _devices.Held.Should().Equal(C);
+    }
+
+    [LinuxFact]
+    public void Text_is_refused_while_input_is_unavailable()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket);
+        StartHelper();
+        var backend = Open();
+
+        _access = ReplyStatus.OtherUser;
+        InputShouldBecome("no_picture", 1000);
+        backend.Invoking(b => b.Keyboard.TypeText("Привіт")).Should().Throw<DisplayUnavailableException>()
+            .Which.Reason.Should().Be(UnavailableReason.NoPicture);
+
+        _hangs = true;
+        InputShouldBecome("helper_missing");
+        backend.Invoking(b => b.Keyboard.TypeText("Привіт")).Should().Throw<DisplayUnavailableException>()
+            .Which.Reason.Should().Be(UnavailableReason.HelperMissing);
+        desktop.Connections.Should().Be(0);
+        LogShouldNotTell("Привіт");
     }
 
     [LinuxTheory]

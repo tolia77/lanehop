@@ -1,13 +1,15 @@
 using System.Threading;
 using Desktop.Services;
-using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
 using HelperProtocol;
 
 namespace Desktop.Platform.Linux.Helper;
 
-/// <summary>Keys through the root helper's virtual keyboard. The device's layout decides the characters.</summary>
-internal sealed class HelperKeyboardService(HelperInput input, LogService log) : IKeyboardService
+/// <summary>
+/// Keys through the root helper's virtual keyboard, where the device's layout decides the
+/// characters. Text goes to the desktop instead and never reaches the helper.
+/// </summary>
+internal sealed class HelperKeyboardService(HelperInput input, DesktopTypist typist, LogService log) : IKeyboardService
 {
     public void KeyDown(ushort vk) => Send(vk, pressed: true);
 
@@ -20,8 +22,11 @@ internal sealed class HelperKeyboardService(HelperInput input, LogService log) :
         KeyUp(vk);
     }
 
-    public void TypeText(string text) => throw new DisplayUnavailableException(
-        UnavailableReason.UnsupportedSession, "Typing text is not supported in this device's desktop session yet.");
+    public void TypeText(string text)
+    {
+        input.RequireAvailable();
+        typist.Type(text, input.RequireAvailable);
+    }
 
     private void Send(ushort vk, bool pressed)
     {

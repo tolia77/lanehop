@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
@@ -152,10 +153,18 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
     {
         if (_spareKeycode != -1) return _spareKeycode;
 
-        _spareKeycode = 0;
-        X11Interop.XDisplayKeycodes(_display, out int minKc, out int maxKc);
-        IntPtr mapPtr = X11Interop.XGetKeyboardMapping(_display, (byte)minKc, maxKc - minKc + 1, out int perKc);
-        if (mapPtr == IntPtr.Zero) return _spareKeycode;
+        var empty = FindEmptyKeycodes(_display);
+        _spareKeycode = empty.Count > 0 ? empty[0] : 0;
+        return _spareKeycode;
+    }
+
+    /// <summary>All keycodes with no keysyms bound, highest first.</summary>
+    internal static List<int> FindEmptyKeycodes(IntPtr display)
+    {
+        var found = new List<int>();
+        X11Interop.XDisplayKeycodes(display, out int minKc, out int maxKc);
+        IntPtr mapPtr = X11Interop.XGetKeyboardMapping(display, (byte)minKc, maxKc - minKc + 1, out int perKc);
+        if (mapPtr == IntPtr.Zero) return found;
 
         try
         {
@@ -171,11 +180,7 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
                         break;
                     }
                 }
-                if (empty)
-                {
-                    _spareKeycode = kc;
-                    break;
-                }
+                if (empty) found.Add(kc);
             }
         }
         finally
@@ -183,7 +188,7 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
             X11Interop.XFree(mapPtr);
         }
 
-        return _spareKeycode;
+        return found;
     }
 
     public void Dispose()

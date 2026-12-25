@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `b916634329aa49422b43c3f043b430529ee08fedad9d31c5b0bc8e4ed75c2320` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `0d8ce52d9213d54c4cbd28ddccb343042d447399ca8988f21655426a29ab8c29` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `7d42e02fd5fb9e65d7f715bc61a589fbba1df45be68ac5eabda624d72a7f8351` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `d09c99a24ea0b74f1d228855691ac29262fab700c72eaf0cb3fab1846140f874` |
-| `dist/lanehop-linux-x64.tar.gz` | `5924afd952ba890a5031c65c2313ebcb4c0c5aa46d186d9f9aa8822babfffea7` |
+| `dist/lanehop_1.0.0_amd64.deb` | `abad9bf35e465e4447a39d0e6a1f12d0f02c228c6b0e376e3b3fb0074f7d6b0f` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `b79507cf7c172dece82b64411b52a4198900398e84f92385dccdd695e8b6315e` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `e753b350d8c03db2475ef1eb58aec0cb5dd7b70f563a25e8aaff9a24bd3df4d2` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `41531fa59d90afb5ce5fe4d06de6b2f593929d52f8c00a833b6969515a92d656` |
+| `dist/lanehop-linux-x64.tar.gz` | `b18bd42ff44845028dc208a0543e3e134f0be3486ca3ecf6cf7c8b208eb236d5` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -254,7 +254,8 @@ What to know:
   same version.
 - It accepts a fixed list of keys, three mouse buttons, the wheel and pointer positions, and logs none of
   them. Alt+PrintScreen and Ctrl+Alt+F1 to F12 are refused, because they control the system itself.
-- Typing text from a phone or in another language does not work on Wayland yet.
+- Text from a phone's keyboard or the "Type text" box is typed by the desktop itself, in any language and on
+  any keyboard layout. This works on KDE Plasma 6.5 and later; other Wayland desktops answer with an error.
 - With several monitors, the first active one is shown, and the mouse works on that one.
 - Control needs the kernel's `uinput` module, which the service loads. Without it the picture works, and
   the log says `no virtual keyboard and mouse`.

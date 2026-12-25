@@ -25,8 +25,8 @@ internal sealed class HelperDisplayBackend : IDisplayBackend
     private bool _disposed;
 
     public HelperDisplayBackend(
-        string name, HelperScreen source, HelperClient inputClient, FindMonitor findMonitor, bool helperSeen,
-        LogService log)
+        string name, HelperScreen source, HelperClient inputClient, FindMonitor findMonitor,
+        DesktopTypist typist, bool helperSeen, LogService log)
     {
         Name = name;
         _source = source;
@@ -34,7 +34,7 @@ internal sealed class HelperDisplayBackend : IDisplayBackend
         var untilSeen = helperSeen ? UnavailableReason.NoPicture : UnavailableReason.HelperMissing;
         _screen = new WatchedScreen(source, power: null, log, unavailableUntilSeen: untilSeen);
         _input = new HelperInput(inputClient, untilSeen, log);
-        Keyboard = new HelperKeyboardService(_input, log);
+        Keyboard = new HelperKeyboardService(_input, typist, log);
         Mouse = new HelperMouseService(
             _input, () => source.Shown, () => _screen.Status.Reason == UnavailableReason.NoPicture, findMonitor);
         _watcher = new Thread(Watch) { IsBackground = true, Name = "screen helper watcher" };
