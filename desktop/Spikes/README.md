@@ -137,3 +137,10 @@ writing `09-SPIKE-FINDINGS.md`.
 
 (Let Chrome run ~35 s for Spike B, ~18 s for Spike C, then kill the
 background jobs.)
+
+## SpikeSharing
+
+Not about SIPSorcery: it tries the desktop environment's own screen sharing on Linux (the RemoteDesktop and
+ScreenCast portals, pictures over PipeWire). `check` opens no dialog. `tour` opens the permission dialog, which
+a person at the device has to answer, and measures speed, a stored permission, a locked and a blanked screen,
+and a key held while the program is killed. Start it in a terminal on the device itself.
