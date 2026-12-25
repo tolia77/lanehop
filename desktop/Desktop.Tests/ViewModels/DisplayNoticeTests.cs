@@ -106,11 +106,37 @@ public sealed class DisplayNoticeTests : IDisposable
                 UnavailableReason.NoDisplay,
                 UnavailableReason.HelperMissing,
                 UnavailableReason.GpuUnsupported,
+                UnavailableReason.PermissionRequired,
                 UnavailableReason.Error,
             }
             .Select(r => DisplayStatusText.Describe(CapabilityStatus.Unavailable(r), CapabilityStatus.Available)!.Value.Reason);
 
         texts.Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.PermissionRequired, UnavailableReason.PermissionRequired, true, true)]
+    [InlineData(UnavailableReason.None, UnavailableReason.PermissionRequired, true, true)]
+    [InlineData(UnavailableReason.PermissionRequired, UnavailableReason.PermissionRequired, false, false)]
+    [InlineData(UnavailableReason.HelperMissing, UnavailableReason.HelperMissing, true, false)]
+    public void The_button_is_there_only_while_a_permission_is_missing(
+        UnavailableReason screen, UnavailableReason input, bool canRequest, bool shown)
+    {
+        static CapabilityStatus Status(UnavailableReason reason) =>
+            reason == UnavailableReason.None ? CapabilityStatus.Available : CapabilityStatus.Unavailable(reason);
+        var display = new ChangingDisplay { CanRequestPermission = canRequest };
+        using var dashboard = Dashboard(display);
+        dashboard.CanRequestPermission.Should().BeFalse();
+
+        display.Change(Status(screen), Status(input));
+        dashboard.HasDisplayNotice.Should().BeTrue();
+        dashboard.CanRequestPermission.Should().Be(shown);
+
+        dashboard.RequestPermissionCommand.Execute(null);
+        display.PermissionRequests.Should().Be(1);
+
+        display.Change(CapabilityStatus.Available, CapabilityStatus.Available);
+        dashboard.CanRequestPermission.Should().BeFalse();
     }
 
     [Fact]

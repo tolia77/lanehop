@@ -3,7 +3,12 @@
  * `pill.tooltip.unavailable` for the clipboard.
  */
 const COMMON_REASONS = ["unsupported_session", "no_display", "error"] as const;
-const INPUT_REASONS = [...COMMON_REASONS, "helper_missing", "no_picture"] as const;
+const INPUT_REASONS = [
+  ...COMMON_REASONS,
+  "helper_missing",
+  "permission_required",
+  "no_picture",
+] as const;
 const SCREEN_REASONS = [...INPUT_REASONS, "gpu_unsupported"] as const;
 const CLIPBOARD_REASONS = [...COMMON_REASONS, "login_screen"] as const;
 

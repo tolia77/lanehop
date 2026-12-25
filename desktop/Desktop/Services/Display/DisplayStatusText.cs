@@ -29,6 +29,9 @@ public static class DisplayStatusText
             "This desktop session needs the lanehop-helper package. It is not installed or not running.",
         UnavailableReason.GpuUnsupported =>
             "The picture can't be read on this graphics card, or its graphics libraries are missing.",
+        UnavailableReason.PermissionRequired =>
+            "Screen sharing and remote control have to be allowed on this computer once. "
+            + "With the lanehop-helper package installed, no permission is needed.",
         UnavailableReason.NoDisplay => "No display was found on this computer.",
         _ => "Something went wrong while starting it. The logs have the details.",
     };

@@ -131,6 +131,7 @@ find "$STAGING_DIR/usr" "$HELPER_STAGING_DIR/usr" -maxdepth 3 -type d | sort | s
 mkdir -p "$DIST_DIR"
 
 # --- Step 6: fpm .deb ---
+# PipeWire is only recommended: the app loads it when it has to use the desktop's own screen sharing.
 echo ""
 echo "=== Building .deb ==="
 fpm -s dir -t deb \
@@ -145,6 +146,7 @@ fpm -s dir -t deb \
   --depends "libice6" \
   --depends "libsm6" \
   --depends "libfontconfig1" \
+  --deb-recommends "libpipewire-0.3-0t64 | libpipewire-0.3-0" \
   --after-install "$INSTALLER_LINUX/postinstall.sh" \
   --package "$DIST_DIR/" \
   -C "$STAGING_DIR" \
@@ -167,6 +169,7 @@ fpm -s dir -t rpm \
   --depends "libICE.so.6()(64bit)" \
   --depends "libSM.so.6()(64bit)" \
   --depends "libfontconfig.so.1()(64bit)" \
+  --rpm-tag "Recommends: libpipewire-0.3.so.0()(64bit)" \
   --after-install "$INSTALLER_LINUX/postinstall.sh" \
   --package "$DIST_DIR/" \
   -C "$STAGING_DIR" \

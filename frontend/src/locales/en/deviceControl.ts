@@ -175,6 +175,8 @@ export const deviceControl = {
           "Its desktop session needs the lanehop-helper package, which is not installed or not running on the device.",
         gpu_unsupported:
           "The picture can't be read on its graphics card, or graphics libraries are missing there.",
+        permission_required:
+          "Someone at the device has to allow screen sharing there. Installing the lanehop-helper package on it makes this unnecessary.",
         no_display: "No display was found on the device.",
         no_picture:
           "Its monitor may be asleep, switched off or disconnected, or the device may be showing a sign-in or permission prompt.",
@@ -188,6 +190,8 @@ export const deviceControl = {
           "They are not supported in the device's current desktop session yet.",
         helper_missing:
           "Its desktop session needs the lanehop-helper package, which is not installed or not running on the device.",
+        permission_required:
+          "Someone at the device has to allow remote control there. Installing the lanehop-helper package on it makes this unnecessary.",
         no_display: "No display was found on the device.",
         no_picture:
           "Another user may be using the device right now. Control returns once the user you connected to is active again.",

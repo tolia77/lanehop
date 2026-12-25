@@ -1,3 +1,5 @@
+using HelperProtocol;
+
 namespace ScreenHelper;
 
 /// <summary>
@@ -16,7 +18,7 @@ internal sealed class HeldKeys
         lock (_sync)
         {
             if (_held.Contains((owner, key))) return true;
-            if (KeyList.IsReserved(_held.Select(h => h.Key).Append(key).ToHashSet())) return false;
+            if (ReservedKeys.Contains(_held.Select(h => h.Key).Append(key).ToHashSet())) return false;
             _held.Add((owner, key));
             press();
             return true;

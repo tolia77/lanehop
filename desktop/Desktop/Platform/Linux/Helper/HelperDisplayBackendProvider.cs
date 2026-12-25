@@ -39,7 +39,10 @@ internal sealed class HelperDisplayBackendProvider : IDisplayBackendProvider
         new HelperScreen(new HelperClient(_socketPath), _openDrawer, log),
         new HelperClient(_socketPath),
         _findMonitor ?? new DesktopMonitors(log).Find,
-        new DesktopTypist(_desktopSocketPath, new X11SpareKeys(_connectX11)),
+        CreateTypist(),
         helperSeen: File.Exists(_socketPath),
         log);
+
+    /// <summary>Typing goes to the desktop, so it works without the helper as well.</summary>
+    public DesktopTypist CreateTypist() => new(_desktopSocketPath, new X11SpareKeys(_connectX11));
 }

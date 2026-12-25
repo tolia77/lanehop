@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Desktop.Platform.Linux;
-using Desktop.Platform.Linux.Helper;
 using Desktop.Platform.Windows;
 using Desktop.Services.Display;
 
@@ -20,7 +19,7 @@ internal static class DisplayBackendCatalog
         if (isLinux)
         {
             var session = LinuxSession.Detect(getEnvironmentVariable);
-            return [new X11DisplayBackendProvider(session), new HelperDisplayBackendProvider(session)];
+            return [new X11DisplayBackendProvider(session), new HelperOrSharingBackendProvider(session)];
         }
         return [];
     }

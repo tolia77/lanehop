@@ -16,6 +16,9 @@ public enum UnavailableReason
     /// <summary>The picture cannot be read on this graphics card, or its libraries are missing.</summary>
     GpuUnsupported,
 
+    /// <summary>A person at the device has to allow it first.</summary>
+    PermissionRequired,
+
     /// <summary>Withheld on purpose: nobody is signed in to the device yet.</summary>
     LoginScreen,
     Error,
@@ -47,6 +50,7 @@ public readonly record struct CapabilityStatus
         UnavailableReason.NoPicture => "no_picture",
         UnavailableReason.HelperMissing => "helper_missing",
         UnavailableReason.GpuUnsupported => "gpu_unsupported",
+        UnavailableReason.PermissionRequired => "permission_required",
         UnavailableReason.LoginScreen => "login_screen",
         _ => "error",
     };

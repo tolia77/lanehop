@@ -196,6 +196,8 @@ describe.each([
   it.each([
     ["helper_missing", "lanehop-helper package", "пакет lanehop-helper"],
     ["gpu_unsupported", "graphics card", "відеокарті"],
+    ["permission_required", "Someone at the device has to allow screen sharing", "має дозволити на ньому показ екрана"],
+    ["permission_required", "Installing the lanehop-helper package", "встановити на пристрій пакет lanehop-helper"],
   ])("covers the video and explains %s, in both languages", async (reason, en, uk) => {
     await connect({ screen: unavailable(reason), input: unavailable("unsupported_session") });
 
@@ -212,6 +214,8 @@ describe.each([
   it.each([
     ["unsupported_session", "not supported in the device's current desktop session", "поки що не підтримується"],
     ["helper_missing", "lanehop-helper package", "пакет lanehop-helper"],
+    ["permission_required", "Someone at the device has to allow remote control", "має дозволити на ньому віддалене керування"],
+    ["permission_required", "Installing the lanehop-helper package", "встановити на пристрій пакет lanehop-helper"],
     ["no_picture", "Another user may be using the device", "працює інший користувач"],
   ])("shows the video and explains %s for the input, in both languages", async (reason, en, uk) => {
     await connect({ screen: AVAILABLE, input: unavailable(reason) });

@@ -49,6 +49,9 @@ internal sealed class ChangingDisplay : IDisplayBackend
     public IKeyboardService Keyboard { get; } = new FakeKeyboardService();
     public IMouseService Mouse { get; } = new FakeMouseService();
     public event Action? StatusChanged;
+    public bool CanRequestPermission { get; init; }
+    public int PermissionRequests { get; private set; }
+    public void RequestPermission() => PermissionRequests++;
     public int Listeners => StatusChanged?.GetInvocationList().Length ?? 0;
 
     public void Change(CapabilityStatus? screen = null, CapabilityStatus? input = null)

@@ -43,6 +43,9 @@
                     <TextBlock Text="{Binding DisplayNoticeReason}"
                                Foreground="{DynamicResource SubtleTextBrush}"
                                TextWrapping="Wrap"/>
+                    <Button Content="Allow screen sharing"
+                            Command="{Binding RequestPermissionCommand}"
+                            IsVisible="{Binding CanRequestPermission}"/>
                 </StackPanel>
             </Border>
 

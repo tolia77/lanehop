@@ -20,6 +20,17 @@ public interface IDisplayBackend : IDisposable
     /// <summary>Whether a part can become available later although nothing works at start.</summary>
     bool MayRecover => false;
 
+    /// <summary>Whether <see cref="RequestPermission"/> can end <see cref="UnavailableReason.PermissionRequired"/>.</summary>
+    bool CanRequestPermission => false;
+
+    /// <summary>
+    /// Asks the person at this device to allow what is missing. Returns at once; the answer arrives as
+    /// a change of the statuses. Does nothing while the question is already on the screen.
+    /// </summary>
+    void RequestPermission()
+    {
+    }
+
     /// <summary>
     /// Raised after <see cref="ScreenStatus"/> or <see cref="InputStatus"/> changed, on any thread.
     /// </summary>

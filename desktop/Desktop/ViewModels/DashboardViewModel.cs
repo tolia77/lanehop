@@ -3,6 +3,7 @@ using System.Threading;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Interfaces;
@@ -52,6 +53,10 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string? _displayNoticeReason;
 
+    /// <summary>Whether the card offers to ask for the missing permission.</summary>
+    [ObservableProperty]
+    private bool _canRequestPermission;
+
     /// <summary>Whether to show the card saying why the screen or input is unavailable.</summary>
     public bool HasDisplayNotice => DisplayNoticeTitle != null;
 
@@ -92,7 +97,13 @@ public partial class DashboardViewModel : ViewModelBase, IDisposable
         var notice = DisplayStatusText.Describe(_display.ScreenStatus, _display.InputStatus);
         DisplayNoticeReason = notice?.Reason;
         DisplayNoticeTitle = notice?.Title;
+        CanRequestPermission = _display.CanRequestPermission
+            && (_display.ScreenStatus.Reason == UnavailableReason.PermissionRequired
+                || _display.InputStatus.Reason == UnavailableReason.PermissionRequired);
     }
+
+    [RelayCommand]
+    private void RequestPermission() => _display.RequestPermission();
 
     /// <summary>
     /// Updates the connection status display. Called by MainViewModel with the host's state.

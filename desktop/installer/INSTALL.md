@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `f857f7adcd16ebe6ce61257b4647503553eeb31c318a04337b7853a4b28e43c1` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `a3bbb7e0f0985f845ff481863480585f72e583a0b7c0af1472cca3ea107b42ee` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `f016fe01acd9e06b3898cc66d386cf0cc4f39c42b4a0976eb4d475159901065a` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `48274e307784b6ba81303f2e740ae946b3a59003fa791a875eb399d9c49db229` |
-| `dist/lanehop-linux-x64.tar.gz` | `4273a85bb4d484599874e8cd24a74ee64b04bdadda9dbf16a74509ea9e66ab4f` |
+| `dist/lanehop_1.0.0_amd64.deb` | `3bcf420e211228c9740eda4b69b964482b8fe89899e6f59e7530839091fdf8b9` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `3ccdeac850220c52d506381daee2cbdc1e1e4798891631daa0f092b95755ea65` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `868971dc78335da787eee76d7b3361da36522eaa98539bda738666b73d002945` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `f427056dda5dbfcb2023151347db9629bb22eb437a3ad7eefa1bafc5c3c40108` |
+| `dist/lanehop-linux-x64.tar.gz` | `42e8c5f1d94c2413645d8748bf0633fe859e3a1ad24a720f2340bbef6ce4ee87` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -227,8 +227,9 @@ sudo rpm -e lanehop
 ### Wayland desktops — `lanehop-helper`
 
 On a Wayland desktop the app cannot read the screen or use mouse and keyboard by itself. The optional
-`lanehop-helper` package adds a small system service that does. X11 desktops do not need it. Install it next to
-the app, of the same version:
+`lanehop-helper` package adds a small system service that does, without asking anybody at the device. X11
+desktops do not need it. Without it, the app uses the desktop's own screen sharing, see
+[below](#wayland-desktops-without-lanehop-helper). Install it next to the app, of the same version:
 
 ```bash
 sudo apt install ./lanehop_1.0.0_amd64.deb ./lanehop-helper_1.0.0_amd64.deb
@@ -275,6 +276,28 @@ journalctl -u lanehop-helper
 ```bash
 sudo apt remove lanehop-helper      # or: dnf remove, zypper remove
 ```
+
+---
+
+### Wayland desktops without `lanehop-helper`
+
+When `lanehop-helper` is missing or stopped, or cannot read the graphics card, the app uses the screen sharing of
+the desktop environment. Somebody at the device has to allow it once:
+
+- The desktop asks when the first viewer connects, or after a click on **Allow screen sharing** in the app.
+  Allow remote control too, and leave the box ticked that keeps the permission.
+- After that no question appears, also not after a restart of the app. The permission is kept in
+  `~/.local/share/lanehop/sharing.json`, which only its owner can read.
+- After a refusal, or when sharing is ended from the desktop's own sharing sign, the desktop asks again only
+  after a click on the button or a restart of the app.
+- Sharing is open only while a viewer is connected, and ends a few seconds after the last one leaves.
+- Once `lanehop-helper` works, the app switches to it, also in the middle of a connection.
+
+It needs `xdg-desktop-portal` with a backend that offers remote control, and the PipeWire library
+(`libpipewire-0.3`), which the packages recommend but do not require. KDE Plasma has both. If either is missing,
+the app reports that `lanehop-helper` is needed, or, when the helper runs but cannot read the graphics card, that
+the picture can't be read on this graphics card. The login screen can only be shown with `lanehop-helper`. The app
+from the `.tar.gz` can use sharing as well.
 
 ---
 

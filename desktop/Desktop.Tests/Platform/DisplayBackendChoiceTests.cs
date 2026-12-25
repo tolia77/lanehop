@@ -1,6 +1,5 @@
 using Desktop.Platform;
 using Desktop.Platform.Linux;
-using Desktop.Platform.Linux.Helper;
 using Desktop.Platform.Windows;
 using Desktop.Services;
 using Desktop.Services.Display;
@@ -50,7 +49,7 @@ public class DisplayBackendChoiceTests
     {
         var provider = DisplayBackendCatalog.For(false, true, Env(type, display, wayland)).Last();
 
-        provider.Should().BeOfType<HelperDisplayBackendProvider>();
+        provider.Should().BeOfType<HelperOrSharingBackendProvider>();
         provider.CheckSession().WireReason.Should().Be(reason);
     }
 
