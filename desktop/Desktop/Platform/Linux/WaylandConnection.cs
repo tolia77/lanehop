@@ -6,12 +6,18 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using Desktop.Native;
 
 namespace Desktop.Platform.Linux;
 
+/// <summary>Nothing listens at the desktop's socket.</summary>
+internal sealed class DesktopUnreachableException(Exception cause)
+    : IOException("The desktop cannot be reached.", cause);
+
 /// <summary>
 /// The few Wayland messages that are needed to call a desktop's own interfaces. A message is the
-/// object's id, a word with size and opcode, and the arguments. For one thread at a time.
+/// object's id, a word with size and opcode, and the arguments. File descriptors travel beside the
+/// messages, on Linux only. For one thread at a time, except <see cref="Abort"/>.
 /// Failures are an <see cref="IOException"/> when the desktop refuses or hangs up and a
 /// <see cref="TimeoutException"/> when it is silent; neither carries anything that was sent.
 /// </summary>
@@ -28,6 +34,7 @@ internal sealed class WaylandConnection : IDisposable
     private readonly Socket _socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     private readonly Dictionary<string, (uint Name, uint Version)> _globals = [];
     private readonly MemoryStream _unsent = new();
+    private readonly Queue<int> _descriptors = new();
     private readonly uint _registry;
     private byte[] _received = new byte[4096];
     private int _receivedLength;
@@ -52,8 +59,11 @@ internal sealed class WaylandConnection : IDisposable
         }
     }
 
-    /// <summary>Receives the events of bound objects, during <see cref="RoundTrip"/>.</summary>
+    /// <summary>Receives the events of bound objects, during <see cref="RoundTrip"/> and <see cref="HandleEvents"/>.</summary>
     public event EventHandler? EventReceived;
+
+    /// <summary>For waiting until events arrive, together with other descriptors.</summary>
+    public int Descriptor => (int)_socket.Handle;
 
     /// <summary>The path from the session's environment, or null when it has none.</summary>
     public static string? FindSocket(Func<string, string?> getEnvironmentVariable)
@@ -74,7 +84,7 @@ internal sealed class WaylandConnection : IDisposable
         return id;
     }
 
-    /// <summary>Queues a request; <see cref="RoundTrip"/> sends it.</summary>
+    /// <summary>Queues a request; <see cref="RoundTrip"/> and <see cref="Flush"/> send it.</summary>
     public void Request(uint target, int opcode, params ReadOnlySpan<byte[]> arguments)
     {
         int size = HeaderSize;
@@ -84,18 +94,78 @@ internal sealed class WaylandConnection : IDisposable
         foreach (var argument in arguments) _unsent.Write(argument);
     }
 
+    /// <summary>Sends a request, after what is queued, with a descriptor that stays open here.</summary>
+    public void SendWithDescriptor(uint target, int opcode, int descriptor, params ReadOnlySpan<byte[]> arguments)
+    {
+        Request(target, opcode, arguments);
+        long started = Stopwatch.GetTimestamp();
+        Guard(() =>
+        {
+            int sent;
+            while ((sent = DescriptorInterop.Send(Descriptor, Unsent, descriptor)) < 0)
+            {
+                if (DescriptorInterop.LastError is not (DescriptorInterop.TryAgain or DescriptorInterop.Interrupted))
+                    throw Closed();
+                if (!_socket.Poll(TimeSpan.FromMilliseconds(LeftMs(started)), SelectMode.SelectWrite)) throw Silent();
+            }
+            SendRest(sent, started);
+        });
+    }
+
+    /// <summary>Sends what is queued without waiting for an answer.</summary>
+    public void Flush()
+    {
+        if (_unsent.Length > 0) Guard(() => SendRest(0, Stopwatch.GetTimestamp()));
+    }
+
     /// <summary>Sends what is queued and returns once the desktop has handled it.</summary>
     public void RoundTrip()
     {
         long started = Stopwatch.GetTimestamp();
         uint callback = NewId();
         Request(DisplayId, DisplaySync, Word(callback));
+        Guard(() =>
+        {
+            SendRest(0, started);
+            while (!HandleReceived(callback)) Receive(LeftMs(started));
+        });
+    }
+
+    /// <summary>Handles what has arrived. To be called once <see cref="Descriptor"/> can be read.</summary>
+    public void HandleEvents() => Guard(() =>
+    {
+        Receive(LeftMs(Stopwatch.GetTimestamp()));
+        HandleReceived(callback: 0);
+    });
+
+    /// <summary>
+    /// The next descriptor that came with the events. An event that carries one has to take it, so
+    /// that the next event gets its own. The caller closes it.
+    /// </summary>
+    public int TakeDescriptor() => _descriptors.TryDequeue(out int descriptor) ? descriptor : throw Unreadable();
+
+    /// <summary>Makes every wait on this connection fail, now and later. From any thread.</summary>
+    public void Abort()
+    {
+        try { _socket.Shutdown(SocketShutdown.Both); }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { } // has ended already
+    }
+
+    private ReadOnlySpan<byte> Unsent => _unsent.GetBuffer().AsSpan(0, (int)_unsent.Length);
+
+    private void SendRest(int alreadySent, long started)
+    {
+        _socket.SendTimeout = LeftMs(started);
+        if (alreadySent < _unsent.Length) _socket.Send(Unsent[alreadySent..]);
+        _unsent.SetLength(0);
+    }
+
+    /// <summary>Turns the socket's failures into those that this class promises.</summary>
+    private static void Guard(Action useSocket)
+    {
         try
         {
-            _socket.SendTimeout = LeftMs(started);
-            _socket.Send(_unsent.GetBuffer().AsSpan(0, (int)_unsent.Length));
-            _unsent.SetLength(0);
-            while (!HandleReceived(callback)) Receive(LeftMs(started));
+            useSocket();
         }
         catch (SocketException ex) when (ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock)
         {
@@ -103,7 +173,7 @@ internal sealed class WaylandConnection : IDisposable
         }
         catch (SocketException ex)
         {
-            throw new IOException("The desktop closed the connection.", ex);
+            throw Closed(ex);
         }
     }
 
@@ -129,6 +199,16 @@ internal sealed class WaylandConnection : IDisposable
             ? BinaryPrimitives.ReadUInt32LittleEndian(arguments[(4 * index)..])
             : throw Unreadable();
 
+    /// <param name="index">Where the text starts, in words.</param>
+    public static string ReadText(ReadOnlySpan<byte> arguments, int index)
+    {
+        uint length = ReadWord(arguments, index);
+        var text = arguments[(4 * index + 4)..];
+        return length > 0 && length <= text.Length
+            ? Encoding.UTF8.GetString(text[..((int)length - 1)])
+            : throw Unreadable();
+    }
+
     private void Connect(string socketPath)
     {
         using var timeout = new CancellationTokenSource(_answerTimeout);
@@ -142,12 +222,12 @@ internal sealed class WaylandConnection : IDisposable
         }
         catch (Exception ex) when (ex is SocketException or ArgumentException) // the latter for a path that is too long
         {
-            throw new IOException("The desktop cannot be reached.", ex);
+            throw new DesktopUnreachableException(ex);
         }
     }
 
-    /// <summary>Ids have to be used without gaps.</summary>
-    private uint NewId() => ++_lastId;
+    /// <summary>For an object that the next request creates: ids have to be used without gaps.</summary>
+    public uint NewId() => ++_lastId;
 
     private int LeftMs(long started)
     {
@@ -158,10 +238,32 @@ internal sealed class WaylandConnection : IDisposable
     private void Receive(int timeoutMs)
     {
         if (_receivedLength == _received.Length) Array.Resize(ref _received, 2 * _received.Length);
-        _socket.ReceiveTimeout = timeoutMs;
-        int count = _socket.Receive(_received.AsSpan(_receivedLength));
-        if (count == 0) throw new IOException("The desktop closed the connection.");
+        int count = OperatingSystem.IsLinux()
+            ? ReceiveWithDescriptors(_received.AsSpan(_receivedLength), timeoutMs)
+            : ReceiveBytes(_received.AsSpan(_receivedLength), timeoutMs);
+        if (count == 0) throw Closed();
         _receivedLength += count;
+    }
+
+    private int ReceiveBytes(Span<byte> buffer, int timeoutMs)
+    {
+        _socket.ReceiveTimeout = timeoutMs;
+        return _socket.Receive(buffer);
+    }
+
+    private int ReceiveWithDescriptors(Span<byte> buffer, int timeoutMs)
+    {
+        long started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var left = TimeSpan.FromMilliseconds(timeoutMs) - Stopwatch.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero || !_socket.Poll(left, SelectMode.SelectRead)) throw Silent();
+            int count = DescriptorInterop.Receive(Descriptor, buffer, _descriptors, out bool complete);
+            if (!complete) throw Unreadable();
+            if (count >= 0) return count;
+            if (DescriptorInterop.LastError is not (DescriptorInterop.TryAgain or DescriptorInterop.Interrupted))
+                throw Closed();
+        }
     }
 
     /// <summary>Handles all whole messages. Returns whether the callback was among them.</summary>
@@ -192,15 +294,18 @@ internal sealed class WaylandConnection : IDisposable
 
     private void AddGlobal(ReadOnlySpan<byte> arguments)
     {
-        uint length = ReadWord(arguments, 1);
-        if (length == 0 || length > arguments.Length - 12) throw Unreadable();
-        var name = Encoding.UTF8.GetString(arguments.Slice(8, (int)length - 1));
-        _globals[name] = (ReadWord(arguments, 0), ReadWord(arguments, arguments.Length / 4 - 1));
+        _globals[ReadText(arguments, 1)] = (ReadWord(arguments, 0), ReadWord(arguments, arguments.Length / 4 - 1));
     }
 
     private static TimeoutException Silent() => new("The desktop does not answer.");
 
+    private static IOException Closed(Exception? cause = null) => new("The desktop closed the connection.", cause);
+
     private static IOException Unreadable() => new("The desktop sent an unreadable message.");
 
-    public void Dispose() => _socket.Dispose();
+    public void Dispose()
+    {
+        while (_descriptors.TryDequeue(out int descriptor)) DescriptorInterop.Close(descriptor);
+        _socket.Dispose();
+    }
 }

@@ -420,6 +420,7 @@ internal static class X11Interop
     // --- libc: waiting for the X connection and for another thread at once ---
 
     public const short POLLIN = 1;
+    public const short POLLOUT = 4;
     public const int EFD_NONBLOCK = 0x800;
     public const int EFD_CLOEXEC = 0x80000;
 

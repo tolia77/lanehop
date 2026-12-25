@@ -32,10 +32,14 @@ public class ClipboardChoiceTests
 
     // The X11 watcher is the only class that opens X11, so not choosing it means X11 stays closed.
     [Theory]
-    [InlineData("wayland", ":0", "wayland-0", "unsupported_session")]
-    [InlineData("wayland", ":0", null, "unsupported_session")]
-    [InlineData(null, ":0", "wayland-0", "unsupported_session")]
-    [InlineData("tty", ":0", "wayland-0", "unsupported_session")]
+    [InlineData("wayland", ":0", "wayland-0")]
+    [InlineData("wayland", ":0", null)]
+    [InlineData(null, ":0", "wayland-0")]
+    [InlineData("tty", ":0", "wayland-0")]
+    public void Wayland_sessions_get_the_wayland_watcher(string? type, string? display, string? wayland) =>
+        Choose(false, true, type, display, wayland).GetType().Name.Should().Be(nameof(WaylandClipboard));
+
+    [Theory]
     [InlineData("x11", null, null, "no_display")]
     [InlineData(null, null, null, "no_display")]
     public void Other_linux_sessions_are_unavailable_with_a_reason(

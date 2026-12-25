@@ -256,6 +256,9 @@ What to know:
   them. Alt+PrintScreen and Ctrl+Alt+F1 to F12 are refused, because they control the system itself.
 - Text from a phone's keyboard or the "Type text" box is typed by the desktop itself, in any language and on
   any keyboard layout. This works on KDE Plasma 6.5 and later; other Wayland desktops answer with an error.
+- Clipboard sync does not need `lanehop-helper`: the app asks the desktop directly. It works on KDE Plasma and
+  other desktops that let clipboard managers in. GNOME on Wayland does not, so there the clipboard is shown as
+  not supported in this session; GNOME on Xorg works.
 - With several monitors, the first active one is shown, and the mouse works on that one.
 - Control needs the kernel's `uinput` module, which the service loads. Without it the picture works, and
   the log says `no virtual keyboard and mouse`.

@@ -19,9 +19,15 @@ internal static class ClipboardCatalog
 #pragma warning disable CA1416
         if (isWindows) return new WindowsClipboard(log);
 
-        var session = isLinux
-            ? LinuxSession.Detect(getEnvironmentVariable).X11Status()
-            : CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession);
+        var session = CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession);
+        if (isLinux)
+        {
+            var kind = LinuxSession.Detect(getEnvironmentVariable);
+            // Whether the desktop has the interface shows only once it is asked.
+            if (kind == LinuxSessionKind.Wayland)
+                return new WaylandClipboard(log, WaylandConnection.FindSocket(getEnvironmentVariable));
+            session = kind.X11Status();
+        }
         if (session.IsAvailable) return new X11Clipboard(log);
 #pragma warning restore CA1416
 
