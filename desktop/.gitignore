@@ -46,6 +46,8 @@ Thumbs.db
 publish/
 publish-win/
 publish-linux/
+publish-linux-helper/
+staging-helper/
 dist/
 
 ## GSD executor scratch (per-plan debug capture logs, not canonical evidence)

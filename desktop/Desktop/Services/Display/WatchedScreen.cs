@@ -24,14 +24,15 @@ internal sealed class WatchedScreen : IScreenCaptureService
     /// <summary>A longer pause between attempts means nobody was watching, so the time starts again.</summary>
     public const int MaxPauseMs = 1000;
 
-    private static readonly CapabilityStatus NoPicture = CapabilityStatus.Unavailable(UnavailableReason.NoPicture);
-
     private readonly IScreenCaptureService _screen;
     private readonly IDisplayPower? _power;
     private readonly LogService _log;
     private readonly Func<long> _nowMs;
     private readonly object _sync = new();
     private long? _lostSinceMs;
+    // Why the picture is lost now, and since when for that reason.
+    private UnavailableReason _lossReason;
+    private long _lossReasonSinceMs;
     private long? _lastAttemptMs;
     // A picture that was new but not passed on. The capture may call it unchanged later, and the
     // caller has never seen it.
@@ -43,20 +44,28 @@ internal sealed class WatchedScreen : IScreenCaptureService
     // Since when a sleeping monitor keeps changing its picture, and when it last did.
     private long _changingSinceMs;
     private long? _lastChangeMs;
-    private volatile bool _reportedLost;
+    // The reported reason, or None while the screen is reported as available.
+    private volatile UnavailableReason _reported;
 
     /// <param name="power">Null when the system does not tell; the monitor then counts as on.</param>
+    /// <param name="unavailableUntilSeen">
+    /// Reason to report until the first picture. None when opening the screen already proved that it works.
+    /// </param>
     public WatchedScreen(
-        IScreenCaptureService screen, IDisplayPower? power, LogService log, Func<long>? nowMs = null)
+        IScreenCaptureService screen, IDisplayPower? power, LogService log, Func<long>? nowMs = null,
+        UnavailableReason unavailableUntilSeen = UnavailableReason.None)
     {
         _screen = screen;
         _power = power;
         _log = log;
         _nowMs = nowMs ?? (() => Environment.TickCount64);
+        _reported = unavailableUntilSeen;
     }
 
     /// <summary>Only follows the screen while pictures are taken; keeps its last value in between.</summary>
-    public CapabilityStatus Status => _reportedLost ? NoPicture : CapabilityStatus.Available;
+    public CapabilityStatus Status => _reported is var reason and not UnavailableReason.None
+        ? CapabilityStatus.Unavailable(reason)
+        : CapabilityStatus.Available;
 
     /// <summary>Raised after <see cref="Status"/> changed, on the thread that takes pictures.</summary>
     public event Action? StatusChanged;
@@ -77,7 +86,7 @@ internal sealed class WatchedScreen : IScreenCaptureService
                 finally
                 {
                     // Also when capturing threw: that is a loss too.
-                    changed = Record(result.Outcome == ScreenCaptureOutcome.Lost);
+                    changed = Record(result);
                 }
             }
         }
@@ -100,7 +109,7 @@ internal sealed class WatchedScreen : IScreenCaptureService
                 // Some systems hand out the same picture as a new one every time.
                 bool same = IsLast(frame);
                 bool still = same || IsBlack(frame);
-                if ((still || _reportedLost) && IsAsleep() && (still || !KeepsChanging()))
+                if ((still || _reported != UnavailableReason.None) && IsAsleep() && (still || !KeepsChanging()))
                 {
                     if (!same) _last = _withheld = frame;
                     else if (!ReferenceEquals(frame, callers)) _spare = frame;
@@ -133,21 +142,28 @@ internal sealed class WatchedScreen : IScreenCaptureService
     private bool IsAsleep() => _power is { IsAsleep: true };
 
     /// <summary>Returns true when the status changed.</summary>
-    private bool Record(bool lost)
+    private bool Record(ScreenCaptureResult result)
     {
         long now = _nowMs();
         _lastAttemptMs = now;
-        if (lost)
+        var report = UnavailableReason.None;
+        if (result.Outcome == ScreenCaptureOutcome.Lost)
         {
+            if (_lostSinceMs is null || result.LossReason != _lossReason)
+                (_lossReason, _lossReasonSinceMs) = (result.LossReason, now);
             _lostSinceMs ??= now;
-            if (_reportedLost || now - _lostSinceMs < ReportAfterMs) return false;
+            // A loss is reported once it lasts, whatever the reasons were on the way. After that,
+            // another reason has to last as well.
+            long since = _reported == UnavailableReason.None ? _lostSinceMs.Value : _lossReasonSinceMs;
+            if (now - since < ReportAfterMs) return false;
+            report = _lossReason;
         }
         else
         {
             _lostSinceMs = null;
-            if (!_reportedLost) return false;
         }
-        _reportedLost = lost;
+        if (_reported == report) return false;
+        _reported = report;
         return true;
     }
 

@@ -7,14 +7,14 @@ namespace Desktop.Services.Display;
 public static class DisplayBackendSelector
 {
     /// <summary>
-    /// Returns the first candidate that suits the session and opens with any part working, or an
-    /// <see cref="UnavailableDisplayBackend"/>. Never throws because of a candidate.
+    /// Returns the first candidate that suits the session and opens with any part working or able to
+    /// recover, or an <see cref="UnavailableDisplayBackend"/>. Never throws because of a candidate.
     /// </summary>
     public static IDisplayBackend Select(IReadOnlyList<IDisplayBackendProvider> candidates, LogService log)
     {
         // A candidate that suited the session but did not open explains more than one that never
         // applied, so its reason wins.
-        UnavailableReason? openFailure = null;
+        (UnavailableReason Screen, UnavailableReason Input)? openFailure = null;
         UnavailableReason? refusal = null;
 
         foreach (var candidate in candidates)
@@ -32,25 +32,26 @@ public static class DisplayBackendSelector
 
                 suitable = true;
                 var backend = candidate.Open(log);
-                if (backend.ScreenStatus.IsAvailable || backend.InputStatus.IsAvailable)
+                if (backend.ScreenStatus.IsAvailable || backend.InputStatus.IsAvailable || backend.MayRecover)
                 {
                     log.Info($"Display backend: {backend.Name}, screen {backend.ScreenStatus}, input {backend.InputStatus}");
                     return backend;
                 }
 
-                openFailure ??= backend.ScreenStatus.Reason;
+                openFailure ??= (backend.ScreenStatus.Reason, backend.InputStatus.Reason);
                 backend.Dispose();
             }
             catch (Exception ex)
             {
                 log.Error($"Display backend {candidate.Name}: failed", ex);
-                if (suitable) openFailure ??= UnavailableReason.Error;
+                if (suitable) openFailure ??= (UnavailableReason.Error, UnavailableReason.Error);
                 else refusal ??= UnavailableReason.Error;
             }
         }
 
-        var unavailable = new UnavailableDisplayBackend(
-            openFailure ?? refusal ?? UnavailableReason.UnsupportedSession);
+        var sessionReason = refusal ?? UnavailableReason.UnsupportedSession;
+        var (screen, input) = openFailure ?? (sessionReason, sessionReason);
+        var unavailable = new UnavailableDisplayBackend(screen, input);
         log.Warning($"Display backend: {unavailable.Name}, screen {unavailable.ScreenStatus}, input {unavailable.InputStatus}");
         return unavailable;
     }

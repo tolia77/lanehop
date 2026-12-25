@@ -1,4 +1,7 @@
 <Solution>
   <Project Path="Desktop/Desktop.csproj" />
+  <Project Path="HelperProtocol/HelperProtocol.csproj" />
+  <Project Path="ScreenHelper/ScreenHelper.csproj" />
   <Project Path="Desktop.Tests/Desktop.Tests.csproj" />
+  <Project Path="Desktop.Tests.Caller/Desktop.Tests.Caller.csproj" />
 </Solution>

@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Desktop\Desktop.csproj" />
+    <ProjectReference Include="..\ScreenHelper\ScreenHelper.csproj" />
+    <ProjectReference Include="..\Desktop.Tests.Caller\Desktop.Tests.Caller.csproj" />
   </ItemGroup>
 
 </Project>

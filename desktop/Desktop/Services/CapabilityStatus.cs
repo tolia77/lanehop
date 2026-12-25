@@ -10,6 +10,12 @@ public enum UnavailableReason
     /// <summary>The monitor shows nothing now: asleep, switched off or removed. Usually temporary.</summary>
     NoPicture,
 
+    /// <summary>A separate program that this session needs is not installed or not running.</summary>
+    HelperMissing,
+
+    /// <summary>The picture cannot be read on this graphics card, or its libraries are missing.</summary>
+    GpuUnsupported,
+
     /// <summary>Withheld on purpose: nobody is signed in to the device yet.</summary>
     LoginScreen,
     Error,
@@ -39,6 +45,8 @@ public readonly record struct CapabilityStatus
         UnavailableReason.UnsupportedSession => "unsupported_session",
         UnavailableReason.NoDisplay => "no_display",
         UnavailableReason.NoPicture => "no_picture",
+        UnavailableReason.HelperMissing => "helper_missing",
+        UnavailableReason.GpuUnsupported => "gpu_unsupported",
         UnavailableReason.LoginScreen => "login_screen",
         _ => "error",
     };

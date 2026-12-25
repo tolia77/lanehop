@@ -119,23 +119,23 @@ describe("clipboard status on the pill", () => {
     expectAsToday();
   });
 
-  it("names Wayland in the tooltip and the accessible name, in both languages", async () => {
+  it("says that the session is not supported in the tooltip and the accessible name, in both languages", async () => {
     show();
     await connect({ state: "unavailable", reason: "unsupported_session" });
 
     expect(pill().textContent).toBe("Clipboard unavailable");
-    expect(pill().title).toContain("Wayland is not supported yet");
+    expect(pill().title).toContain("not supported in the device's current desktop session yet");
     expect(
-      screen.getByRole("button", { name: /Clipboard unavailable.*Wayland is not supported yet/ }),
+      screen.getByRole("button", { name: /Clipboard unavailable.*not supported in the device's current desktop session yet/ }),
     ).toBeTruthy();
 
     await act(async () => {
       await i18n.changeLanguage("uk");
     });
     expect(pill().textContent).toBe("Буфер обміну недоступний");
-    expect(pill().title).toContain("Wayland поки що не підтримується");
+    expect(pill().title).toContain("він поки що не підтримується");
     expect(
-      screen.getByRole("button", { name: /недоступний.*Wayland поки що не підтримується/ }),
+      screen.getByRole("button", { name: /недоступний.*він поки що не підтримується/ }),
     ).toBeTruthy();
   });
 

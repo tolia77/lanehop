@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { displayReasonKey } from "src/pages/DeviceControl/utils/displayReason";
+import { inputReasonKey } from "src/pages/DeviceControl/utils/displayReason";
 
 export interface InputUnavailableNoticeProps {
   /** Reason from `webrtc.display_status`. */
@@ -26,7 +26,7 @@ export default function InputUnavailableNotice({
           {t("stream.inputUnavailable.title")}
         </p>
         <p className="text-caption text-white/70">
-          {t(`stream.inputUnavailable.reason.${displayReasonKey(reason)}`)}
+          {t(`stream.inputUnavailable.reason.${inputReasonKey(reason)}`)}
         </p>
       </div>
     </div>

@@ -6,6 +6,7 @@
 **/obj
 publish*/
 staging/
+staging-helper/
 dist/
 
 # Dependencies and host-specific native libs
@@ -15,6 +16,7 @@ Desktop/ffmpeg/
 # Projects not part of the desktop app build
 Spikes/
 Desktop.Tests/
+Desktop.Tests.Caller/
 
 # VCS / editor / OS cruft
 .git

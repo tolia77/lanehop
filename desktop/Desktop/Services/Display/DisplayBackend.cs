@@ -81,8 +81,8 @@ public sealed class DisplayBackend : IDisplayBackend
         {
             inputStatus = ReportFailure(name, "input", ex, log);
             DisposePart(keyboard, name, log);
-            keyboard = new UnavailableKeyboardService(inputStatus);
-            mouse = new UnavailableMouseService(inputStatus);
+            keyboard = new UnavailableKeyboardService(() => inputStatus);
+            mouse = new UnavailableMouseService(() => inputStatus);
         }
 
         return new DisplayBackend(name, log, screen, screenStatus, keyboard, mouse, inputStatus);

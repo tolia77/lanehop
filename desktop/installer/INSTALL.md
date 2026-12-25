@@ -82,10 +82,13 @@ The script:
 3. Applies defensive guards: `chmod +x publish-linux/Lanehop` (A2); flattens
    `runtimes/linux-x64/native/*.so*` into the publish root (A3 — Skia/HarfBuzz).
 4. Verifies `ffmpeg/libavcodec.so*` is present in the publish output.
-5. Stages the file tree under `staging/usr/...`.
-6. Packages with `fpm -s dir -t deb` → `dist/lanehop_1.0.0_amd64.deb`
-7. Packages with `fpm -s dir -t rpm` → `dist/lanehop-1.0.0-1.x86_64.rpm`
-8. Archives with `tar` → `dist/lanehop-linux-x64.tar.gz`
+5. Publishes the screen helper as one trimmed file → `publish-linux-helper/ScreenHelper`.
+6. Stages the file trees under `staging/usr/...` and `staging-helper/usr/...`.
+7. Packages with `fpm -s dir -t deb` → `dist/lanehop_1.0.0_amd64.deb`
+8. Packages with `fpm -s dir -t rpm` → `dist/lanehop-1.0.0-1.x86_64.rpm`
+9. Packages the helper → `dist/lanehop-helper_1.0.0_amd64.deb` and
+   `dist/lanehop-helper-1.0.0-1.x86_64.rpm`
+10. Archives with `tar` → `dist/lanehop-linux-x64.tar.gz`
 
 ### Either installer with Docker (any host)
 
@@ -112,14 +115,16 @@ transfer or tampering before you run the package.
 > (below). After any rebuild, regenerate the hashes (`sha256sum dist/*` /
 > `Get-FileHash`) and publish the new values alongside that release.
 
-### v1.0.0 — build 2026-12-21
+### v1.0.0 — build 2026-12-25
 
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `ac80e516806f374b28e769c04df3b0f917e6560e213baadac2cd292bd82fdec8` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `491d733f8409833a0e474ba6bd8c6408c417c0ba1d75809275bdf5b73cda0012` |
-| `dist/lanehop-linux-x64.tar.gz` | `647f3d336344a5bb4edebf51690166f46ebee70057fbb42f5d5d68719bd2f122` |
+| `dist/lanehop_1.0.0_amd64.deb` | `5cfc70f58279ef478d8c32482516211533453fbf67aa87ba70a40d7415ec9d6c` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `62692eff82f93f1f05af8031460e622e2a0f76b680937c3b06c281442c043dd3` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `2483245b13e68569d8298ccd3fbdfdad83f63d2744580c80ca8338124948ff03` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `275dd4fd5cb8e17795d2937a8ffb0610eaf3e97ed439a0a773a2995b9ed30df3` |
+| `dist/lanehop-linux-x64.tar.gz` | `95c3827c2434e5bba809e21c5a23a4dfb27ea15758d027f01a68dc67ab3e9873` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -190,10 +195,11 @@ sudo apt remove lanehop
 
 ---
 
-### Fedora / RHEL / RPM-based — `.rpm`
+### Fedora / RHEL / openSUSE — `.rpm`
 
 ```bash
-sudo dnf install ./lanehop-1.0.0-1.x86_64.rpm
+sudo dnf install ./lanehop-1.0.0-1.x86_64.rpm     # Fedora, RHEL
+sudo zypper install --allow-unsigned-rpm ./lanehop-1.0.0-1.x86_64.rpm   # openSUSE
 ```
 
 Or with `rpm` directly:
@@ -214,6 +220,48 @@ lanehop
 sudo dnf remove lanehop
 # or
 sudo rpm -e lanehop
+```
+
+---
+
+### Wayland desktops — `lanehop-helper`
+
+On a Wayland desktop the app cannot read the screen by itself. The optional `lanehop-helper`
+package adds a small system service that does. X11 desktops do not need it. Install it next to
+the app, of the same version:
+
+```bash
+sudo apt install ./lanehop_1.0.0_amd64.deb ./lanehop-helper_1.0.0_amd64.deb
+sudo dnf install ./lanehop-1.0.0-1.x86_64.rpm ./lanehop-helper-1.0.0-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./lanehop-1.0.0-1.x86_64.rpm ./lanehop-helper-1.0.0-1.x86_64.rpm
+```
+
+The service starts at once and at every boot. A running app finds it within 5 seconds.
+
+This installs:
+- The service program: `/usr/libexec/lanehop-helper`
+- Its systemd unit: `/usr/lib/systemd/system/lanehop-helper.service`
+- While it runs, a local socket: `/run/lanehop-helper/helper.sock`
+
+What to know:
+- The service runs as root, has no network access, and answers only the app installed at
+  `/usr/lib/lanehop/Lanehop`, run by the user who is in front of the screen. The app from the
+  `.tar.gz` is refused.
+- After an update of the app, restart it: the running old version is refused.
+- It shows the screen and the mouse pointer. Mouse and keyboard control does not work on Wayland yet.
+- With several monitors, the first active one is shown.
+
+Check and troubleshoot:
+
+```bash
+systemctl status lanehop-helper
+journalctl -u lanehop-helper
+```
+
+**Uninstall** (stops the service and removes everything it added):
+
+```bash
+sudo apt remove lanehop-helper      # or: dnf remove, zypper remove
 ```
 
 ---
@@ -334,6 +382,9 @@ sudo apt install libx11-6 libxrandr2 libice6 libsm6 libfontconfig1
 
 # Fedora/RHEL
 sudo dnf install libX11 libXrandr libICE libSM fontconfig
+
+# openSUSE
+sudo zypper install libX11-6 libXrandr2 libICE6 libSM6 libfontconfig1
 ```
 
 ### Linux .deb: postinstall warnings about missing `update-desktop-database`

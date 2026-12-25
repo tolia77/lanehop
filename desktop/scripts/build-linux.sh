@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/build-linux.sh
 # One-command Linux build: fetches FFmpeg .so libs, self-contained-publishes
-# linux-x64, stages the packaging tree, and produces .deb, .rpm, and .tar.gz artifacts.
+# linux-x64, stages the packaging trees, and produces .deb and .rpm of the app and of the
+# optional screen helper, and a .tar.gz of the app.
 #
 # Prerequisites (Linux x64 build host):
 #   - .NET 10 SDK  (https://dotnet.microsoft.com/download)
@@ -16,8 +17,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CSPROJ="$REPO_ROOT/Desktop/Desktop.csproj"
+HELPER_CSPROJ="$REPO_ROOT/ScreenHelper/ScreenHelper.csproj"
 PUBLISH_DIR="$REPO_ROOT/publish-linux"
+HELPER_PUBLISH_DIR="$REPO_ROOT/publish-linux-helper"
 STAGING_DIR="$REPO_ROOT/staging"
+HELPER_STAGING_DIR="$REPO_ROOT/staging-helper"
 DIST_DIR="$REPO_ROOT/dist"
 INSTALLER_LINUX="$REPO_ROOT/installer/linux"
 ASSETS_DIR="$REPO_ROOT/Desktop/Assets"
@@ -49,6 +53,14 @@ dotnet publish "$CSPROJ" \
 # dotnet publish set the bit correctly (A2 unverified on this build host).
 chmod +x "$PUBLISH_DIR/Lanehop"
 echo "  chmod +x publish-linux/Lanehop (defensive A2 guard)"
+
+echo ""
+echo "=== Publishing ScreenHelper (linux-x64, one trimmed file) ==="
+dotnet publish "$HELPER_CSPROJ" \
+  -c Release \
+  -r linux-x64 \
+  --self-contained \
+  -o "$HELPER_PUBLISH_DIR"
 
 # --- Step 2b: Defensive A3 fix — flatten runtimes/linux-x64/native/*.so* into the publish root ---
 # A3 (libSkiaSharp.so / libHarfBuzzSharp.so location) was NOT verified on a clean Linux build.
@@ -106,8 +118,14 @@ for size in 16 32 48 64 128 256 512; do
   fi
 done
 
-echo "  Staging tree:"
-find "$STAGING_DIR/usr" -maxdepth 3 -type d | sort | sed 's|^|    |'
+# 4e: Screen helper -> its own tree
+rm -rf "$HELPER_STAGING_DIR"
+install -D -m 755 "$HELPER_PUBLISH_DIR/ScreenHelper" "$HELPER_STAGING_DIR/usr/libexec/lanehop-helper"
+install -D -m 644 "$INSTALLER_LINUX/helper/helper.service" \
+  "$HELPER_STAGING_DIR/usr/lib/systemd/system/lanehop-helper.service"
+
+echo "  Staging trees:"
+find "$STAGING_DIR/usr" "$HELPER_STAGING_DIR/usr" -maxdepth 3 -type d | sort | sed 's|^|    |'
 
 # --- Step 5: Create output directory ---
 mkdir -p "$DIST_DIR"
@@ -136,6 +154,7 @@ fpm -s dir -t deb \
 echo ""
 echo "=== Building .rpm ==="
 # Note: requires rpm-build on the build host (apt install rpm OR dnf install rpm-build)
+# Dependencies name the library files, because package names differ between Fedora and openSUSE.
 fpm -s dir -t rpm \
   --name lanehop \
   --version "$VERSION" \
@@ -143,14 +162,53 @@ fpm -s dir -t rpm \
   --description "Self-contained remote desktop client" \
   --maintainer "Lanehop" \
   --url "https://port3003.kokhan.me" \
-  --depends "libX11" \
-  --depends "libXrandr" \
-  --depends "libICE" \
-  --depends "libSM" \
-  --depends "fontconfig" \
+  --depends "libX11.so.6()(64bit)" \
+  --depends "libXrandr.so.2()(64bit)" \
+  --depends "libICE.so.6()(64bit)" \
+  --depends "libSM.so.6()(64bit)" \
+  --depends "libfontconfig.so.1()(64bit)" \
   --after-install "$INSTALLER_LINUX/postinstall.sh" \
   --package "$DIST_DIR/" \
   -C "$STAGING_DIR" \
+  usr
+
+# --- Step 7b: fpm screen helper ---
+# libdrm and libsystemd are for the helper itself; EGL, OpenGL ES and GBM are what the app needs to
+# turn its buffers into a picture. Both packages speak the same protocol version, so they go together.
+echo ""
+echo "=== Building the screen helper packages ==="
+HELPER_FPM=(
+  -s dir
+  --name lanehop-helper
+  --version "$VERSION"
+  --description "Lets Lanehop show Wayland desktops"
+  --maintainer "Lanehop"
+  --url "https://port3003.kokhan.me"
+  --after-install "$INSTALLER_LINUX/helper/after-install.sh"
+  --before-remove "$INSTALLER_LINUX/helper/before-remove.sh"
+  --after-remove "$INSTALLER_LINUX/helper/after-remove.sh"
+  --package "$DIST_DIR/"
+  -C "$HELPER_STAGING_DIR"
+)
+fpm "${HELPER_FPM[@]}" -t deb \
+  --architecture amd64 \
+  --depends "lanehop (= $VERSION)" \
+  --depends "systemd" \
+  --depends "libsystemd0" \
+  --depends "libdrm2" \
+  --depends "libegl1" \
+  --depends "libgles2" \
+  --depends "libgbm1" \
+  usr
+fpm "${HELPER_FPM[@]}" -t rpm \
+  --architecture x86_64 \
+  --depends "lanehop = $VERSION" \
+  --depends "systemd" \
+  --depends "libsystemd.so.0()(64bit)" \
+  --depends "libdrm.so.2()(64bit)" \
+  --depends "libEGL.so.1()(64bit)" \
+  --depends "libGLESv2.so.2()(64bit)" \
+  --depends "libgbm.so.1()(64bit)" \
   usr
 
 # --- Step 8: tar.gz fallback ---
@@ -167,4 +225,6 @@ echo ""
 echo "  Expected filenames:"
 echo "    dist/lanehop_${VERSION}_amd64.deb"
 echo "    dist/lanehop-${VERSION}-1.x86_64.rpm"
+echo "    dist/lanehop-helper_${VERSION}_amd64.deb"
+echo "    dist/lanehop-helper-${VERSION}-1.x86_64.rpm"
 echo "    dist/lanehop-linux-x64.tar.gz"

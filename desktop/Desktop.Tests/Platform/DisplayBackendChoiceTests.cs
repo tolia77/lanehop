@@ -1,5 +1,6 @@
 using Desktop.Platform;
 using Desktop.Platform.Linux;
+using Desktop.Platform.Linux.Helper;
 using Desktop.Platform.Windows;
 using Desktop.Services;
 using Desktop.Services.Display;
@@ -32,10 +33,25 @@ public class DisplayBackendChoiceTests
     [InlineData("unspecified", ":0", null)]
     public void X11_sessions_get_the_x11_backend(string? type, string? display, string? wayland)
     {
-        var provider = DisplayBackendCatalog.For(false, true, Env(type, display, wayland)).Should().ContainSingle().Subject;
+        var providers = DisplayBackendCatalog.For(false, true, Env(type, display, wayland));
 
+        var provider = providers.First();
         provider.Should().BeOfType<X11DisplayBackendProvider>();
         provider.CheckSession().Should().Be(CapabilityStatus.Available);
+        providers.Skip(1).Should().OnlyContain(p => !p.CheckSession().IsAvailable);
+    }
+
+    [Theory]
+    [InlineData("wayland", ":0", "wayland-0", null)]
+    [InlineData(null, null, "wayland-0", null)]
+    [InlineData("x11", ":0", null, "unsupported_session")]
+    [InlineData("tty", null, null, "no_display")]
+    public void Only_wayland_sessions_suit_the_helper(string? type, string? display, string? wayland, string? reason)
+    {
+        var provider = DisplayBackendCatalog.For(false, true, Env(type, display, wayland)).Last();
+
+        provider.Should().BeOfType<HelperDisplayBackendProvider>();
+        provider.CheckSession().WireReason.Should().Be(reason);
     }
 
     [Theory]

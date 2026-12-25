@@ -55,17 +55,25 @@ public enum ScreenCaptureOutcome
 /// <summary>Answer to one capture attempt. A frame is attached exactly when it is new.</summary>
 public readonly record struct ScreenCaptureResult
 {
-    private ScreenCaptureResult(ScreenCaptureOutcome outcome, ScreenFrame? frame)
+    private ScreenCaptureResult(
+        ScreenCaptureOutcome outcome, ScreenFrame? frame, UnavailableReason lossReason = UnavailableReason.None)
     {
         Outcome = outcome;
         Frame = frame;
+        LossReason = lossReason;
     }
 
     public ScreenCaptureOutcome Outcome { get; }
     public ScreenFrame? Frame { get; }
 
-    public static ScreenCaptureResult Lost => new(ScreenCaptureOutcome.Lost, null);
+    /// <summary>Why there is no picture. None unless it is lost.</summary>
+    public UnavailableReason LossReason { get; }
+
+    public static ScreenCaptureResult Lost => LostBecause(UnavailableReason.NoPicture);
     public static ScreenCaptureResult Unchanged => new(ScreenCaptureOutcome.Unchanged, null);
+
+    public static ScreenCaptureResult LostBecause(UnavailableReason reason) =>
+        new(ScreenCaptureOutcome.Lost, null, reason);
 
     public static ScreenCaptureResult New(ScreenFrame frame)
     {

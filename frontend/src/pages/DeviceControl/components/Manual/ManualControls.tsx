@@ -5,7 +5,7 @@ import ManualPowerControls from "./ManualPowerControls.tsx";
 import ManualTerminalControls from "./ManualTerminalControls.tsx";
 import { useTranslation } from "react-i18next";
 import type { CapabilityStatus, CommandAction } from "src/pages/DeviceControl/types";
-import { displayReasonKey } from "src/pages/DeviceControl/utils/displayReason";
+import { inputReasonKey } from "src/pages/DeviceControl/utils/displayReason";
 import type { PermissionsSubset } from "src/types";
 
 type ManualSection = "mouse" | "keyboard" | "power" | "terminal";
@@ -28,7 +28,7 @@ function SectionNotice({
         <>
           <p className="font-medium">{t("stream.inputUnavailable.title")}</p>
           <p>
-            {t(`stream.inputUnavailable.reason.${displayReasonKey(inputStatus?.reason)}`)}
+            {t(`stream.inputUnavailable.reason.${inputReasonKey(inputStatus?.reason)}`)}
           </p>
         </>
       ) : (

@@ -175,7 +175,7 @@ describe.each([
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("covers the video and says Wayland is not supported yet, in both languages", async () => {
+  it("covers the video and says the session is not supported yet, in both languages", async () => {
     await connect({
       screen: unavailable("unsupported_session"),
       input: unavailable("unsupported_session"),
@@ -184,13 +184,50 @@ describe.each([
     expectVideoCovered();
     expect(inputNotice()).toBeNull();
     expect(screenNotice()?.textContent).toContain("can't be viewed or controlled");
-    expect(screenNotice()?.textContent).toContain("Wayland is not supported yet");
+    expect(screenNotice()?.textContent).toContain("desktop session that is not supported yet");
 
     await act(async () => {
       await i18n.changeLanguage("uk");
     });
     expect(screenNotice()?.textContent).toContain("керувати ним неможливо");
-    expect(screenNotice()?.textContent).toContain("Wayland поки що не підтримується");
+    expect(screenNotice()?.textContent).toContain("який поки що не підтримується");
+  });
+
+  it.each([
+    ["helper_missing", "lanehop-helper package", "пакет lanehop-helper"],
+    ["gpu_unsupported", "graphics card", "відеокарті"],
+  ])("covers the video and explains %s, in both languages", async (reason, en, uk) => {
+    await connect({ screen: unavailable(reason), input: unavailable("unsupported_session") });
+
+    expectVideoCovered();
+    expect(screenNotice()?.textContent).toContain(en);
+    expect(wakeButton()).toBeNull();
+
+    await act(async () => {
+      await i18n.changeLanguage("uk");
+    });
+    expect(screenNotice()?.textContent).toContain(uk);
+  });
+
+  it.each([
+    ["unsupported_session", "not supported in the device's current desktop session", "поки що не підтримується"],
+    ["helper_missing", "lanehop-helper package", "пакет lanehop-helper"],
+  ])("shows the video and explains %s for the input, in both languages", async (reason, en, uk) => {
+    await connect({ screen: AVAILABLE, input: unavailable(reason) });
+
+    expect(screenNotice()).toBeNull();
+    expect(inputNotice()?.textContent).toContain(en);
+
+    await act(async () => {
+      await i18n.changeLanguage("uk");
+    });
+    expect(inputNotice()?.textContent).toContain(uk);
+  });
+
+  it("names no display system in any text", () => {
+    for (const language of ["en", "uk"])
+      for (const namespace of ["deviceControl", "clipboard"])
+        expect(JSON.stringify(i18n.getResourceBundle(language, namespace))).not.toMatch(/wayland/i);
   });
 
   it("uncovers the same video when the screen returns", async () => {

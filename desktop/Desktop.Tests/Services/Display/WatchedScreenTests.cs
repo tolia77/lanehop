@@ -1,3 +1,4 @@
+using Desktop.Services;
 using Desktop.Services.Display;
 using Desktop.Services.Video;
 using Desktop.Tests.Services.Video;
@@ -42,6 +43,44 @@ public sealed class WatchedScreenTests
 
         Watch(10_000);
         _reports.Should().Equal("no_picture");
+    }
+
+    [Fact]
+    public void A_loss_is_reported_with_its_reason_and_so_is_a_lasting_change_of_it()
+    {
+        _source.Answer(() => ScreenCaptureResult.LostBecause(UnavailableReason.NoPicture));
+        Watch(1000);
+        _source.Answer(() => ScreenCaptureResult.LostBecause(UnavailableReason.GpuUnsupported));
+        Watch(1100);
+        _reports.Should().Equal("gpu_unsupported");
+
+        _source.Answer(() => ScreenCaptureResult.LostBecause(UnavailableReason.HelperMissing));
+        Watch(1900);
+        _source.Answer(() => ScreenCaptureResult.LostBecause(UnavailableReason.GpuUnsupported));
+        Watch(3000);
+        _reports.Should().Equal("gpu_unsupported");
+
+        _source.Answer(() => ScreenCaptureResult.LostBecause(UnavailableReason.HelperMissing));
+        Watch(2100);
+        _reports.Should().Equal("gpu_unsupported", "helper_missing");
+    }
+
+    [Fact]
+    public void A_screen_that_was_never_seen_becomes_available_with_the_first_picture()
+    {
+        var screen = new WatchedScreen(
+            _source, power: null, TestLog.Create(), () => _now, UnavailableReason.HelperMissing);
+        int reports = 0;
+        screen.StatusChanged += () => reports++;
+
+        screen.Capture();
+        screen.Status.WireReason.Should().Be("helper_missing");
+        reports.Should().Be(0);
+
+        _source.ShowOnce(4, 4, 10);
+        screen.Capture().Outcome.Should().Be(ScreenCaptureOutcome.New);
+        screen.Status.IsAvailable.Should().BeTrue();
+        reports.Should().Be(1);
     }
 
     [Fact]

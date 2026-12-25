@@ -26,7 +26,7 @@ export const clipboard = {
       disconnected: "Reconnect to resume clipboard sync",
       unavailable: {
         unsupported_session:
-          "The device is running a Wayland session, and Wayland is not supported yet",
+          "It is not supported in the device's current desktop session yet",
         no_display: "No display was found on the device",
         login_screen:
           "The clipboard is not available until someone signs in to the device",

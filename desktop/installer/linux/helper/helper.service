@@ -1,0 +1,46 @@
+[Unit]
+Description=Lanehop screen helper
+Documentation=https://port3003.kokhan.me
+# DeviceAllow below is worked out when the service starts, and needs the graphics driver's name by then.
+Wants=modprobe@drm.service
+After=modprobe@drm.service
+
+[Service]
+ExecStart=/usr/libexec/lanehop-helper
+Restart=on-failure
+RestartSec=1
+RuntimeDirectory=lanehop-helper
+RuntimeDirectoryMode=0755
+# No debugger connections, and no socket for them.
+Environment=DOTNET_EnableDiagnostics=0
+
+# SYS_ADMIN: take the buffers of a picture that another program shows.
+# SYS_PTRACE: see which program is calling.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE
+
+# The helper needs no network. Local sockets work without one.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

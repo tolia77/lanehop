@@ -24,7 +24,11 @@ public static class DisplayStatusText
     private static string Explain(UnavailableReason reason) => reason switch
     {
         UnavailableReason.UnsupportedSession =>
-            "This computer is running a Wayland session, and Wayland is not supported yet.",
+            "This kind of desktop session is not supported yet.",
+        UnavailableReason.HelperMissing =>
+            "This desktop session needs the lanehop-helper package. It is not installed or not running.",
+        UnavailableReason.GpuUnsupported =>
+            "The picture can't be read on this graphics card, or its graphics libraries are missing.",
         UnavailableReason.NoDisplay => "No display was found on this computer.",
         _ => "Something went wrong while starting it. The logs have the details.",
     };

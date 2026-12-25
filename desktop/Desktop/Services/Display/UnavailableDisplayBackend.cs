@@ -6,13 +6,16 @@ namespace Desktop.Services.Display;
 /// <summary>Stands in when no display backend works: no screen, and input that refuses every call.</summary>
 public sealed class UnavailableDisplayBackend : IDisplayBackend
 {
-    public UnavailableDisplayBackend(UnavailableReason reason)
+    public UnavailableDisplayBackend(UnavailableReason reason) : this(reason, reason)
     {
-        var status = CapabilityStatus.Unavailable(reason);
-        ScreenStatus = status;
-        InputStatus = status;
-        Keyboard = new UnavailableKeyboardService(status);
-        Mouse = new UnavailableMouseService(status);
+    }
+
+    public UnavailableDisplayBackend(UnavailableReason screen, UnavailableReason input)
+    {
+        ScreenStatus = CapabilityStatus.Unavailable(screen);
+        InputStatus = CapabilityStatus.Unavailable(input);
+        Keyboard = new UnavailableKeyboardService(() => InputStatus);
+        Mouse = new UnavailableMouseService(() => InputStatus);
     }
 
     public string Name => "unavailable";

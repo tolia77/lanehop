@@ -41,6 +41,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HelperProtocol\HelperProtocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- appsettings.json holds production defaults and always ships. The Development
          overrides are copied on Debug builds only, so a Release publish carries prod
          values with no file swapping in the build scripts. -->

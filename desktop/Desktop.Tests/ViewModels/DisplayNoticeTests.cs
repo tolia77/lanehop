@@ -44,13 +44,13 @@ public sealed class DisplayNoticeTests : IDisposable
     }
 
     [Fact]
-    public void An_unsupported_session_names_wayland()
+    public void An_unsupported_session_names_no_display_system()
     {
         using var dashboard = Dashboard(new UnavailableDisplayBackend(UnavailableReason.UnsupportedSession));
 
         dashboard.HasDisplayNotice.Should().BeTrue();
         dashboard.DisplayNoticeTitle.Should().Be("This screen can't be viewed or controlled remotely");
-        dashboard.DisplayNoticeReason.Should().Contain("Wayland is not supported yet");
+        dashboard.DisplayNoticeReason.Should().Contain("not supported yet").And.NotContain("Wayland");
     }
 
     [Fact]
@@ -95,6 +95,8 @@ public sealed class DisplayNoticeTests : IDisposable
             {
                 UnavailableReason.UnsupportedSession,
                 UnavailableReason.NoDisplay,
+                UnavailableReason.HelperMissing,
+                UnavailableReason.GpuUnsupported,
                 UnavailableReason.Error,
             }
             .Select(r => DisplayStatusText.Describe(CapabilityStatus.Unavailable(r), CapabilityStatus.Available)!.Value.Reason);

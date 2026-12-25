@@ -30,6 +30,14 @@ internal static class LinuxSession
         return IsSet("DISPLAY") ? LinuxSessionKind.X11 : LinuxSessionKind.NoDisplay;
     }
 
+    /// <summary>Whether something that needs the screen helper suits this kind of session.</summary>
+    public static CapabilityStatus HelperStatus(this LinuxSessionKind session) => session switch
+    {
+        LinuxSessionKind.Wayland => CapabilityStatus.Available,
+        LinuxSessionKind.NoDisplay => CapabilityStatus.Unavailable(UnavailableReason.NoDisplay),
+        _ => CapabilityStatus.Unavailable(UnavailableReason.UnsupportedSession),
+    };
+
     /// <summary>Whether something that needs X11 suits this kind of session.</summary>
     public static CapabilityStatus X11Status(this LinuxSessionKind session) => session switch
     {

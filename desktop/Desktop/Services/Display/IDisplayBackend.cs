@@ -17,6 +17,9 @@ public interface IDisplayBackend : IDisposable
     /// <summary>Status of <see cref="Keyboard"/> and <see cref="Mouse"/> together.</summary>
     CapabilityStatus InputStatus { get; }
 
+    /// <summary>Whether a part can become available later although nothing works at start.</summary>
+    bool MayRecover => false;
+
     /// <summary>
     /// Raised after <see cref="ScreenStatus"/> or <see cref="InputStatus"/> changed, on any thread.
     /// </summary>

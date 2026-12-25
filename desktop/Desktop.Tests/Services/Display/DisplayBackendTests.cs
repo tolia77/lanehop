@@ -118,6 +118,8 @@ public class DisplayBackendTests
     [InlineData(UnavailableReason.UnsupportedSession, "unsupported_session")]
     [InlineData(UnavailableReason.NoDisplay, "no_display")]
     [InlineData(UnavailableReason.NoPicture, "no_picture")]
+    [InlineData(UnavailableReason.HelperMissing, "helper_missing")]
+    [InlineData(UnavailableReason.GpuUnsupported, "gpu_unsupported")]
     [InlineData(UnavailableReason.Error, "error")]
     [InlineData(UnavailableReason.None, "error")]
     public void Unavailable_status_always_has_a_wire_reason(UnavailableReason reason, string expected)

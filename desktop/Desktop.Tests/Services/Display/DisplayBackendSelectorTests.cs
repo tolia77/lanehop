@@ -1,5 +1,6 @@
 using Desktop.Services;
 using Desktop.Services.Display;
+using Desktop.Services.Interfaces;
 using Desktop.Tests.Commands.Fakes;
 using FluentAssertions;
 
@@ -64,6 +65,44 @@ public class DisplayBackendSelectorTests
             _ => new UnavailableDisplayBackend(UnavailableReason.NoDisplay));
 
         DisplayBackendSelector.Select([refused, broken], TestLog.Create()).ScreenStatus.Should().Be(NoDisplay);
+    }
+
+    [Fact]
+    public void Screen_and_input_keep_their_own_reasons()
+    {
+        var broken = new FakeProvider("a", CapabilityStatus.Available,
+            _ => new UnavailableDisplayBackend(UnavailableReason.NoDisplay, UnavailableReason.Error));
+
+        var backend = DisplayBackendSelector.Select([broken], TestLog.Create());
+
+        backend.ScreenStatus.Should().Be(NoDisplay);
+        backend.InputStatus.WireReason.Should().Be("error");
+        backend.Invoking(b => b.Mouse.Click()).Should().Throw<DisplayUnavailableException>()
+            .Which.Reason.Should().Be(UnavailableReason.Error);
+    }
+
+    [Fact]
+    public void A_backend_that_may_recover_is_kept()
+    {
+        var recovering = new FakeProvider("a", CapabilityStatus.Available, _ => new RecoveringDisplay());
+        var later = new FakeProvider("b", CapabilityStatus.Available);
+
+        DisplayBackendSelector.Select([recovering, later], TestLog.Create()).Should().BeOfType<RecoveringDisplay>();
+        later.OpenCalls.Should().Be(0);
+    }
+
+    private sealed class RecoveringDisplay : IDisplayBackend
+    {
+        private readonly UnavailableDisplayBackend _parts = new(UnavailableReason.HelperMissing);
+        public string Name => "recovering";
+        public bool MayRecover => true;
+        public CapabilityStatus ScreenStatus => _parts.ScreenStatus;
+        public CapabilityStatus InputStatus => _parts.InputStatus;
+        public event Action? StatusChanged { add { } remove { } }
+        public IScreenCaptureService? Screen => null;
+        public IKeyboardService Keyboard => _parts.Keyboard;
+        public IMouseService Mouse => _parts.Mouse;
+        public void Dispose() { }
     }
 
     [Fact]

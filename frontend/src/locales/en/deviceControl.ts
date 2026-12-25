@@ -170,7 +170,11 @@ export const deviceControl = {
       wake: "Wake screen",
       reason: {
         unsupported_session:
-          "It is running a Wayland session, and Wayland is not supported yet.",
+          "It is running a kind of desktop session that is not supported yet.",
+        helper_missing:
+          "Its desktop session needs the lanehop-helper package, which is not installed or not running on the device.",
+        gpu_unsupported:
+          "The picture can't be read on its graphics card, or graphics libraries are missing there.",
         no_display: "No display was found on the device.",
         no_picture:
           "Its monitor may be asleep, switched off or disconnected, or the device may be showing a sign-in or permission prompt.",
@@ -181,7 +185,9 @@ export const deviceControl = {
       title: "Mouse and keyboard control doesn't work on this device",
       reason: {
         unsupported_session:
-          "It is running a Wayland session, and Wayland is not supported yet.",
+          "They are not supported in the device's current desktop session yet.",
+        helper_missing:
+          "Its desktop session needs the lanehop-helper package, which is not installed or not running on the device.",
         no_display: "No display was found on the device.",
         error: "Something went wrong with mouse and keyboard control on the device.",
       },
