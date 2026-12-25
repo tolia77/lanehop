@@ -773,7 +773,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
       <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-[#0a0d18] font-sans antialiased">
         {/* The single <audio> sink for the remote audio track. It lives here, not
             in MainContent next to <video>, because MainContent unmounts its
-            stream subtree in Manual mode and in failed/reconnecting states —
+            stream subtree in the idle, connecting and failed states —
             which would silence audio while the desktop keeps capturing
             (Phase 47 R47-05). Unstyled, no controls, never muted: volume/mute
             are applied by useAudioPlayback.bindAudioNode. */}
@@ -844,7 +844,7 @@ function DeviceControl({ wsUrl }: CommandWebSocketProps) {
     <div className="command-websocket flex h-dvh w-full flex-col overflow-hidden safe-pt safe-pb safe-pl safe-pr bg-surface-muted font-sans antialiased">
       {/* The single <audio> sink for the remote audio track. It lives here, not
           in MainContent next to <video>, because MainContent unmounts its
-          stream subtree in Manual mode and in failed/reconnecting states —
+          stream subtree in the idle, connecting and failed states —
           which would silence audio while the desktop keeps capturing
           (Phase 47 R47-05). Unstyled, no controls, never muted: volume/mute
           are applied by useAudioPlayback.bindAudioNode. */}

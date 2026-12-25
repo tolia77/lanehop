@@ -79,6 +79,9 @@ const MainContent: React.FC<
   // Whether pointing at the picture sends anything now.
   const pointing = connectionState === "connected" && canPoint && !inputDisabled;
 
+  // Mobile has no manual mode.
+  const isManual = activeMode === "manual" && !isMobile;
+
   const cursor = useVirtualCursor({ addAction, disabled: !pointing });
 
   // Coordinate accessors for the gesture hook (same wiring as getRealCoordsFromClient)
@@ -566,7 +569,7 @@ const MainContent: React.FC<
       // stays black until the next frame, and a still screen sends none.
       return streamFrame(
         <>
-          {renderVideoStream(!isMobile && canPoint)}
+          {renderVideoStream(!isMobile && !isManual && canPoint)}
           {screenNotice && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0a0d18]">
               {screenNotice}
@@ -676,58 +679,58 @@ const MainContent: React.FC<
     );
   }
 
-  // Manual mode never shows the video stream — render its controls and bail.
-  if (activeMode === "manual") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto bg-surface-muted p-2">
-        <ManualControls
-          disabled={disabled}
-          addAction={addAction}
-          results={terminalResults}
-          processes={processes}
-          processesLoading={processesLoading}
-          requestListProcesses={requestListProcesses}
-          killProcess={killProcess}
-          permissions={permissions}
-          inputStatus={displayStatus?.input}
-        />
-      </div>
-    );
-  }
-
-  // Interactive mode: ALWAYS render the stream through the Splitter, whether or
-  // not a panel is open. Toggling a panel only adds/removes the Splitter's
-  // right pane; the left pane (and the live <video> inside it) keeps a stable
-  // position in the tree, so React never remounts the video element. Remounting
-  // it would drop the painted frame and black out the stream until the next
-  // frame arrives — and the desktop sends no frames while the screen is static.
-  const showPanel = !!rightNode;
+  // ALWAYS render the stream through the Splitter, whether or not a panel is
+  // open, and hide it behind the controls in manual mode. Toggling a panel only
+  // adds/removes the Splitter's right pane; the left pane (and the live <video>
+  // inside it) keeps a stable position in the tree, so React never remounts the
+  // video element. Remounting it would drop the painted frame and black out the
+  // stream until the next frame arrives — and the desktop sends no frames while
+  // the screen is static.
+  const showPanel = !!rightNode && !isManual;
 
   return (
-    <div className="bg-surface flex min-h-0 flex-1 flex-col">
-      <Splitter
-        initialRatio={splitRatio ?? 0.5}
-        onRatioChange={setSplitRatio ?? (() => {})}
-        left={
-          <div
-            className={
-              showPanel
-                ? "flex h-full w-full items-stretch justify-center overflow-auto bg-[#0a0d18] p-2"
-                : "flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#0a0d18] p-2"
-            }
-            onPointerDown={recordHover}
-            onPointerMove={recordHover}
-            onPointerLeave={() => {
-              hoverRef.current = null;
-            }}
-          >
-            {renderStreamContent()}
-          </div>
-        }
-        right={
-          showPanel ? <div className="h-full w-full">{rightNode}</div> : null
-        }
-      />
+    <div className="bg-surface relative flex min-h-0 flex-1 flex-col">
+      {/* Not display: none, which would let the browser drop the painted frame. */}
+      <div className={isManual ? "invisible absolute inset-0" : "min-h-0 flex-1"}>
+        <Splitter
+          initialRatio={splitRatio ?? 0.5}
+          onRatioChange={setSplitRatio ?? (() => {})}
+          left={
+            <div
+              className={
+                showPanel
+                  ? "flex h-full w-full items-stretch justify-center overflow-auto bg-[#0a0d18] p-2"
+                  : "flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#0a0d18] p-2"
+              }
+              onPointerDown={recordHover}
+              onPointerMove={recordHover}
+              onPointerLeave={() => {
+                hoverRef.current = null;
+              }}
+            >
+              {renderStreamContent()}
+            </div>
+          }
+          right={
+            showPanel ? <div className="h-full w-full">{rightNode}</div> : null
+          }
+        />
+      </div>
+      {isManual && (
+        <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto bg-surface-muted p-2">
+          <ManualControls
+            disabled={disabled}
+            addAction={addAction}
+            results={terminalResults}
+            processes={processes}
+            processesLoading={processesLoading}
+            requestListProcesses={requestListProcesses}
+            killProcess={killProcess}
+            permissions={permissions}
+            inputStatus={displayStatus?.input}
+          />
+        </div>
+      )}
     </div>
   );
 };
