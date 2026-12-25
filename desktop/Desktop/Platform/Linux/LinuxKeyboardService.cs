@@ -22,9 +22,6 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
     private readonly LogService _log;
     private readonly IntPtr _display;
 
-    /// <summary>Lazily-resolved spare keycode for typeText remapping. -1 = not yet scanned, 0 = none free.</summary>
-    private int _spareKeycode = -1;
-
     public LinuxKeyboardService(LogService log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -93,69 +90,90 @@ internal class LinuxKeyboardService : IKeyboardService, IDisposable
         KeyUp(vk);
     }
 
+    /// <summary>
+    /// Layout-independent: gives each character to an unused key and presses that. The keys of the
+    /// layout would miss other alphabets, and need Shift for some characters.
+    /// </summary>
     public void TypeText(string text)
     {
-        if (string.IsNullOrEmpty(text)) return;
+        var keysyms = Keysyms.FromText(text);
+        if (keysyms.Count == 0) return;
 
-        // Layout-independent Unicode entry (xdotool approach): temporarily bind each
-        // codepoint's keysym to a spare keycode and fake a press/release. Going through
-        // XKeysymToKeycode on the current layout would both miss non-Latin chars and
-        // ignore shift state (keysym 'A' resolves to the 'a' keycode), so the remap
-        // path is used for every character.
-        int spare = GetSpareKeycode();
-        if (spare == 0)
-        {
-            _log.Warning("LinuxKeyboardService: no spare keycode available; typeText dropped.");
-            return;
-        }
-
+        // Searched each time: a change of the layout can use them.
+        var keys = FindEmptyKeycodes(_display);
+        if (keys.Count == 0)
+            throw new DisplayUnavailableException(
+                UnavailableReason.Error, "Text cannot be typed because the device's keyboard layout has no unused key.");
+        bool capsLock = CapsLockIsOn();
+        // It would make capital letters of small ones.
+        if (capsLock) X11Interop.XkbLockModifiers(_display, X11Interop.XkbUseCoreKbd, X11Interop.LockMask, 0);
         try
         {
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                if (c == '\r') continue; // \r\n pairs: \n alone produces Return
-
-                ulong keysym;
-                if (c == '\n') keysym = 0xFF0D;      // XK_Return
-                else if (c == '\t') keysym = 0xFF09; // XK_Tab
-                else if (char.IsSurrogatePair(text, i))
-                {
-                    keysym = 0x01000000UL + (ulong)char.ConvertToUtf32(text, i);
-                    i++; // consume low surrogate
-                }
-                else if (char.IsControl(c)) continue;
-                else if (c < 0x100) keysym = c;                  // Latin-1 keysyms map directly
-                else keysym = 0x01000000UL + c;                  // Unicode keysym convention
-
-                // Bind to both shift levels so the unshifted fake press always yields the char.
-                X11Interop.XChangeKeyboardMapping(_display, spare, 2, new[] { keysym, keysym }, 1);
-                X11Interop.XSync(_display, false);
-
-                X11Interop.XTestFakeKeyEvent(_display, (uint)spare, true, 0);
-                X11Interop.XTestFakeKeyEvent(_display, (uint)spare, false, 0);
-                X11Interop.XSync(_display, false);
-            }
+            TypeInGroups(keysyms, keys, Assign, Press, Thread.Sleep);
         }
         finally
         {
-            // Restore the spare keycode to NoSymbol so the temporary binding never leaks.
-            X11Interop.XChangeKeyboardMapping(_display, spare, 2, new ulong[] { 0, 0 }, 1);
+            if (capsLock)
+            {
+                X11Interop.XkbLockModifiers(
+                    _display, X11Interop.XkbUseCoreKbd, X11Interop.LockMask, X11Interop.LockMask);
+                X11Interop.XSync(_display, false);
+            }
+        }
+
+        void Assign(int key, uint keysym) =>
+            // For both shift levels, so that the press without Shift always gives the character.
+            X11Interop.XChangeKeyboardMapping(_display, key, 2, [keysym, keysym], 1);
+
+        void Press(IReadOnlyList<int> group)
+        {
+            X11Interop.XSync(_display, false);
+            foreach (int key in group)
+            {
+                X11Interop.XTestFakeKeyEvent(_display, (uint)key, true, 0);
+                X11Interop.XTestFakeKeyEvent(_display, (uint)key, false, 0);
+            }
             X11Interop.XSync(_display, false);
         }
     }
 
-    /// <summary>
-    /// Finds (and caches) a keycode with no keysyms bound, scanning from the top of the
-    /// device's keycode range where unused codes live. Returns 0 if none is free.
-    /// </summary>
-    private int GetSpareKeycode()
+    private bool CapsLockIsOn()
     {
-        if (_spareKeycode != -1) return _spareKeycode;
+        var root = X11Interop.XRootWindow(_display, X11Interop.XDefaultScreen(_display));
+        X11Interop.XQueryPointer(_display, root, out _, out _, out _, out _, out _, out _, out uint state);
+        return (state & X11Interop.LockMask) != 0;
+    }
 
-        var empty = FindEmptyKeycodes(_display);
-        _spareKeycode = empty.Count > 0 ? empty[0] : 0;
-        return _spareKeycode;
+    /// <summary>
+    /// An application asks for a key's meaning only when it handles the key. So every character of
+    /// a group gets a key of its own, and the keys keep their meaning for a moment after the presses.
+    /// </summary>
+    /// <param name="assign">Gives a key a keysym; 0 takes its meaning away.</param>
+    internal static void TypeInGroups(
+        IReadOnlyList<uint> keysyms, IReadOnlyList<int> emptyKeys,
+        Action<int, uint> assign, Action<IReadOnlyList<int>> press, Action<int> wait)
+    {
+        int size = Math.Min(emptyKeys.Count, X11SpareKeys.MaxKeys);
+        var group = new List<int>(size);
+        try
+        {
+            for (int done = 0; done < keysyms.Count; done += group.Count)
+            {
+                group.Clear();
+                for (int i = 0; i < size && done + i < keysyms.Count; i++)
+                {
+                    assign(emptyKeys[i], keysyms[done + i]);
+                    group.Add(emptyKeys[i]);
+                }
+                press(group);
+                wait(X11SpareKeys.SettleMs);
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < Math.Min(size, keysyms.Count); i++) assign(emptyKeys[i], 0);
+            press([]);
+        }
     }
 
     /// <summary>All keycodes with no keysyms bound, highest first.</summary>

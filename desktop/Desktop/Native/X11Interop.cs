@@ -178,6 +178,22 @@ internal static class X11Interop
     [DllImport(LibX11)]
     public static extern int XFlush(IntPtr display);
 
+    /// <summary>The state has the modifiers that are held or locked.</summary>
+    [DllImport(LibX11)]
+    public static extern bool XQueryPointer(
+        IntPtr display, IntPtr w, out IntPtr root, out IntPtr child,
+        out int rootX, out int rootY, out int winX, out int winY, out uint state);
+
+    /// <summary>Caps Lock, in the state of the keyboard and as a modifier to lock.</summary>
+    public const uint LockMask = 2;
+
+    /// <summary>The keyboard that all others feed.</summary>
+    public const uint XkbUseCoreKbd = 0x100;
+
+    /// <summary>Sets which of the chosen modifiers are locked, without pressing a key.</summary>
+    [DllImport(LibX11)]
+    public static extern bool XkbLockModifiers(IntPtr display, uint device, uint affect, uint values);
+
     // --- keyboard.typeText: spare-keycode keysym remapping (xdotool-style Unicode entry) ---
 
     [DllImport(LibX11)]

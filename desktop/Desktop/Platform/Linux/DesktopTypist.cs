@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Desktop.Services;
 using Desktop.Services.Display;
@@ -17,8 +16,6 @@ namespace Desktop.Platform.Linux;
 /// <param name="socketPath">The desktop's Wayland socket, or null when the session names none.</param>
 internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
 {
-    private const uint Enter = 0xFF0D, Tab = 0xFF09;
-
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>Returns once the desktop has typed everything.</summary>
@@ -26,7 +23,7 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
     /// <exception cref="DisplayUnavailableException">The text was not typed, or not all of it.</exception>
     public void Type(string text, Action requireAvailable)
     {
-        var keysyms = ToKeysyms(text);
+        var keysyms = Keysyms.FromText(text);
         if (keysyms.Count == 0) return;
 
         bool restoreCapsLock = false;
@@ -78,7 +75,7 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
             for (int done = 0; done < keysyms.Count;)
             {
                 var group = keysyms.GetRange(done, Math.Min(X11SpareKeys.MaxKeys, keysyms.Count - done));
-                int end = group.FindIndex(keysym => keysym is Enter or Tab) + 1;
+                int end = group.FindIndex(keysym => keysym is Keysyms.Enter or Keysyms.Tab) + 1;
                 if (end > 0) group.RemoveRange(end, group.Count - end);
                 var keys = spareKeys.Assign(group);
                 int count = keys?.Count ?? group.Count;
@@ -132,45 +129,6 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
 
     private static DisplayUnavailableException NotAnswering() => new(
         UnavailableReason.Error, "The device's desktop does not answer, so the text was not typed completely.");
-
-    /// <summary>
-    /// The X11 number of each character. Of the control characters only line ends and tabs have a
-    /// key; "\r\n" is one line end.
-    /// </summary>
-    private static List<uint> ToKeysyms(string text)
-    {
-        var keysyms = new List<uint>(text.Length);
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (c == '\n') keysyms.Add(Enter);
-            else if (c == '\t') keysyms.Add(Tab);
-            else if (char.IsSurrogatePair(text, i)) keysyms.Add(ToKeysym(char.ConvertToUtf32(text, i++)));
-            else if (char.IsControl(c) || char.IsSurrogate(c)) continue;
-            else keysyms.Add(ToKeysym(c));
-        }
-        return keysyms;
-    }
-
-    /// <summary>
-    /// Many letters, such as Cyrillic ones, have an older number too, and layouts use that one. KWin
-    /// compares numbers, so with the newer one it would not find the letter in the active layout.
-    /// </summary>
-    private static uint ToKeysym(int character)
-    {
-        if (character < 0x100) return (uint)character;
-        try
-        {
-            if (xkb_utf32_to_keysym((uint)character) is var keysym and not 0) return keysym;
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
-        {
-            // KWin itself needs the library, so this is not a desktop that can type.
-        }
-        return 0x01000000 + (uint)character;
-    }
-
-    [DllImport("libxkbcommon.so.0")] private static extern uint xkb_utf32_to_keysym(uint character);
 
     /// <summary>One connection to KWin's interfaces for typing and for the state of Caps Lock.</summary>
     private sealed class DesktopKeyboard : IDisposable

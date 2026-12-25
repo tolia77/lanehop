@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `abad9bf35e465e4447a39d0e6a1f12d0f02c228c6b0e376e3b3fb0074f7d6b0f` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `b79507cf7c172dece82b64411b52a4198900398e84f92385dccdd695e8b6315e` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `e753b350d8c03db2475ef1eb58aec0cb5dd7b70f563a25e8aaff9a24bd3df4d2` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `41531fa59d90afb5ce5fe4d06de6b2f593929d52f8c00a833b6969515a92d656` |
-| `dist/lanehop-linux-x64.tar.gz` | `b18bd42ff44845028dc208a0543e3e134f0be3486ca3ecf6cf7c8b208eb236d5` |
+| `dist/lanehop_1.0.0_amd64.deb` | `14f610ca68a9f4b61a440bb90eb534808c855054c2fcb45c441a2352cf8f06c5` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `48f3ecc8c6f1091ef6c9964fe44795dbe2d194694781c38ca7f3c0060987f90a` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `6e5b5a669ce1aeec6a36e11e8279f48ae39580437674fbd1212ad09e09f93665` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `76b6f293e7636d352c59d5f291cdc112c31acb3d70c8c6d86a94e9267e7f6042` |
+| `dist/lanehop-linux-x64.tar.gz` | `cbbdda53585991c27294c8b77f4a0011c0207ce7cc8a4d2d42fef5076cc0421d` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
