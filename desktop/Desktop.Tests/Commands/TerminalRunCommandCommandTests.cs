@@ -43,7 +43,7 @@ public class TerminalRunCommandCommandTests
             Binary = isWin ? "echo" : "printf",
             Args = isWin
                 ? new List<string> { "beta", "|", "findstr", "beta" }
-                : new List<string> { "alpha\\nbeta\\n", "|", "grep", "beta" },
+                : new List<string> { "'alpha\\nbeta\\n'", "|", "grep", "beta" },
             Cwd = isWin ? "C:\\" : "/"
         };
 

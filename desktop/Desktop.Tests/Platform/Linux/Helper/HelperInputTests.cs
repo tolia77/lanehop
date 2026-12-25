@@ -30,7 +30,7 @@ public sealed class HelperInputTests : IDisposable
     private volatile ReplyStatus _access = ReplyStatus.Ok;
     private volatile bool _hangs;
     private volatile int _delayMs;
-    private long _askedAtMs;
+    private long _inputAskedAtMs;
     private RunningHelper? _helper;
     private IDisplayBackend? _backend;
 
@@ -50,7 +50,8 @@ public sealed class HelperInputTests : IDisposable
 
     private void StartHelper(TimeSpan? idleTimeout = null) => _helper = new RunningHelper(_socket, _ =>
     {
-        Interlocked.Exchange(ref _askedAtMs, Environment.TickCount64);
+        if (Environment.CurrentManagedThreadId == _devices.ServingThread)
+            Interlocked.Exchange(ref _inputAskedAtMs, Environment.TickCount64);
         while (_hangs) Thread.Sleep(10);
         Thread.Sleep(_delayMs);
         return _access;
@@ -404,9 +405,9 @@ public sealed class HelperInputTests : IDisposable
         // Slow, but always within the reply timeout. The release waits behind a key and the regular
         // request, which together take longer than it may.
         _delayMs = 400;
-        long before = Interlocked.Read(ref _askedAtMs);
-        SpinWait.SpinUntil(() => Interlocked.Read(ref _askedAtMs) != before, 5000).Should().BeTrue();
-        long asked = Interlocked.Read(ref _askedAtMs); // the next regular request is 900 ms later
+        long before = Interlocked.Read(ref _inputAskedAtMs);
+        SpinWait.SpinUntil(() => Interlocked.Read(ref _inputAskedAtMs) != before, 5000).Should().BeTrue();
+        long asked = Interlocked.Read(ref _inputAskedAtMs); // the next regular request is 900 ms later
         Thread.Sleep(750);
         var key = Task.Run(() => backend.Keyboard.KeyDown(VkC));
         Thread.Sleep((int)Math.Max(0, asked + 960 - Environment.TickCount64));

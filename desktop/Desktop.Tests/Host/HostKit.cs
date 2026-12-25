@@ -19,6 +19,7 @@ namespace Desktop.Tests.Host;
 /// <summary>A real host, connection and dispatcher around fake system services. No window anywhere.</summary>
 internal sealed class HostKit : IDisposable
 {
+    private volatile bool _subscribed;
     private readonly string _dir = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
 
     public HostKit(string cableUrl, bool signedIn = true, ITerminalService? terminal = null, string apiUrl = "http://127.0.0.1:1",
@@ -31,6 +32,8 @@ internal sealed class HostKit : IDisposable
         var auth = new AuthService(new ApiClient(apiUrl, Log), Tokens, Log, new SystemInfo());
         WebSocket = new WebSocketClient(
             Log, cableUrl, () => Task.FromResult(Tokens.GetAccessToken()), () => Refresh(), silenceLimit);
+        WebSocket.Subscribed += () => _subscribed = true;
+        WebSocket.ConnectionStatusChanged += connected => { if (!connected) _subscribed = false; };
         var tracker = new InputStateTracker(Log);
         Dispatcher = new CommandDispatcher(
             new CommandJsonParser(), Log, WebSocket.SendAsync, Terminal, new ProcessService(Log),
@@ -72,7 +75,9 @@ internal sealed class HostKit : IDisposable
         }
     }
 
-    public Task ConnectedAsync() => UntilAsync(() => Host.Connection == HostConnection.Connected, "connected");
+    /// <summary>Connected and confirmed by the backend: until then the device does not answer.</summary>
+    public Task ConnectedAsync() =>
+        UntilAsync(() => Host.Connection == HostConnection.Connected && _subscribed, "connected and confirmed");
 
     public void Dispose()
     {

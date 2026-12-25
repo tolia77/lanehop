@@ -91,6 +91,7 @@ internal sealed class FakeDevices
     private readonly List<DeviceEvent> _reported = [];
     private readonly HashSet<ushort> _held = [];
     private int _open, _opened;
+    private volatile int _servingThread;
 
     /// <summary>The kernel refuses new devices, and the open ones stop working.</summary>
     public volatile bool Fail;
@@ -98,6 +99,9 @@ internal sealed class FakeDevices
     /// <summary>How many exist now.</summary>
     public int Open => Volatile.Read(ref _open);
     public int Opened => Volatile.Read(ref _opened);
+
+    /// <summary>The thread of the helper that serves input. The screen has a connection of its own.</summary>
+    public int ServingThread => _servingThread;
 
     public DeviceEvent[] Reported { get { lock (_sync) return [.. _reported]; } }
     public ushort[] Held { get { lock (_sync) return [.. _held.Order()]; } }
@@ -111,6 +115,7 @@ internal sealed class FakeDevices
     public (IVirtualDevice Keyboard, IVirtualDevice Pointer) Start()
     {
         if (Fail) throw new IOException("opening the device failed");
+        _servingThread = Environment.CurrentManagedThreadId;
         return (new Device(this), new Device(this));
     }
 

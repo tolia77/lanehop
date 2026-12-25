@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Many tests block pool threads. With the few of a normal start, others miss their short time limits. -->
+    <ThreadPoolMinThreads>200</ThreadPoolMinThreads>
   </PropertyGroup>
 
   <ItemGroup>
