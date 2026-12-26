@@ -15,7 +15,8 @@ namespace Desktop.Platform.Linux.Sharing;
 /// ScreenCast interfaces, with the pictures coming over PipeWire.
 /// </summary>
 /// <param name="wheelStep">What the desktop takes for one click of the wheel.</param>
-internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
+/// <param name="positionsArePixels">Whether pointer positions count the pixels of the picture.</param>
+internal sealed class DesktopPortal(int wheelStep = 1, bool positionsArePixels = false) : ISharingPortal
 {
     /// <summary>Name of the installed .desktop file, so that the permission belongs to the app.</summary>
     private const string AppId = "lanehop";
@@ -42,6 +43,13 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
     /// </summary>
     public static int WheelStepFor(string? currentDesktop) =>
         currentDesktop?.Contains("KDE", StringComparison.OrdinalIgnoreCase) == true ? 15 : 1;
+
+    /// <summary>
+    /// GNOME counts the pixels of the picture, also when the desktop is scaled. The others count in the
+    /// unit of the monitor's size, as the interface is documented.
+    /// </summary>
+    public static bool PositionsArePixelsOn(string? currentDesktop) =>
+        currentDesktop?.Contains("GNOME", StringComparison.OrdinalIgnoreCase) == true;
 
     public async Task<string?> FindProblemAsync()
     {
@@ -92,7 +100,7 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
                 int descriptor = await bus.OpenPipeWireAsync(cancel);
                 var pictures = new PipeWireStream(descriptor, node);
                 return new SharingAnswer(
-                    new SharedDesktop(bus, pictures, node, size, control, wheelStep), newToken, ControlAllowed: control);
+                    new SharedDesktop(bus, pictures, node, size, control, wheelStep, positionsArePixels), newToken, ControlAllowed: control);
             }
             catch (Exception ex)
             {
@@ -321,16 +329,30 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
         }
     }
 
-    private sealed class SharedDesktop(
-        Bus bus, PipeWireStream pictures, uint node, PictureSize? size, bool controlAllowed, int wheelStep) : ISharedDesktop
+    private sealed class SharedDesktop : ISharedDesktop
     {
+        private readonly Bus _bus;
+        private readonly PipeWireStream _pictures;
+        private readonly uint _node;
+        private readonly PictureSize? _size;
+        private readonly int _wheelStep;
+        private readonly PixelPointer? _pixelPointer;
         private volatile bool _stuck;
 
-        public bool ControlAllowed => controlAllowed;
-        public bool Ended => bus.Ended;
-        public bool Failed => _stuck || bus.Lost || pictures.Failed;
-        public PictureSize? Size => size;
-        public IPictureStream Pictures => pictures;
+        public SharedDesktop(
+            Bus bus, PipeWireStream pictures, uint node, PictureSize? size, bool controlAllowed, int wheelStep,
+            bool positionsArePixels)
+        {
+            (_bus, _pictures, _node) = (bus, pictures, node);
+            (_size, _wheelStep, ControlAllowed) = (size, wheelStep, controlAllowed);
+            if (positionsArePixels) _pixelPointer = new PixelPointer(MoveTo, MoveBy);
+        }
+
+        public bool ControlAllowed { get; }
+        public bool Ended => _bus.Ended;
+        public bool Failed => _stuck || _bus.Lost || _pictures.Failed;
+        public PictureSize? Size => _pixelPointer == null ? _size : null;
+        public IPictureStream Pictures => _pictures;
 
         public void Key(ushort code, bool pressed) => Send("NotifyKeyboardKeycode", "oa{sv}iu", (ref MessageWriter w) =>
         {
@@ -338,21 +360,39 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
             w.WriteUInt32(pressed ? 1u : 0);
         });
 
-        public void Button(ushort code, bool pressed) => Send("NotifyPointerButton", "oa{sv}iu", (ref MessageWriter w) =>
+        public void Button(ushort code, bool pressed)
         {
-            w.WriteInt32(code);
-            w.WriteUInt32(pressed ? 1u : 0);
-        });
+            // A press that is refused is not held, and a release counts in any case.
+            if (!pressed) _pixelPointer?.Button(code, pressed: false);
+            Send("NotifyPointerButton", "oa{sv}iu", (ref MessageWriter w) =>
+            {
+                w.WriteInt32(code);
+                w.WriteUInt32(pressed ? 1u : 0);
+            });
+            if (pressed) _pixelPointer?.Button(code, pressed: true);
+        }
 
         public void Wheel(int clicks) => Send("NotifyPointerAxisDiscrete", "oa{sv}ui", (ref MessageWriter w) =>
         {
             w.WriteUInt32(0); // vertical
-            w.WriteInt32(-clicks * wheelStep); // down is positive
+            w.WriteInt32(-clicks * _wheelStep); // down is positive
         });
 
-        public void Move(double x, double y) => Send("NotifyPointerMotionAbsolute", "oa{sv}udd", (ref MessageWriter w) =>
+        public void Move(double x, double y)
         {
-            w.WriteUInt32(node);
+            if (_pixelPointer != null && _pictures.Size is { } picture) _pixelPointer.Move(x, y, picture, _size);
+            else MoveTo(x, y);
+        }
+
+        private void MoveBy(double x, double y) => Send("NotifyPointerMotion", "oa{sv}dd", (ref MessageWriter w) =>
+        {
+            w.WriteDouble(x);
+            w.WriteDouble(y);
+        });
+
+        private void MoveTo(double x, double y) => Send("NotifyPointerMotionAbsolute", "oa{sv}udd", (ref MessageWriter w) =>
+        {
+            w.WriteUInt32(_node);
             w.WriteDouble(x);
             w.WriteDouble(y);
         });
@@ -361,7 +401,7 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
         {
             try
             {
-                bus.Notify(member, signature, write);
+                _bus.Notify(member, signature, write);
             }
             catch (Exception ex)
             {
@@ -375,8 +415,8 @@ internal sealed class DesktopPortal(int wheelStep = 1) : ISharingPortal
 
         public async ValueTask DisposeAsync()
         {
-            pictures.Dispose();
-            await bus.DisposeAsync();
+            _pictures.Dispose();
+            await _bus.DisposeAsync();
         }
     }
 }

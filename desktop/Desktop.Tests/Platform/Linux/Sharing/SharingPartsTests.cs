@@ -77,6 +77,105 @@ public sealed class SharingPartsTests : IDisposable
     public void The_wheel_moves_by_what_the_desktop_calls_a_click(string? desktop, int step) =>
         DesktopPortal.WheelStepFor(desktop).Should().Be(step);
 
+    [Theory]
+    [InlineData("GNOME", true)]
+    [InlineData("ubuntu:GNOME", true)]
+    [InlineData("KDE", false)]
+    [InlineData("sway", false)]
+    [InlineData(null, false)]
+    public void Only_GNOME_counts_pointer_positions_in_pixels(string? desktop, bool pixels) =>
+        DesktopPortal.PositionsArePixelsOn(desktop).Should().Be(pixels);
+
+    [Fact]
+    public void On_a_scaled_desktop_the_pointer_reaches_every_pixel_and_does_not_jump_on_the_way()
+    {
+        var moves = new List<string>();
+        var pointer = new PixelPointer(
+            (x, y) => moves.Add(FormattableString.Invariant($"to {x} {y}")),
+            (x, y) => moves.Add(FormattableString.Invariant($"by {x} {y}")));
+        var (picture, monitor) = (new PictureSize(200, 100), new PictureSize(100, 50));
+
+        pointer.Move(150.5, 20.5, picture, monitor); // out of reach, and nobody knows where the pointer is
+        pointer.Move(170.5, 80.5, picture, monitor);
+        pointer.Move(99.5, 49.5, picture, monitor);
+        pointer.Move(199.5, 99.5, picture, monitor);
+
+        moves.Should().Equal("to 99 20.5", "by 25.75 0", "by 10 30", "to 99.5 49.5", "by 50 25");
+    }
+
+    [Fact]
+    public void After_a_failed_move_the_pointer_starts_from_a_known_place()
+    {
+        var moves = new List<string>();
+        bool fails = false;
+        var pointer = new PixelPointer(
+            (x, y) => moves.Add(FormattableString.Invariant($"to {x} {y}")),
+            (_, _) => { if (fails) throw new InvalidOperationException(); });
+        var (picture, monitor) = (new PictureSize(200, 100), new PictureSize(100, 50));
+        pointer.Move(10, 10, picture, monitor);
+        fails = true;
+        pointer.Invoking(p => p.Move(150, 10, picture, monitor)).Should().Throw<InvalidOperationException>();
+        fails = false;
+
+        pointer.Move(160, 10, picture, monitor);
+
+        moves.Should().Equal("to 10 10", "to 99 10");
+    }
+
+    [Fact]
+    public void The_place_is_checked_a_second_after_the_last_absolute_move_but_not_during_a_drag()
+    {
+        var moves = new List<string>();
+        long now = 0;
+        var pointer = new PixelPointer(
+            (x, y) => moves.Add(FormattableString.Invariant($"to {x} {y}")),
+            (x, y) => moves.Add(FormattableString.Invariant($"by {x} {y}")), () => now);
+        var (picture, monitor) = (new PictureSize(200, 100), new PictureSize(100, 50));
+        void MoveAfter(int ms, double x)
+        {
+            now += ms;
+            pointer.Move(x, 10, picture, monitor);
+        }
+
+        MoveAfter(5000, 90);
+        MoveAfter(600, 110);
+        MoveAfter(600, 120); // the relative move before does not count
+        pointer.Button(0x110, pressed: true);
+        MoveAfter(5000, 130);
+        pointer.Button(0x110, pressed: false);
+        MoveAfter(0, 140);
+
+        moves.Should().Equal("to 90 10", "by 10 0", "to 99 10", "by 10.5 0", "by 5 0", "to 99 10", "by 20.5 0");
+    }
+
+    [Fact]
+    public void A_picture_of_another_size_makes_the_place_unknown()
+    {
+        var moves = new List<string>();
+        var pointer = new PixelPointer(
+            (x, y) => moves.Add(FormattableString.Invariant($"to {x} {y}")), (_, _) => moves.Add("by"), () => 0);
+        var monitor = new PictureSize(100, 50);
+        pointer.Button(0x110, pressed: true);
+        pointer.Move(90, 10, new PictureSize(200, 100), monitor);
+
+        pointer.Move(150, 10, new PictureSize(400, 200), monitor);
+
+        moves.Should().Equal("to 90 10", "to 99 10", "by");
+    }
+
+    [Fact]
+    public void Without_scaling_every_move_is_absolute()
+    {
+        var moves = new List<string>();
+        var pointer = new PixelPointer((x, y) => moves.Add($"{x} {y}"), (_, _) => moves.Add("by"));
+        var size = new PictureSize(200, 100);
+
+        pointer.Move(199, 99, size, size);
+        pointer.Move(150, 50, size, null);
+
+        moves.Should().Equal("199 99", "150 50");
+    }
+
     [Fact]
     public unsafe void Parameters_are_whole_and_can_be_read_back()
     {

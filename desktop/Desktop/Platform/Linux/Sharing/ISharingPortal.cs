@@ -44,7 +44,10 @@ internal interface ISharedDesktop : IAsyncDisposable
     /// <summary>It no longer works, and nobody said why.</summary>
     bool Failed { get; }
 
-    /// <summary>Size of the shared monitor in the unit of <see cref="Move"/>; null when it is not known.</summary>
+    /// <summary>
+    /// Size of the shared monitor in the unit of <see cref="Move"/>; null when it is not known, or when
+    /// that unit is a pixel of the picture.
+    /// </summary>
     PictureSize? Size { get; }
 
     IPictureStream Pictures { get; }
