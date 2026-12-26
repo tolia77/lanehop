@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `d1431600a59ecc69b07ce98b0710137cb023046d8d0ce87d0de2b8933b53319d` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `b848c0e68a8a688a33aa4a6c880624fe4fd68629d9eaa6675de6695e7d742a26` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `5ed925c97118036e6561efb313193469ec311bfeeaa988bcc688d4034228935f` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `c659b7c468fbcef8c14ed4b66b89f407d20b52288e6d7d0e41d2c3b319ffacbd` |
-| `dist/lanehop-linux-x64.tar.gz` | `b2383f25b818f7fc05f3661eb1df83ac4198ef37ead9f6bad0ba023f721b4802` |
+| `dist/lanehop_1.0.0_amd64.deb` | `3a9b531602217008ed9d388e0d27f0c454af2bc2105a7d6b96abc1fbf47616f7` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `3d89aa7b0db953322ce9d03c8ab55b313cdbb9be5f1f5514804c5e345593d1a6` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `87373ff4cda9018a383f79a2212bfcd75a97f0db28a29693d79e146f87f8f9be` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `5c3e4b71df47c5629f12d6361634965725848e9c744285ce3d1a31ae7c7efec8` |
+| `dist/lanehop-linux-x64.tar.gz` | `521d9d3199a00ca2d015b216a9d063a9ecf846f444069084cd7d1a19551242da` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -249,7 +249,8 @@ This installs:
 What to know:
 - The service runs as root, has no network access, and answers only the app installed at
   `/usr/lib/lanehop/Lanehop`, run by the user who is in front of the screen. The app from the
-  `.tar.gz` is refused.
+  `.tar.gz` is refused. The real protection is the user account: a harmful program that already runs as the
+  user in front can get into the app and use the helper through it.
 - After an update of the app, restart it: the running old version is refused.
 - After an update of the helper alone, or of the app alone, control and picture stop: both must have the
   same version.
@@ -261,6 +262,7 @@ What to know:
   other desktops that let clipboard managers in. GNOME on Wayland does not, so there the clipboard is shown as
   not supported in this session; GNOME on Xorg works.
 - With several monitors, the first active one is shown, and the mouse works on that one.
+- A rotated monitor is shown unrotated, and clicks land in the wrong place.
 - Control needs the kernel's `uinput` module, which the service loads. Without it the picture works, and
   the log says `no virtual keyboard and mouse`.
 
@@ -288,6 +290,8 @@ the desktop environment. Somebody at the device has to allow it once:
   Allow remote control too, and leave the box ticked that keeps the permission. On GNOME, **Allow Remote
   Interaction** is off at first: switch it on, or the viewer can only watch.
 - The desktop cannot ask while the device is locked. The question appears after unlocking.
+- GNOME ends sharing whenever the screen locks. Lanehop keeps the permission, and a viewer sees the desktop again
+  after somebody has unlocked the device. `lanehop-helper` does not depend on this.
 - After that no question appears, also not after a restart of the app. The permission is kept in
   `~/.local/share/lanehop/sharing.json`, which only its owner can read.
 - After a refusal, or when sharing is ended from the desktop's own sharing sign, the desktop asks again only

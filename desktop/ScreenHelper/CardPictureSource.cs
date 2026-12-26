@@ -18,8 +18,16 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
     {
         try
         {
-            var picture = ReadCards();
-            if (picture == null && Search()) picture = ReadCards();
+            Picture? picture;
+            try
+            {
+                picture = ReadCards();
+                if (picture == null && Search()) picture = ReadCards();
+            }
+            catch (IOException) when (Search())
+            {
+                picture = ReadCards();
+            }
             if (picture == null) return (WithoutPicture(_cards.Count, _refused), null);
             _lastProblem = null;
             return (ReplyStatus.Ok, picture);
@@ -50,16 +58,39 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
     private Picture? ReadCards()
     {
         int monitors = Monitors.Count();
-        foreach (var (path, card) in _cards.OrderBy(c => c.Key, StringComparer.Ordinal).ToList())
+        return FirstPicture(RemoveGone().Select(card => (Func<Picture?>)(() => card.Read(monitors))));
+    }
+
+    /// <summary>A card that cannot be read counts only when no other one has a picture.</summary>
+    /// <exception cref="IOException">There is none, and at least one card could not be read.</exception>
+    internal static Picture? FirstPicture(IEnumerable<Func<Picture?>> cards)
+    {
+        IOException? problem = null;
+        foreach (var read in cards)
+        {
+            try
+            {
+                if (read() is { } picture) return picture;
+            }
+            catch (IOException ex)
+            {
+                problem ??= ex;
+            }
+        }
+        return problem == null ? null : throw problem;
+    }
+
+    private List<DisplayCard> RemoveGone()
+    {
+        foreach (var (path, card) in _cards.ToList())
         {
             if (card.IsGone)
             {
                 card.Dispose();
                 _cards.Remove(path);
             }
-            else if (card.Read(monitors) is { } picture) return picture;
         }
-        return null;
+        return [.. _cards.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Value)];
     }
 
     /// <summary>
