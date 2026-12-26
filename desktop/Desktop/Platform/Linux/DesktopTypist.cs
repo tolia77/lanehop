@@ -12,16 +12,18 @@ namespace Desktop.Platform.Linux;
 /// cannot: it only presses keys, and the layout gives them their meaning. KWin has a request for
 /// it from Plasma 6.5 on. Every text gets its own connection, so a restarted desktop needs no care.
 /// X11 applications get the text through spare keys that the desktop presses.
+/// Desktops without that request, such as GNOME, type through the input method service.
 /// </summary>
 /// <param name="socketPath">The desktop's Wayland socket, or null when the session names none.</param>
-internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
+internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys, InputMethodTypist inputMethod)
 {
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>Returns once the desktop has typed everything.</summary>
     /// <param name="requireAvailable">Asked before every character; throws when typing has to stop.</param>
+    /// <param name="tapShift">See <see cref="InputMethodTypist.Type"/>.</param>
     /// <exception cref="DisplayUnavailableException">The text was not typed, or not all of it.</exception>
-    public void Type(string text, Action requireAvailable)
+    public void Type(string text, Action requireAvailable, Action tapShift)
     {
         var keysyms = Keysyms.FromText(text);
         if (keysyms.Count == 0) return;
@@ -30,6 +32,12 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
         try
         {
             using var keyboard = Open();
+            if (!keyboard.CanType)
+            {
+                // It takes text and not keys, so Caps Lock does not matter.
+                inputMethod.Type(text, requireAvailable, tapShift);
+                return;
+            }
             if (keyboard.CapsLockIsOn)
             {
                 // It would swap upper and lower case.
@@ -147,14 +155,20 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
         private readonly uint _input;
         private readonly uint? _states;
 
-        /// <exception cref="DisplayUnavailableException">This desktop cannot type text.</exception>
+        /// <exception cref="DisplayUnavailableException">The desktop is a KWin that is too old to type text.</exception>
         public DesktopKeyboard(string socketPath)
         {
             _connection = new WaylandConnection(socketPath, AnswerTimeout);
             try
             {
-                _input = _connection.Bind(InputInterface, InputVersion) ?? throw new DisplayUnavailableException(
-                    UnavailableReason.UnsupportedSession, "Typing text is not supported in this device's desktop session.");
+                if (_connection.Bind(InputInterface, InputVersion) is not { } input)
+                {
+                    if (!_connection.Has(InputInterface)) return;
+                    throw new DisplayUnavailableException(
+                        UnavailableReason.UnsupportedSession, "Typing text is not supported in this device's desktop session.");
+                }
+                _input = input;
+                CanType = true;
                 _states = _connection.Bind(StateInterface, 1);
                 _connection.EventReceived += OnEvent;
                 _connection.Request(
@@ -167,6 +181,9 @@ internal sealed class DesktopTypist(string? socketPath, X11SpareKeys spareKeys)
                 throw;
             }
         }
+
+        /// <summary>Whether the desktop has the request. Without it nothing else here may be used.</summary>
+        public bool CanType { get; }
 
         /// <summary>False as well when the desktop does not tell.</summary>
         public bool CapsLockIsOn { get; private set; }

@@ -25,7 +25,7 @@ public sealed class X11SpareKeysTests : IDisposable
             if (_desktop.CapsLock) _desktop.Problems.Enqueue("typed with Caps Lock on");
             _x11.Press(key);
         };
-        _typist = new DesktopTypist(socket, new X11SpareKeys(_x11.Connect));
+        _typist = new DesktopTypist(socket, new X11SpareKeys(_x11.Connect), new InputMethodTypist(() => null));
     }
 
     public void Dispose()
@@ -36,10 +36,13 @@ public sealed class X11SpareKeysTests : IDisposable
         _desktop.Problems.Should().BeEmpty();
     }
 
-    private void Type(string text) => _typist.Type(text, () => { });
+    /// <summary>This desktop types by itself, so it never needs a key press.</summary>
+    private static void NoTap() => throw new InvalidOperationException("Shift was pressed.");
+
+    private void Type(string text) => _typist.Type(text, () => { }, NoTap);
 
     private DisplayUnavailableException Refusal(string text) =>
-        _typist.Invoking(t => t.Type(text, () => { })).Should().Throw<DisplayUnavailableException>().Which;
+        _typist.Invoking(t => t.Type(text, () => { }, NoTap)).Should().Throw<DisplayUnavailableException>().Which;
 
     private void KeysShouldBeCleared() => _x11.Meanings.Should().BeEmpty();
 
@@ -175,7 +178,7 @@ public sealed class X11SpareKeysTests : IDisposable
         _typist.Invoking(t => t.Type("abc", () =>
         {
             if (_x11.Pressed.Count == 2) throw new DisplayUnavailableException(UnavailableReason.NoPicture, "another user");
-        })).Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(UnavailableReason.NoPicture);
+        }, NoTap)).Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(UnavailableReason.NoPicture);
 
         _x11.Typed.Should().Be("ab");
         _desktop.CapsLock.Should().BeTrue();

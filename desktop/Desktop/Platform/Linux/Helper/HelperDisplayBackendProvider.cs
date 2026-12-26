@@ -15,12 +15,13 @@ internal sealed class HelperDisplayBackendProvider : IDisplayBackendProvider
     private readonly FindMonitor? _findMonitor;
     private readonly string? _desktopSocketPath;
     private readonly Func<IX11Keyboard?> _connectX11;
+    private readonly Func<string?> _findInputMethods;
 
     /// <remarks>The paths and the functions are a test seam; production passes only the session.</remarks>
     public HelperDisplayBackendProvider(
         LinuxSessionKind session, string? socketPath = null, Func<uint, ILayerDrawer>? openDrawer = null,
         FindMonitor? findMonitor = null, string? desktopSocketPath = null,
-        Func<IX11Keyboard?>? connectX11 = null)
+        Func<IX11Keyboard?>? connectX11 = null, Func<string?>? findInputMethods = null)
     {
         _session = session;
         _socketPath = socketPath ?? HelperPaths.Socket;
@@ -28,6 +29,7 @@ internal sealed class HelperDisplayBackendProvider : IDisplayBackendProvider
         _findMonitor = findMonitor;
         _desktopSocketPath = desktopSocketPath ?? WaylandConnection.FindSocket(Environment.GetEnvironmentVariable);
         _connectX11 = connectX11 ?? X11Keyboard.Connect;
+        _findInputMethods = findInputMethods ?? InputMethodTypist.FindAddress;
     }
 
     public string Name => "helper";
@@ -44,5 +46,6 @@ internal sealed class HelperDisplayBackendProvider : IDisplayBackendProvider
         log);
 
     /// <summary>Typing goes to the desktop, so it works without the helper as well.</summary>
-    public DesktopTypist CreateTypist() => new(_desktopSocketPath, new X11SpareKeys(_connectX11));
+    public DesktopTypist CreateTypist() =>
+        new(_desktopSocketPath, new X11SpareKeys(_connectX11), new InputMethodTypist(_findInputMethods));
 }

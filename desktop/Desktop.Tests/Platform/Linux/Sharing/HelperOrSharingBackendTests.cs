@@ -32,6 +32,7 @@ public sealed class HelperOrSharingBackendTests : IDisposable
     private FakeHelper _helper = new(HelperMissing, HelperMissing);
     private HelperOrSharingBackend? _backend;
     private Timer? _viewer;
+    private string? _inputMethods;
     private volatile bool _inFront = true;
     private volatile ScreenFrame? _seen;
 
@@ -53,7 +54,7 @@ public sealed class HelperOrSharingBackendTests : IDisposable
         _helper = new FakeHelper(screen, input);
         var sharing = new SharingDisplay(
             _portal, new SharingPermissionStore(PermissionFile, _log),
-            new DesktopTypist(_socket, new X11SpareKeys(() => null)), _log,
+            new DesktopTypist(_socket, new X11SpareKeys(() => null), new InputMethodTypist(() => _inputMethods)), _log,
             () => _power, () => _inFront,
             new SharingTimes(Idle: 500, Dialog: 300, Retry: 100, Search: 100, Farewell: 150, InputWait: 1000));
         return _backend = new HelperOrSharingBackend(_helper, sharing, _log, patienceMs: 200);
@@ -616,6 +617,17 @@ public sealed class HelperOrSharingBackendTests : IDisposable
     }
 
     [Fact]
+    public void Without_a_monitor_size_positions_are_pixels_of_the_picture()
+    {
+        var backend = OpenShared();
+        _portal.Current.Size = null;
+
+        backend.Mouse.MoveTo(50, 25, new PictureSize(100, 50));
+
+        _portal.Current.Events.Should().Equal("move 100.5 50.5");
+    }
+
+    [Fact]
     public void A_click_follows_a_changed_picture_size()
     {
         var backend = OpenShared();
@@ -653,6 +665,42 @@ public sealed class HelperOrSharingBackendTests : IDisposable
         desktop.TypingVersion = null; // another desktop than KDE
         backend.Invoking(b => b.Keyboard.TypeText("Привіт")).Should().Throw<DisplayUnavailableException>()
             .Which.Reason.Should().Be(UnsupportedSession);
+    }
+
+    [Fact]
+    public void Text_presses_Shift_through_sharing_when_no_text_field_is_known()
+    {
+        using var desktop = new FakeDesktop(_socket) { TypingVersion = null };
+        using var service = new FakeInputMethods(Path.Combine(_directory, "ibus")) { HasField = false };
+        _inputMethods = service.Address;
+        var backend = OpenShared();
+        var shared = _portal.Current;
+        var noticed = Task.Run(() =>
+        {
+            SpinWait.SpinUntil(() => shared.Events.Contains("key 42 up"), 5000);
+            service.HasField = true;
+        });
+
+        backend.Keyboard.TypeText("Привіт");
+
+        noticed.Wait(1000).Should().BeTrue();
+        service.Typed.Should().Be("Привіт");
+        service.Problems.Should().BeEmpty();
+        shared.Events.Should().Equal("key 42 down", "key 42 up");
+    }
+
+    [Fact]
+    public void Shift_that_the_viewer_holds_stays_down_while_text_looks_for_a_field()
+    {
+        using var desktop = new FakeDesktop(_socket) { TypingVersion = null };
+        using var service = new FakeInputMethods(Path.Combine(_directory, "ibus")) { HasField = false };
+        _inputMethods = service.Address;
+        var backend = OpenShared();
+        backend.Keyboard.KeyDown(VkShift);
+
+        backend.Invoking(b => b.Keyboard.TypeText("a")).Should().Throw<DisplayUnavailableException>();
+
+        _portal.Current.Events.Should().Equal("key 42 down");
     }
 
     [Fact]

@@ -9,6 +9,9 @@ namespace Desktop.Platform.Linux.Helper;
 /// </summary>
 internal static class VkToLinuxKeyMap
 {
+    /// <summary>The kernel's number of the left Shift key.</summary>
+    public const ushort Shift = 42;
+
     private static readonly Dictionary<ushort, ushort> Map = Build();
 
     public static IReadOnlyCollection<ushort> LinuxKeys => Map.Values;
@@ -21,7 +24,7 @@ internal static class VkToLinuxKeyMap
         var map = new Dictionary<ushort, ushort>
         {
             // Modifiers: without a side, sided
-            { 0x10, 42 }, { 0xA0, 42 }, { 0xA1, 54 },   // Shift
+            { 0x10, Shift }, { 0xA0, Shift }, { 0xA1, 54 },   // Shift
             { 0x11, 29 }, { 0xA2, 29 }, { 0xA3, 97 },   // Control
             { 0x12, 56 }, { 0xA4, 56 }, { 0xA5, 100 },  // Alt
             { 0x5B, 125 }, { 0x5C, 126 },               // logo

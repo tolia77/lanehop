@@ -33,6 +33,7 @@ public sealed class HelperInputTests : IDisposable
     private long _inputAskedAtMs;
     private RunningHelper? _helper;
     private IDisplayBackend? _backend;
+    private string? _inputMethods;
 
     public HelperInputTests()
     {
@@ -63,7 +64,7 @@ public sealed class HelperInputTests : IDisposable
         _backend = new HelperDisplayBackendProvider(
             LinuxSessionKind.Wayland, _socket, new FakeDrawer().Start,
             name => _monitors.TryGetValue(name, out var place) ? place : null, _desktopSocket,
-            connectX11: () => null).Open(_log);
+            connectX11: () => null, findInputMethods: () => _inputMethods).Open(_log);
         InputShouldBecome("available");
         if (_source.Status == ReplyStatus.Ok)
             SpinWait.SpinUntil(() => _backend.ScreenStatus.IsAvailable, 5000).Should().BeTrue();
@@ -233,6 +234,47 @@ public sealed class HelperInputTests : IDisposable
         InputStatus.Should().Be("available");
         backend.Keyboard.KeyDown(VkC);
         _devices.Held.Should().Equal(C);
+    }
+
+    [LinuxFact]
+    public void Text_presses_Shift_through_the_helper_when_no_text_field_is_known()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket) { TypingVersion = null };
+        using var service = new FakeInputMethods(Path.Combine(_directory, "ibus")) { HasField = false };
+        _inputMethods = service.Address;
+        StartHelper();
+        var backend = Open();
+        var noticed = Task.Run(() =>
+        {
+            SpinWait.SpinUntil(() => _devices.Reported.Length == 2, 5000);
+            service.HasField = true;
+        });
+
+        backend.Keyboard.TypeText("Привіт");
+
+        noticed.Wait(1000).Should().BeTrue();
+        service.Typed.Should().Be("Привіт");
+        service.Problems.Should().BeEmpty();
+        _devices.Reported.Should().Equal(Key(Shift, 1), Key(Shift, 0));
+        LogShouldNotTell("Привіт");
+    }
+
+    [LinuxFact]
+    public void Shift_that_the_viewer_holds_stays_down_while_text_looks_for_a_field()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket) { TypingVersion = null };
+        using var service = new FakeInputMethods(Path.Combine(_directory, "ibus")) { HasField = false };
+        _inputMethods = service.Address;
+        StartHelper();
+        var backend = Open();
+        backend.Keyboard.KeyDown(VkShift);
+
+        backend.Invoking(b => b.Keyboard.TypeText("a")).Should().Throw<DisplayUnavailableException>();
+
+        _devices.Reported.Should().Equal(Key(Shift, 1));
+        backend.Keyboard.KeyUp(VkShift);
+        backend.Invoking(b => b.Keyboard.TypeText("a")).Should().Throw<DisplayUnavailableException>();
+        _devices.Reported.Should().Equal(Key(Shift, 1), Key(Shift, 0), Key(Shift, 1), Key(Shift, 0));
     }
 
     [LinuxFact]

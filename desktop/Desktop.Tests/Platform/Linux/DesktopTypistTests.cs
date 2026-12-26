@@ -21,7 +21,7 @@ public sealed class DesktopTypistTests : IDisposable
     {
         _socket = Path.Combine(_directory, "wayland-0");
         _desktop = new FakeDesktop(_socket);
-        _typist = new DesktopTypist(_socket, new X11SpareKeys(() => null));
+        _typist = new DesktopTypist(_socket, new X11SpareKeys(() => null), new InputMethodTypist(() => null));
     }
 
     public void Dispose()
@@ -31,10 +31,13 @@ public sealed class DesktopTypistTests : IDisposable
         _desktop.Problems.Should().BeEmpty();
     }
 
-    private void Type(string text) => _typist.Type(text, () => { });
+    /// <summary>This desktop types by itself, so it never needs a key press.</summary>
+    private static void NoTap() => throw new InvalidOperationException("Shift was pressed.");
+
+    private void Type(string text) => _typist.Type(text, () => { }, NoTap);
 
     private DisplayUnavailableException Refusal(string text) =>
-        _typist.Invoking(t => t.Type(text, () => { })).Should().Throw<DisplayUnavailableException>().Which;
+        _typist.Invoking(t => t.Type(text, () => { }, NoTap)).Should().Throw<DisplayUnavailableException>().Which;
 
     [Theory]
     [InlineData("Привіт, Її Ґґ Hello @# é € 漢字 😀")]
@@ -219,7 +222,7 @@ public sealed class DesktopTypistTests : IDisposable
             }
             var waited = Stopwatch.StartNew();
 
-            new DesktopTypist(path, new X11SpareKeys(() => null)).Invoking(t => t.Type("a", () => { })).Should().Throw<DisplayUnavailableException>();
+            new DesktopTypist(path, new X11SpareKeys(() => null), new InputMethodTypist(() => null)).Invoking(t => t.Type("a", () => { }, NoTap)).Should().Throw<DisplayUnavailableException>();
 
             waited.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
         }
@@ -233,7 +236,7 @@ public sealed class DesktopTypistTests : IDisposable
     public void Without_a_socket_text_is_refused()
     {
         foreach (var path in new[] { null, Path.Combine(_directory, "missing"), "/" + new string('x', 300) })
-            new DesktopTypist(path, new X11SpareKeys(() => null)).Invoking(t => t.Type("a", () => { })).Should().Throw<DisplayUnavailableException>()
+            new DesktopTypist(path, new X11SpareKeys(() => null), new InputMethodTypist(() => null)).Invoking(t => t.Type("a", () => { }, NoTap)).Should().Throw<DisplayUnavailableException>()
                 .Which.Reason.Should().Be(UnavailableReason.Error);
     }
 
@@ -246,7 +249,7 @@ public sealed class DesktopTypistTests : IDisposable
         _typist.Invoking(t => t.Type("abc", () =>
         {
             if (++asked == 3) throw new DisplayUnavailableException(UnavailableReason.NoPicture, "another user");
-        })).Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(UnavailableReason.NoPicture);
+        }, NoTap)).Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(UnavailableReason.NoPicture);
 
         _desktop.Typed.Should().Be("ab");
         _desktop.CapsLock.Should().BeTrue();

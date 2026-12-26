@@ -84,6 +84,9 @@ internal sealed class WaylandConnection : IDisposable
         return id;
     }
 
+    /// <summary>Whether the desktop has the interface, in any version.</summary>
+    public bool Has(string interfaceName) => _globals.ContainsKey(interfaceName);
+
     /// <summary>Queues a request; <see cref="RoundTrip"/> and <see cref="Flush"/> send it.</summary>
     public void Request(uint target, int opcode, params ReadOnlySpan<byte[]> arguments)
     {

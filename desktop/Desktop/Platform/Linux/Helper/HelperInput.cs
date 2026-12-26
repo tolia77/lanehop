@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Desktop.Services;
@@ -40,6 +41,8 @@ internal sealed class HelperInput : IDisposable
     // connection has to end. Input counts as unavailable from then on.
     private volatile bool _eventLost;
     private bool _noDeviceLogged;
+    // What the virtual keyboard holds. Used with the lock held.
+    private readonly HashSet<ushort> _heldKeys = [];
     private InputEvent _lastPosition = InputEvent.Position(ushort.MaxValue / 2, ushort.MaxValue / 2);
     private volatile bool _disposed;
 
@@ -65,12 +68,19 @@ internal sealed class HelperInput : IDisposable
     /// <summary>Returns once the event has reached the system, within the reply timeout.</summary>
     /// <exception cref="DisplayUnavailableException">Input is unavailable, or has just become so.</exception>
     /// <exception cref="InvalidOperationException">The key would complete a reserved combination.</exception>
-    public void Send(InputEvent input) => Send(() => input);
+    public void Send(InputEvent input) => Send(() => [input]);
 
     /// <summary>Moves the pointer as little as the system notices, which wakes a sleeping monitor.</summary>
-    public void Wake() => Send(() => _lastPosition);
+    public void Wake() => Send(() => [_lastPosition]);
 
-    private void Send(Func<InputEvent> choose)
+    /// <summary>
+    /// Presses and releases a key that does nothing by itself. Does nothing while the viewer holds a
+    /// key: that has the same effect already, and together they could be a shortcut.
+    /// </summary>
+    public void Tap(ushort key) => Send(() =>
+        _heldKeys.Count > 0 ? [] : [InputEvent.Key(key, pressed: true), InputEvent.Key(key, pressed: false)]);
+
+    private void Send(Func<InputEvent[]> choose)
     {
         RequireAvailable();
         long started = Stopwatch.GetTimestamp();
@@ -85,10 +95,10 @@ internal sealed class HelperInput : IDisposable
             DropAfterLostEvent();
             // Whoever held the lock may have found out that the service is gone.
             RequireAvailable();
-            var input = choose();
+            var events = choose();
             var left = ReplyTimeout - Stopwatch.GetElapsedTime(started);
-            var answer = Ask(left > TimeSpan.Zero ? left : TimeSpan.Zero, input);
-            if (input.Kind == InputEventKind.Position) _lastPosition = input;
+            var answer = Ask(left > TimeSpan.Zero ? left : TimeSpan.Zero, events);
+            foreach (var input in events) Remember(input, answer);
             if (answer == ReplyStatus.ReservedKeys)
                 throw new InvalidOperationException("This key combination is reserved for the device itself.");
             if (answer != ReplyStatus.Ok)
@@ -103,6 +113,15 @@ internal sealed class HelperInput : IDisposable
         }
     }
 
+    /// <summary>Call with the lock held.</summary>
+    private void Remember(InputEvent input, ReplyStatus? answer)
+    {
+        if (input.Kind == InputEventKind.Position) _lastPosition = input;
+        if (input.Kind != InputEventKind.Key || answer != ReplyStatus.Ok) return;
+        if (input.Value != 0) _heldKeys.Add(input.Code);
+        else _heldKeys.Remove(input.Code);
+    }
+
     /// <exception cref="DisplayUnavailableException">Input is unavailable.</exception>
     public void RequireAvailable()
     {
@@ -115,6 +134,7 @@ internal sealed class HelperInput : IDisposable
         if (!_eventLost) return;
         _client.Disconnect();
         _devicesSinceMs = null;
+        _heldKeys.Clear();
         _reason = UnavailableReason.HelperMissing; // before the flag, so that the status never flickers
         _eventLost = false;
     }
@@ -137,6 +157,7 @@ internal sealed class HelperInput : IDisposable
         }
 
         _devicesSinceMs = null;
+        _heldKeys.Clear(); // released together with the devices
         if (answer == ReplyStatus.NoInputDevice && !_noDeviceLogged)
         {
             _noDeviceLogged = true;

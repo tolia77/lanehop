@@ -25,7 +25,7 @@ internal sealed class HelperKeyboardService(HelperInput input, DesktopTypist typ
     public void TypeText(string text)
     {
         input.RequireAvailable();
-        typist.Type(text, input.RequireAvailable);
+        typist.Type(text, input.RequireAvailable, () => input.Tap(VkToLinuxKeyMap.Shift));
     }
 
     private void Send(ushort vk, bool pressed)

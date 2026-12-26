@@ -94,8 +94,21 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
     public void TypeText(string text)
     {
         requireOpen();
-        typist.Type(text, requireOpen);
+        typist.Type(text, requireOpen, TapShift);
     }
+
+    /// <summary>
+    /// Not while the viewer holds a key: that has the same effect already, and together they could be
+    /// a shortcut.
+    /// </summary>
+    private void TapShift() => Send(desktop =>
+    {
+        const ushort Shift = VkToLinuxKeyMap.Shift;
+        if (_heldKeys.Count > 0) return;
+        Press(desktop, _heldKeys, Shift, () => desktop.Key(Shift, pressed: true));
+        _heldKeys.Remove(Shift);
+        desktop.Key(Shift, pressed: false);
+    });
 
     private bool TryMap(ushort vk, out ushort key)
     {
