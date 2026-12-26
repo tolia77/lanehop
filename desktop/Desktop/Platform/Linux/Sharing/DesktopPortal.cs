@@ -68,6 +68,21 @@ internal sealed class DesktopPortal(int wheelStep = 1, bool positionsArePixels =
         }
     }
 
+    public async Task<bool> EndsWhileLockedAsync()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(CallTimeout);
+            using var bus = new Bus();
+            await bus.ConnectAsync(limit.Token);
+            return await bus.IsGnomeLockedAsync(limit.Token);
+        }
+        catch (Exception)
+        {
+            return false; // another desktop, or no answer
+        }
+    }
+
     public async Task<SharingAnswer> OpenAsync(string? token, CancellationToken cancel)
     {
         var bus = new Bus();
@@ -187,6 +202,17 @@ internal sealed class DesktopPortal(int wheelStep = 1, bool positionsArePixels =
                 w.WriteString(name);
                 w.WriteString("version");
             })).WaitAsync(cancel);
+
+        /// <summary>Also true while GNOME's lock screen shows before it asks for the password.</summary>
+        public Task<bool> IsGnomeLockedAsync(CancellationToken cancel)
+        {
+            const string name = "org.gnome.ScreenSaver";
+            var writer = _bus.GetMessageWriter();
+            writer.WriteMethodCallHeader(name, "/org/gnome/ScreenSaver", name, "GetActive");
+            return _bus.CallMethodAsync(
+                writer.CreateMessage(), static (Message message, object? _) => message.GetBodyReader().ReadBool(), null)
+                .WaitAsync(cancel);
+        }
 
         /// <summary>Has to be the first call to the portal on a connection. Older portals do not have it.</summary>
         public async Task RegisterAsync(CancellationToken cancel)

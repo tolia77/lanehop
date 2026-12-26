@@ -364,6 +364,52 @@ public sealed class HelperOrSharingBackendTests : IDisposable
     }
 
     [Fact]
+    public void A_lock_that_ends_sharing_keeps_the_permission()
+    {
+        OpenShared();
+
+        _portal.Current.HasEnded = true;
+        Thread.Sleep(50); // the desktop says it a moment later
+        _portal.Locked = true;
+        ShouldBecome("no_picture/no_picture");
+        Thread.Sleep(LongMs);
+        File.Exists(PermissionFile).Should().BeTrue();
+        _portal.Attempts.Should().ContainSingle("a locked desktop would refuse, as if a person had");
+
+        _portal.Locked = false;
+        Until(() => _portal.Sessions.Length == 2);
+        ShouldBecome(Works);
+        _portal.Dialogs.Should().Be(1);
+    }
+
+    [Fact]
+    public void After_unlocking_the_permission_counts_again_also_without_a_viewer()
+    {
+        OpenShared();
+        _portal.Locked = true;
+        _portal.Current.HasEnded = true;
+        ShouldBecome("no_picture/no_picture");
+        Leave();
+
+        _portal.Locked = false;
+
+        ShouldBecome(Works);
+        _portal.Attempts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Sharing_that_a_person_ended_just_before_the_app_closes_is_forgotten()
+    {
+        OpenShared();
+
+        _portal.Current.HasEnded = true;
+        Leave();
+        _backend!.Dispose();
+
+        File.Exists(PermissionFile).Should().BeFalse();
+    }
+
+    [Fact]
     public void The_button_stores_the_permission_and_leaves_sharing_closed()
     {
         Open();

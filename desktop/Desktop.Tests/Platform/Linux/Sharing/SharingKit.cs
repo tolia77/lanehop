@@ -28,6 +28,9 @@ internal sealed class FakePortal : ISharingPortal
     /// <summary>Holds back the answer to a stored permission, and gives it even when canceled.</summary>
     public volatile TaskCompletionSource? Delay;
 
+    /// <summary>The screen is locked on a desktop that allows no sharing meanwhile.</summary>
+    public volatile bool Locked;
+
     public int Searches => Volatile.Read(ref _searches);
     /// <summary>What sharing was opened with, one entry per attempt.</summary>
     public string?[] Attempts { get { lock (_sync) return [.. _tokens]; } }
@@ -42,12 +45,14 @@ internal sealed class FakePortal : ISharingPortal
         return Task.FromResult(Missing);
     }
 
+    public Task<bool> EndsWhileLockedAsync() => Task.FromResult(Locked);
+
     public Task<SharingAnswer> OpenAsync(string? token, CancellationToken cancel)
     {
         lock (_sync)
         {
             _tokens.Add(token);
-            if (Broken) return Task.FromException<SharingAnswer>(new TimeoutException());
+            if (Broken || Locked) return Task.FromException<SharingAnswer>(new TimeoutException());
             if (token != null && GivesUp) return Task.FromResult(new SharingAnswer(null));
             if (token != null && token == ValidToken)
             {
@@ -137,7 +142,7 @@ internal sealed class FakeStream : IPictureStream
     private ScreenFrame? _next;
 
     public bool Failed => false;
-    public PictureSize? Size { get; private set; } = new(200, 100);
+    public PictureSize? Size { get; set; } = new(200, 100);
     public bool HasStarted { get; private set; }
 
     public void Show(byte color, int width = 200, int height = 100)

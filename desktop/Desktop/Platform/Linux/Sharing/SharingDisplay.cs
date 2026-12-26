@@ -47,11 +47,11 @@ internal sealed class SharingDisplay : IScreenCaptureService
     // Written by the loop only.
     private volatile Open? _open;
     private volatile SharingPermission? _permission;
-    private volatile bool _isOffered, _isRefused, _isAsking, _hasProblem, _isInFront = true;
+    private volatile bool _isOffered, _isRefused, _isAsking, _hasProblem, _isInFront = true, _isLocked;
     private Task<SharingAnswer>? _opening;
     private CancellationTokenSource? _openingCancel;
     private long _openingSinceMs;
-    private long? _failedSinceMs;
+    private long? _failedSinceMs, _endedSinceMs;
     private string? _lastProblem;
     private (CapabilityStatus, CapabilityStatus) _reported;
 
@@ -123,6 +123,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
 
     private CapabilityStatus ClosedStatus =>
         _isRefused || _isAsking || _permission == null ? CapabilityStatus.Unavailable(UnavailableReason.PermissionRequired)
+        : _isLocked ? CapabilityStatus.Unavailable(UnavailableReason.NoPicture)
         : _hasProblem ? CapabilityStatus.Unavailable(UnavailableReason.Error)
         : CapabilityStatus.Available;
 
@@ -202,6 +203,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
             await _wake.WaitAsync(StepMs);
         }
         await CancelOpeningAsync();
+        await ForgetIfEndedAsync();
         await CloseAsync();
     }
 
@@ -211,6 +213,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
         {
             _isRequested = false;
             await CancelOpeningAsync();
+            await ForgetIfEndedAsync();
             await CloseAsync();
             return;
         }
@@ -234,6 +237,8 @@ internal sealed class SharingDisplay : IScreenCaptureService
         }
         if (_open is { } open) await FollowOpenAsync(open);
         if (_opening != null) return;
+        if (_isLocked && _retrying.TryBegin()) _isLocked = await _portal.EndsWhileLockedAsync();
+        if (_isLocked) return;
 
         if (_isRequested)
         {
@@ -247,7 +252,9 @@ internal sealed class SharingDisplay : IScreenCaptureService
         }
         else if (_open == null && !_isRefused && MsSinceViewer < Math.Min(ViewerMs, _times.Idle) && _retrying.TryBegin())
         {
-            BeginOpening(_permission?.Token);
+            // The desktop would refuse, and that must not count as the answer of a person.
+            _isLocked = await _portal.EndsWhileLockedAsync();
+            if (!_isLocked) BeginOpening(_permission?.Token);
         }
     }
 
@@ -302,7 +309,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
             unavailableUntilSeen: _hasProblem ? UnavailableReason.Error : UnavailableReason.None);
         screen.StatusChanged += Report;
         _input.Attach(desktop);
-        _failedSinceMs = null;
+        _failedSinceMs = _endedSinceMs = null;
         _lastProblem = null;
         _open = new Open(desktop, screen);
         _isRefused = _isAsking = _hasProblem = false;
@@ -334,8 +341,20 @@ internal sealed class SharingDisplay : IScreenCaptureService
         long now = Environment.TickCount64;
         if (open.Desktop.Ended)
         {
-            _log.Info("Screen sharing: ended at the device");
-            Refuse(forget: true);
+            _endedSinceMs ??= now;
+            if (await _portal.EndsWhileLockedAsync())
+            {
+                // Nobody took the permission back. Sharing opens again once the screen is unlocked.
+                _log.Info("Screen sharing: ended, because the device was locked");
+                _isLocked = true;
+            }
+            // The desktop can say a moment later that it is locked.
+            else if (now - _endedSinceMs < _times.Farewell) return;
+            else
+            {
+                _log.Info("Screen sharing: ended at the device");
+                Refuse(forget: true);
+            }
             await CloseAsync();
         }
         else if (open.Desktop.Failed)
@@ -350,6 +369,12 @@ internal sealed class SharingDisplay : IScreenCaptureService
         {
             await CloseAsync();
         }
+    }
+
+    /// <summary>For sharing that is closed before it was clear why the desktop had ended it.</summary>
+    private async Task ForgetIfEndedAsync()
+    {
+        if (_open is { Desktop.Ended: true } && !await _portal.EndsWhileLockedAsync()) Refuse(forget: true);
     }
 
     /// <summary>From now on only <see cref="RequestPermission"/> or a restart of the app asks again.</summary>

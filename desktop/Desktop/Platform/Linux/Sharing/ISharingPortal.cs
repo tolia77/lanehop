@@ -12,6 +12,12 @@ internal interface ISharingPortal
     Task<string?> FindProblemAsync();
 
     /// <summary>
+    /// Whether the screen is locked now on a desktop that ends all sharing then, and allows it again
+    /// after unlocking. False when the desktop does not say.
+    /// </summary>
+    Task<bool> EndsWhileLockedAsync();
+
+    /// <summary>
     /// Starts sharing. Opens a dialog unless the permission is enough, and then waits for the answer
     /// without a limit. Every other step has one.
     /// </summary>
@@ -38,7 +44,10 @@ internal interface ISharedDesktop : IAsyncDisposable
     /// <summary>Whether the person allowed mouse and keyboard as well.</summary>
     bool ControlAllowed { get; }
 
-    /// <summary>The desktop ended it, usually because the person at the device wanted that.</summary>
+    /// <summary>
+    /// The desktop ended it, because the person at the device wanted that or because the screen was
+    /// locked, see <see cref="ISharingPortal.EndsWhileLockedAsync"/>.
+    /// </summary>
     bool Ended { get; }
 
     /// <summary>It no longer works, and nobody said why.</summary>
