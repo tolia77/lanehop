@@ -58,13 +58,15 @@ public sealed class HelperInputTests : IDisposable
         return _access;
     }, _source, _devices, idleTimeout);
 
+    private readonly InputGate _gate = new();
+
     /// <summary>Opens the app's side and waits for input, and for the first picture if there is one.</summary>
     private IDisplayBackend Open()
     {
         _backend = new HelperDisplayBackendProvider(
             LinuxSessionKind.Wayland, _socket, new FakeDrawer().Start,
             name => _monitors.TryGetValue(name, out var place) ? place : null, _desktopSocket,
-            connectX11: () => null, findInputMethods: () => _inputMethods).Open(_log);
+            connectX11: () => null, findInputMethods: () => _inputMethods).Open(_log, _gate);
         InputShouldBecome("available");
         if (_source.Status == ReplyStatus.Ok)
             SpinWait.SpinUntil(() => _backend.ScreenStatus.IsAvailable, 5000).Should().BeTrue();
@@ -234,6 +236,24 @@ public sealed class HelperInputTests : IDisposable
         InputStatus.Should().Be("available");
         backend.Keyboard.KeyDown(VkC);
         _devices.Held.Should().Equal(C);
+    }
+
+    [LinuxFact]
+    public void A_text_stops_when_input_must_no_longer_go_to_the_helper()
+    {
+        using var desktop = new FakeDesktop(_desktopSocket);
+        desktop.OnTyped = _ =>
+        {
+            _gate.IsClosed = true;
+            return default;
+        };
+        StartHelper();
+        var backend = Open();
+
+        backend.Invoking(b => b.Keyboard.TypeText("Привіт")).Should().Throw<DisplayUnavailableException>()
+            .Which.Reason.Should().Be(UnavailableReason.PermissionRequired);
+
+        desktop.Typed.Should().Be("П");
     }
 
     [LinuxFact]

@@ -7,7 +7,10 @@ namespace Desktop.Platform.Linux.Sharing;
 
 /// <param name="Token">What the desktop recognizes the permission by. Never goes into a log.</param>
 /// <param name="Control">Whether mouse and keyboard were allowed as well.</param>
-internal sealed record SharingPermission(string Token, bool Control);
+/// <param name="InsteadOfHelper">
+/// The helper was there at that time, but could not read the graphics card. Its input works even so.
+/// </param>
+internal sealed record SharingPermission(string Token, bool Control, bool InsteadOfHelper = false);
 
 /// <summary>Keeps the permission to share the screen in a file that only its owner can read.</summary>
 internal sealed class SharingPermissionStore(string path, LogService log)

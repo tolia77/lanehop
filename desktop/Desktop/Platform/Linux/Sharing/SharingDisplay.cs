@@ -57,6 +57,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
 
     // Written by others.
     private volatile bool _isWanted, _isRequested;
+    private volatile Card _card;
     private long _viewerMs = long.MinValue / 2;
     private bool _disposed;
 
@@ -99,6 +100,21 @@ internal sealed class SharingDisplay : IScreenCaptureService
     public bool IsOffered => _isOffered;
 
     public bool IsOpen => _open != null;
+
+    /// <summary>
+    /// Whether a person allowed only the picture although the helper was there, also before the last
+    /// start of the app. The helper must not overrule that until it has shown that it can read the card:
+    /// then it is the way that needs no permission. Whoever installs it afterwards allows its control.
+    /// </summary>
+    public bool IsControlRefused => _permission is { Control: false, InsteadOfHelper: true };
+
+    /// <summary>What the helper last showed about the graphics card; null when there is no helper.</summary>
+    public bool? CardIsReadable
+    {
+        set => _card = value switch { null => Card.Unknown, true => Card.Readable, false => Card.Unreadable };
+    }
+
+    private enum Card { Unknown, Readable, Unreadable }
 
     public CapabilityStatus ScreenStatus => _open is { } open ? open.Screen.Status : ClosedStatus;
 
@@ -157,8 +173,9 @@ internal sealed class SharingDisplay : IScreenCaptureService
     /// <summary>For input: opens sharing with the stored permission if needed, and waits for that.</summary>
     private void RequireOpen()
     {
+        // First: after a failure, sharing opens again only for a viewer. Input that is refused is none.
+        if (_open is { } used ? used.Desktop.ControlAllowed : _permission is { Control: true }) NoticeViewer();
         RequireInput();
-        NoticeViewer();
         if (_open != null) return;
         long since = Environment.TickCount64;
         while (_open == null && Environment.TickCount64 - since < _times.InputWait)
@@ -209,6 +226,11 @@ internal sealed class SharingDisplay : IScreenCaptureService
 
     private async Task StepAsync()
     {
+        if (_card == Card.Readable && IsControlRefused)
+        {
+            _permission = _permission! with { InsteadOfHelper = false };
+            _store.Save(_permission);
+        }
         if (!_isWanted)
         {
             _isRequested = false;
@@ -230,6 +252,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
         }
 
         _isInFront = _isUserInFront();
+        _input.IsPaused = !_isInFront;
         if (_opening is { } opening)
         {
             _isRequested = false; // that question is being asked already
@@ -309,6 +332,7 @@ internal sealed class SharingDisplay : IScreenCaptureService
             unavailableUntilSeen: _hasProblem ? UnavailableReason.Error : UnavailableReason.None);
         screen.StatusChanged += Report;
         _input.Attach(desktop);
+        _input.IsPaused = !_isInFront;
         _failedSinceMs = _endedSinceMs = null;
         _lastProblem = null;
         _open = new Open(desktop, screen);
@@ -325,7 +349,8 @@ internal sealed class SharingDisplay : IScreenCaptureService
             return;
         }
 
-        var permission = answer.Token == null ? null : new SharingPermission(answer.Token, answer.ControlAllowed);
+        var permission = answer.Token == null ? null : new SharingPermission(
+            answer.Token, answer.ControlAllowed, InsteadOfHelper: _card == Card.Unreadable);
         if (permission != _permission) _store.Save(permission);
         _permission = permission;
         if (answer.Problem == null) return;

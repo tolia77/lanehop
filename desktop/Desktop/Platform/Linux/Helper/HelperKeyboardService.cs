@@ -9,7 +9,8 @@ namespace Desktop.Platform.Linux.Helper;
 /// Keys through the root helper's virtual keyboard, where the device's layout decides the
 /// characters. Text goes to the desktop instead and never reaches the helper.
 /// </summary>
-internal sealed class HelperKeyboardService(HelperInput input, DesktopTypist typist, LogService log) : IKeyboardService
+internal sealed class HelperKeyboardService(
+    HelperInput input, DesktopTypist typist, InputGate gate, LogService log) : IKeyboardService
 {
     public void KeyDown(ushort vk) => Send(vk, pressed: true);
 
@@ -24,8 +25,15 @@ internal sealed class HelperKeyboardService(HelperInput input, DesktopTypist typ
 
     public void TypeText(string text)
     {
+        RequireAllowed();
+        typist.Type(text, RequireAllowed, () => input.Tap(VkToLinuxKeyMap.Shift));
+    }
+
+    /// <summary>Also asked in the middle of a text, which can be long.</summary>
+    private void RequireAllowed()
+    {
+        gate.Require();
         input.RequireAvailable();
-        typist.Type(text, input.RequireAvailable, () => input.Tap(VkToLinuxKeyMap.Shift));
     }
 
     private void Send(ushort vk, bool pressed)

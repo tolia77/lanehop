@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Desktop.Platform.Linux.Helper;
 using Desktop.Platform.Linux.Sharing;
 using Desktop.Services;
 using Desktop.Services.Display;
@@ -20,6 +21,7 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
 
     private readonly IDisplayBackend _helper;
     private readonly SharingDisplay _sharing;
+    private readonly InputGate _gate;
     private readonly LogService _log;
     private readonly int _patienceMs;
     private readonly SwitchingScreen _screen;
@@ -33,18 +35,22 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
     private bool _disposed;
 
     /// <param name="helper">Taken over, like <paramref name="sharing"/>.</param>
+    /// <param name="gate">The one that the helper asks while it types.</param>
     /// <param name="patienceMs">
     /// How long the helper may be away, as during its restart, and how long its input may take to follow
     /// its picture.
     /// </param>
-    public HelperOrSharingBackend(IDisplayBackend helper, SharingDisplay sharing, LogService log, int patienceMs = 2000)
+    public HelperOrSharingBackend(
+        IDisplayBackend helper, SharingDisplay sharing, InputGate gate, LogService log, int patienceMs = 2000)
     {
         _helper = helper;
         _sharing = sharing;
+        _gate = gate;
         _log = log;
         _patienceMs = patienceMs;
         _screen = new SwitchingScreen(helper.Screen!, sharing, () => _useSharing);
-        _input = new SwitchingInput(helper, sharing);
+        _input = new SwitchingInput(helper, sharing, gate);
+        gate.IsClosed = sharing.IsControlRefused;
         _reported = (ScreenStatus, InputStatus);
         _helper.StatusChanged += Follow;
         _sharing.Changed += Follow;
@@ -53,7 +59,9 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
 
     public string Name => "helper or sharing";
     public CapabilityStatus ScreenStatus => _useSharing ? _sharing.ScreenStatus : _helper.ScreenStatus;
-    public CapabilityStatus InputStatus => _useSharing ? _sharing.InputStatus : _helper.InputStatus;
+    public CapabilityStatus InputStatus => _useSharing ? _sharing.InputStatus
+        : _gate.IsClosed && _helper.InputStatus.IsAvailable ? CapabilityStatus.Unavailable(UnavailableReason.PermissionRequired)
+        : _helper.InputStatus;
     public bool MayRecover => true;
     public bool CanRequestPermission => _useSharing;
     public event Action? StatusChanged;
@@ -89,6 +97,8 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
             if (_disposed) return;
             bool wanted = IsSharingWanted();
             bool use = wanted && _sharing.IsOffered;
+            // Before the switch, so that a text which is being typed stops.
+            _gate.IsClosed = use || _sharing.IsControlRefused;
             if (use != _useSharing)
             {
                 _log.Info($"Display backend: using {(use ? "the desktop's screen sharing" : "the helper")}");
@@ -119,6 +129,9 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
         else _helperlessSinceMs ??= now;
         if (status.Reason == UnavailableReason.GpuUnsupported) _cardIsUnreadable = true;
         else if (status.IsAvailable || status.Reason == UnavailableReason.HelperMissing) _cardIsUnreadable = false;
+        if (status.IsAvailable) _sharing.CardIsReadable = true;
+        else if (_cardIsUnreadable) _sharing.CardIsReadable = false;
+        else if (status.Reason == UnavailableReason.HelperMissing) _sharing.CardIsReadable = null;
         if (!status.IsAvailable) _helperBackSinceMs = null;
         else _helperBackSinceMs ??= now;
 
@@ -189,7 +202,8 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
     /// Mouse and keyboard that stay the same objects while their way to the system changes. Releases
     /// what is held on the old way, because the release from the viewer will take the new one.
     /// </summary>
-    private sealed class SwitchingInput(IDisplayBackend helper, SharingDisplay sharing) : IKeyboardService, IMouseService
+    private sealed class SwitchingInput(
+        IDisplayBackend helper, SharingDisplay sharing, InputGate gate) : IKeyboardService, IMouseService
     {
         private readonly object _sync = new();
         private readonly HashSet<ushort> _heldKeys = [];
@@ -218,10 +232,16 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
             catch (InvalidOperationException) { }
         }
 
+        private void RequireAllowed()
+        {
+            if (!_useSharing) gate.Require();
+        }
+
         public void KeyDown(ushort vk)
         {
             lock (_sync)
             {
+                RequireAllowed();
                 Keyboard.KeyDown(vk);
                 _heldKeys.Add(vk);
             }
@@ -243,14 +263,23 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
             KeyUp(vk);
         }
 
-        public void TypeText(string text) => Keyboard.TypeText(text);
+        public void TypeText(string text)
+        {
+            RequireAllowed();
+            Keyboard.TypeText(text);
+        }
 
-        public void MoveTo(int x, int y, PictureSize? picture) => Mouse.MoveTo(x, y, picture);
+        public void MoveTo(int x, int y, PictureSize? picture)
+        {
+            RequireAllowed();
+            Mouse.MoveTo(x, y, picture);
+        }
 
         public void MouseDown(int button)
         {
             lock (_sync)
             {
+                RequireAllowed();
                 Mouse.MouseDown(button);
                 _heldButtons.Add(button);
             }
@@ -265,7 +294,11 @@ internal sealed class HelperOrSharingBackend : IDisplayBackend
             }
         }
 
-        public void Scroll(int clicks) => Mouse.Scroll(clicks);
+        public void Scroll(int clicks)
+        {
+            RequireAllowed();
+            Mouse.Scroll(clicks);
+        }
 
         public void Click(int button = 0, int delayMs = 30)
         {

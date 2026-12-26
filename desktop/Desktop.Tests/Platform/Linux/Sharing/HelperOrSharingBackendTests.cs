@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Desktop.Platform.Linux;
+using Desktop.Platform.Linux.Helper;
 using Desktop.Platform.Linux.Sharing;
 using Desktop.Services;
 using Desktop.Services.Display;
@@ -29,6 +30,7 @@ public sealed class HelperOrSharingBackendTests : IDisposable
     private readonly FakePower _power = new();
     private readonly LogService _log = TestLog.Create();
     private readonly string _socket;
+    private readonly InputGate _gate = new();
     private FakeHelper _helper = new(HelperMissing, HelperMissing);
     private HelperOrSharingBackend? _backend;
     private Timer? _viewer;
@@ -57,7 +59,7 @@ public sealed class HelperOrSharingBackendTests : IDisposable
             new DesktopTypist(_socket, new X11SpareKeys(() => null), new InputMethodTypist(() => _inputMethods)), _log,
             () => _power, () => _inFront,
             new SharingTimes(Idle: 500, Dialog: 300, Retry: 100, Search: 100, Farewell: 150, InputWait: 1000));
-        return _backend = new HelperOrSharingBackend(_helper, sharing, _log, patienceMs: 200);
+        return _backend = new HelperOrSharingBackend(_helper, sharing, _gate, _log, patienceMs: 200);
     }
 
     private void Restart()
@@ -489,6 +491,92 @@ public sealed class HelperOrSharingBackendTests : IDisposable
     }
 
     [Fact]
+    public void After_a_restart_the_helper_does_not_overrule_who_allowed_only_the_picture()
+    {
+        Open(GpuUnsupported, None);
+        Connect();
+        Until(() => _portal.HasDialog);
+        _portal.AnswerAllow(control: false);
+        ShouldBecome("available/permission_required");
+        Leave();
+        _backend!.Dispose();
+
+        var backend = Open(NoPicture, None); // the monitor is dark, so nobody knows yet about the card
+
+        Status.Should().Be("no_picture/permission_required");
+        foreach (var use in new Action[]
+                 {
+                     () => backend.Keyboard.KeyDown(VkA), () => backend.Keyboard.TypeText("a"), () => backend.Mouse.MoveTo(1, 1, null),
+                     () => backend.Mouse.MouseDown(0), () => backend.Mouse.Scroll(1), _gate.Require,
+                 })
+            use.Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(PermissionRequired);
+        _helper.Keys.KeyDownCalls.Should().BeEmpty();
+        _helper.Pointer.MouseDownCalls.Should().BeEmpty();
+
+        _helper.Become(None, None); // it can read the card, so it is the way that needs no permission
+        ShouldBecome(Works);
+        backend.Keyboard.Press(VkA, 0);
+        _helper.Keys.KeyDownCalls.Should().ContainSingle();
+        Until(() => !File.ReadAllText(PermissionFile).Contains("\"InsteadOfHelper\":true"));
+        _backend.Dispose();
+        Open(NoPicture, None); // so the next dark monitor can be woken
+        Status.Should().Be("no_picture/available");
+    }
+
+    [Fact]
+    public void A_helper_that_is_installed_after_the_picture_was_allowed_can_wake_a_dark_monitor()
+    {
+        Open(HelperMissing, HelperMissing);
+        Connect();
+        Until(() => _portal.HasDialog);
+        _portal.AnswerAllow(control: false);
+        ShouldBecome("available/permission_required");
+        Leave();
+        _backend!.Dispose();
+
+        var backend = Open(NoPicture, None);
+
+        Status.Should().Be("no_picture/available");
+        backend.Mouse.MoveTo(1, 1, null);
+        _helper.Pointer.MoveToCalls.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Input_alone_keeps_sharing_open_that_is_not_remembered()
+    {
+        var backend = Open();
+        Connect();
+        Until(() => _portal.HasDialog);
+        _portal.AnswerAllow(remember: false);
+        ShouldBecome(Works);
+        Leave();
+
+        for (int i = 0; i < 12; i++)
+        {
+            backend.Keyboard.Press(VkA, 0);
+            Thread.Sleep(100);
+        }
+
+        _portal.Current.Closed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_text_that_the_helper_types_stops_when_sharing_takes_over()
+    {
+        Open(None, None);
+        _gate.IsClosed.Should().BeFalse();
+        Connect();
+
+        _helper.Become(GpuUnsupported, None);
+
+        Until(() => _portal.HasDialog);
+        _gate.IsClosed.Should().BeTrue();
+        _portal.AnswerRefuse();
+        _helper.Become(None, None);
+        Until(() => !_gate.IsClosed);
+    }
+
+    [Fact]
     public void A_desktop_that_keeps_no_permission_asks_every_viewer()
     {
         Open();
@@ -804,6 +892,56 @@ public sealed class HelperOrSharingBackendTests : IDisposable
         ShouldBecome(Works);
         Until(() => _seen!.Pixels[0] == 8);
         _portal.Sessions.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void What_is_held_is_released_when_another_user_comes_to_the_front()
+    {
+        var backend = OpenShared();
+        backend.Keyboard.KeyDown(VkShift);
+        backend.Mouse.MouseDown(0);
+
+        _inFront = false;
+
+        ShouldBecome("no_picture/no_picture");
+        Until(() => _portal.Current.Events.Length == 4);
+        _portal.Current.Events.Should().Equal("key 42 down", "button 272 down", "key 42 up", "button 272 up");
+        _inFront = true;
+        ShouldBecome(Works);
+        backend.Keyboard.KeyUp(VkShift); // the viewer's own release comes late
+        backend.Keyboard.Press(VkA, 0);
+        _portal.Current.Events.Skip(4).Should().Equal("key 30 down", "key 30 up");
+    }
+
+    [Fact]
+    public void Nothing_is_clicked_before_the_size_of_the_picture_is_known()
+    {
+        var backend = OpenShared();
+        _portal.Current.Size = null;
+        _portal.Current.Pictures.Size = null;
+
+        foreach (var use in new Action[] { () => backend.Mouse.MouseDown(0), () => backend.Mouse.Scroll(1) })
+            use.Should().Throw<DisplayUnavailableException>().Which.Reason.Should().Be(NoPicture);
+
+        _portal.Current.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Input_alone_opens_sharing_again_after_a_failure()
+    {
+        OpenShared();
+        Restart();
+        ShouldBecome(Works);
+        _portal.Broken = true;
+        _backend!.Invoking(b => b.Keyboard.KeyDown(VkA)).Should().Throw<DisplayUnavailableException>();
+        ShouldBecome("error/error");
+        Thread.Sleep(LongMs); // the last input is long ago
+        _portal.Broken = false;
+
+        _backend.Invoking(b => b.Keyboard.KeyDown(VkA)).Should().Throw<DisplayUnavailableException>();
+
+        Until(() => _backend.InputStatus.IsAvailable);
+        _portal.Dialogs.Should().Be(1);
     }
 
     [Fact]

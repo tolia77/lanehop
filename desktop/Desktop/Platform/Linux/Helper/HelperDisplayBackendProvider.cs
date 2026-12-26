@@ -36,12 +36,16 @@ internal sealed class HelperDisplayBackendProvider : IDisplayBackendProvider
 
     public CapabilityStatus CheckSession() => _session.HelperStatus();
 
-    public IDisplayBackend Open(LogService log) => new HelperDisplayBackend(
+    public IDisplayBackend Open(LogService log) => Open(log, new InputGate());
+
+    /// <param name="gate">Stops a text that is being typed when input must no longer go to the helper.</param>
+    public IDisplayBackend Open(LogService log, InputGate gate) => new HelperDisplayBackend(
         Name,
         new HelperScreen(new HelperClient(_socketPath), _openDrawer, log),
         new HelperClient(_socketPath),
         _findMonitor ?? new DesktopMonitors(log).Find,
         CreateTypist(),
+        gate,
         helperSeen: File.Exists(_socketPath),
         log);
 

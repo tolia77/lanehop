@@ -27,6 +27,7 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
     private readonly HashSet<ushort> _heldKeys = [], _heldButtons = [];
     private ISharedDesktop? _desktop;
     private PointerPlacement? _placement;
+    private bool _isPaused;
 
     /// <summary>Starts using sharing that has opened.</summary>
     public void Attach(ISharedDesktop desktop)
@@ -34,6 +35,7 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
         lock (_sync)
         {
             _desktop = desktop;
+            _isPaused = false;
             _placement = new PointerPlacement(() => PictureSize is { } size ? new MonitorArea(0, 0, size.Width, size.Height) : null);
         }
     }
@@ -43,20 +45,46 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
     {
         lock (_sync)
         {
-            if (_desktop is { Failed: false, Ended: false } desktop)
-                try
-                {
-                    foreach (ushort key in _heldKeys) desktop.Key(key, pressed: false);
-                    foreach (ushort button in _heldButtons) desktop.Button(button, pressed: false);
-                }
-                catch (DisplayUnavailableException)
-                {
-                    // The desktop releases it when the sharing ends.
-                }
-            _heldKeys.Clear();
-            _heldButtons.Clear();
+            ReleaseAll();
             _desktop = null;
             _placement = null;
+        }
+    }
+
+    /// <summary>
+    /// While another user is in front of the screen. Releases what is held, because the viewer's own
+    /// release may never come.
+    /// </summary>
+    public bool IsPaused
+    {
+        set
+        {
+            lock (_sync)
+            {
+                if (value && !_isPaused) ReleaseAll();
+                _isPaused = value;
+            }
+        }
+    }
+
+    private void ReleaseAll()
+    {
+        foreach (ushort key in _heldKeys) TryRelease(desktop => desktop.Key(key, pressed: false));
+        foreach (ushort button in _heldButtons) TryRelease(desktop => desktop.Button(button, pressed: false));
+        _heldKeys.Clear();
+        _heldButtons.Clear();
+    }
+
+    private void TryRelease(Action<ISharedDesktop> release)
+    {
+        if (_desktop is not { Failed: false, Ended: false } desktop) return;
+        try
+        {
+            release(desktop);
+        }
+        catch (DisplayUnavailableException)
+        {
+            // The others may still work, and the desktop releases everything when the sharing ends.
         }
     }
 
@@ -174,9 +202,15 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
         _ => LeftButton,
     };
 
-    /// <summary>Puts the pointer back on the point the viewer sees when the picture changed its size.</summary>
+    /// <summary>
+    /// Puts the pointer back on the point the viewer sees when the picture changed its size. Refuses the
+    /// click before the size is known: the move to its place was refused as well.
+    /// </summary>
     private void FollowMonitor(ISharedDesktop desktop)
     {
+        if (PictureSize == null)
+            throw new DisplayUnavailableException(
+                UnavailableReason.NoPicture, "There is no picture yet that a position could refer to.");
         if (_placement!.Refresh() is { } moved) Place(desktop, moved);
     }
 
@@ -193,8 +227,12 @@ internal sealed class SharingInput(Action requireOpen, DesktopTypist typist, Log
     {
         requireOpen();
         lock (_sync)
+        {
+            if (_isPaused)
+                throw new DisplayUnavailableException(UnavailableReason.NoPicture, "Another user is in front of the screen.");
             send(_desktop ?? throw new DisplayUnavailableException(
                 UnavailableReason.Error, "Mouse and keyboard control has just ended on this device."));
+        }
     }
 
     /// <summary>

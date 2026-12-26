@@ -18,13 +18,15 @@ internal sealed class HelperOrSharingBackendProvider(LinuxSessionKind session) :
     public IDisplayBackend Open(LogService log)
     {
         string? desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP");
+        var gate = new InputGate();
         return new HelperOrSharingBackend(
-            _helper.Open(log),
+            _helper.Open(log, gate),
             new SharingDisplay(
                 new DesktopPortal(DesktopPortal.WheelStepFor(desktop), DesktopPortal.PositionsArePixelsOn(desktop)),
                 new SharingPermissionStore(SharingPermissionStore.DefaultPath(), log),
                 _helper.CreateTypist(),
                 log),
+            gate,
             log);
     }
 }
