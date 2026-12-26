@@ -3,6 +3,7 @@ using Desktop.Platform.Linux.Helper;
 using Desktop.Services.Display;
 using Desktop.Tests.Services.Display;
 using FluentAssertions;
+using HelperProtocol;
 using ScreenHelper;
 
 namespace Desktop.Tests.Platform.Linux.Helper;
@@ -104,6 +105,34 @@ public class MonitorsTests
 
             Monitors.Count(root).Should().Be(2);
             Monitors.Count(Path.Combine(root, "none")).Should().Be(0);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("enabled", "On", ReplyStatus.Unreadable)]
+    [InlineData("enabled", "Off", ReplyStatus.NoPicture)] // blanked
+    [InlineData("disabled", "On", ReplyStatus.NoPicture)]
+    [InlineData("enabled", null, ReplyStatus.NoPicture)] // unplugged while it is read
+    public void A_monitor_that_is_on_at_a_card_that_cannot_be_opened_is_unreadable(
+        string enabled, string? power, ReplyStatus answer)
+    {
+        string root = Directory.CreateTempSubdirectory("desktop-tests-").FullName;
+        try
+        {
+            foreach (var (name, on, dpms) in new[] { ("card0-HDMI-A-1", enabled, power), ("card1-eDP-1", "enabled", "On") })
+            {
+                Directory.CreateDirectory(Path.Combine(root, name));
+                File.WriteAllText(Path.Combine(root, name, "enabled"), on + "\n");
+                if (dpms != null) File.WriteAllText(Path.Combine(root, name, "dpms"), dpms + "\n");
+            }
+
+            CardPictureSource.WithoutPicture(1, new HashSet<string> { "card0" }, root).Should().Be(answer);
+            CardPictureSource.WithoutPicture(1, new HashSet<string>(), root).Should().Be(ReplyStatus.NoPicture);
+            CardPictureSource.WithoutPicture(0, new HashSet<string>(), root).Should().Be(ReplyStatus.Unreadable);
         }
         finally
         {

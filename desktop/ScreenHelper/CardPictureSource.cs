@@ -9,6 +9,8 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
     private static readonly TimeSpan SearchSpacing = TimeSpan.FromSeconds(2);
 
     private readonly Dictionary<string, DisplayCard> _cards = [];
+    // Those that the last search could not open, such as "card1".
+    private readonly HashSet<string> _refused = [];
     private DateTime _searchedAt = DateTime.MinValue;
     private string? _lastProblem;
 
@@ -18,7 +20,7 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
         {
             var picture = ReadCards();
             if (picture == null && Search()) picture = ReadCards();
-            if (picture == null) return (_cards.Count > 0 ? ReplyStatus.NoPicture : ReplyStatus.Unreadable, null);
+            if (picture == null) return (WithoutPicture(_cards.Count, _refused), null);
             _lastProblem = null;
             return (ReplyStatus.Ok, picture);
         }
@@ -30,6 +32,14 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
             return (ReplyStatus.Unreadable, null);
         }
     }
+
+    /// <summary>
+    /// The answer when no card has a picture. Usually the monitors are blanked, but one may be on at a
+    /// card that cannot be opened.
+    /// </summary>
+    internal static ReplyStatus WithoutPicture(
+        int openCards, IReadOnlySet<string> refused, string connectors = "/sys/class/drm") =>
+        openCards > 0 && !Monitors.AnySwitchedOn(refused, connectors) ? ReplyStatus.NoPicture : ReplyStatus.Unreadable;
 
     public void Dispose()
     {
@@ -62,10 +72,16 @@ internal sealed class CardPictureSource(Action<string> log) : IPictureSource
         if (now - _searchedAt < SearchSpacing && now >= _searchedAt) return false;
         _searchedAt = now;
         bool found = false;
+        _refused.Clear();
         if (!Directory.Exists(Devices)) return false;
         foreach (string path in Directory.GetFiles(Devices, "card*"))
         {
-            if (_cards.ContainsKey(path) || DisplayCard.TryOpen(path) is not { } card) continue;
+            if (_cards.ContainsKey(path)) continue;
+            if (DisplayCard.TryOpen(path) is not { } card)
+            {
+                _refused.Add(Path.GetFileName(path));
+                continue;
+            }
             _cards.Add(path, card);
             found = true;
         }

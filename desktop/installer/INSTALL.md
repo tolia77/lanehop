@@ -120,11 +120,11 @@ transfer or tampering before you run the package.
 | Artifact | SHA-256 |
 |---|---|
 | `dist/Lanehop-Setup-x64.exe` | not rebuilt since the rename |
-| `dist/lanehop_1.0.0_amd64.deb` | `3bcf420e211228c9740eda4b69b964482b8fe89899e6f59e7530839091fdf8b9` |
-| `dist/lanehop-1.0.0-1.x86_64.rpm` | `3ccdeac850220c52d506381daee2cbdc1e1e4798891631daa0f092b95755ea65` |
-| `dist/lanehop-helper_1.0.0_amd64.deb` | `868971dc78335da787eee76d7b3361da36522eaa98539bda738666b73d002945` |
-| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `f427056dda5dbfcb2023151347db9629bb22eb437a3ad7eefa1bafc5c3c40108` |
-| `dist/lanehop-linux-x64.tar.gz` | `42e8c5f1d94c2413645d8748bf0633fe859e3a1ad24a720f2340bbef6ce4ee87` |
+| `dist/lanehop_1.0.0_amd64.deb` | `d1431600a59ecc69b07ce98b0710137cb023046d8d0ce87d0de2b8933b53319d` |
+| `dist/lanehop-1.0.0-1.x86_64.rpm` | `b848c0e68a8a688a33aa4a6c880624fe4fd68629d9eaa6675de6695e7d742a26` |
+| `dist/lanehop-helper_1.0.0_amd64.deb` | `5ed925c97118036e6561efb313193469ec311bfeeaa988bcc688d4034228935f` |
+| `dist/lanehop-helper-1.0.0-1.x86_64.rpm` | `c659b7c468fbcef8c14ed4b66b89f407d20b52288e6d7d0e41d2c3b319ffacbd` |
+| `dist/lanehop-linux-x64.tar.gz` | `b2383f25b818f7fc05f3661eb1df83ac4198ef37ead9f6bad0ba023f721b4802` |
 
 The `.deb`/`.rpm`/`.tar.gz` were built on a native Linux x64 host (Debian trixie) with
 .NET 10 SDK + `fpm` + `rpm`; each is ~212 MB (self-contained .NET runtime + FFmpeg `.so`
@@ -256,7 +256,7 @@ What to know:
 - It accepts a fixed list of keys, three mouse buttons, the wheel and pointer positions, and logs none of
   them. Alt+PrintScreen and Ctrl+Alt+F1 to F12 are refused, because they control the system itself.
 - Text from a phone's keyboard or the "Type text" box is typed by the desktop itself, in any language and on
-  any keyboard layout. This works on KDE Plasma 6.5 and later; other Wayland desktops answer with an error.
+  any keyboard layout, see [below](#typed-text-on-wayland-desktops).
 - Clipboard sync does not need `lanehop-helper`: the app asks the desktop directly. It works on KDE Plasma and
   other desktops that let clipboard managers in. GNOME on Wayland does not, so there the clipboard is shown as
   not supported in this session; GNOME on Xorg works.
@@ -285,7 +285,9 @@ When `lanehop-helper` is missing or stopped, or cannot read the graphics card, t
 the desktop environment. Somebody at the device has to allow it once:
 
 - The desktop asks when the first viewer connects, or after a click on **Allow screen sharing** in the app.
-  Allow remote control too, and leave the box ticked that keeps the permission.
+  Allow remote control too, and leave the box ticked that keeps the permission. On GNOME, **Allow Remote
+  Interaction** is off at first: switch it on, or the viewer can only watch.
+- The desktop cannot ask while the device is locked. The question appears after unlocking.
 - After that no question appears, also not after a restart of the app. The permission is kept in
   `~/.local/share/lanehop/sharing.json`, which only its owner can read.
 - After a refusal, or when sharing is ended from the desktop's own sharing sign, the desktop asks again only
@@ -294,10 +296,46 @@ the desktop environment. Somebody at the device has to allow it once:
 - Once `lanehop-helper` works, the app switches to it, also in the middle of a connection.
 
 It needs `xdg-desktop-portal` with a backend that offers remote control, and the PipeWire library
-(`libpipewire-0.3`), which the packages recommend but do not require. KDE Plasma has both. If either is missing,
+(`libpipewire-0.3`), which the packages recommend but do not require. KDE Plasma and GNOME have both. If either is missing,
 the app reports that `lanehop-helper` is needed, or, when the helper runs but cannot read the graphics card, that
 the picture can't be read on this graphics card. The login screen can only be shown with `lanehop-helper`. The app
 from the `.tar.gz` can use sharing as well.
+
+---
+
+### Which Wayland desktops and graphics cards work
+
+| | `lanehop-helper` | Desktop's own sharing |
+|---|---|---|
+| KDE Plasma 6.8, AMD graphics | works | works |
+| GNOME 48, virtual machine, also scaled to 200 % | works; in Parallels the mouse cursor is upside down | works |
+| Intel graphics | not tested | not tested |
+| NVIDIA graphics | not tested; the open `nouveau` driver probably does not work | not tested |
+
+The cursor in Parallels comes from its virtual graphics card and has no effect on where clicks land.
+
+---
+
+### Typed text on Wayland desktops
+
+Text from a phone's keyboard or the "Type text" box arrives in any language, whatever the active keyboard layout
+is, with `lanehop-helper` and without it. How depends on the desktop:
+
+- **KDE Plasma 6.5 and later:** the desktop types the text. Earlier versions answer with an error.
+- **GNOME:** the text goes through IBus, the input method service that GNOME starts by itself. It needs IBus 1.5.27
+  or later. For the moment of typing the app is the active input method; afterwards the user's own one is active
+  again.
+- **Other Wayland desktops:** not tested. Without IBus the command answers with an error.
+
+What to know on GNOME:
+- A text field has to be in focus. If there is none, nothing is typed. If it loses the focus in the middle of a
+  text, for example after an Enter, the rest is not typed. The command answers with an error in both cases.
+- Tested on GNOME 48 with GTK 3 and GTK 4 applications, GNOME Terminal and Firefox, also as X11 applications.
+  Qt and Electron applications were not tested.
+- X11 applications that use the old X input method can lose single letters: `xterm` drops "Ґ" and "ґ". GTK 4
+  applications that run as X11 applications ignore Enter and Tab inside a typed text. The app cannot notice either.
+- If the app is killed in the middle of a text, the keyboard goes on working, but an input method such as Pinyin
+  has to be chosen again.
 
 ---
 

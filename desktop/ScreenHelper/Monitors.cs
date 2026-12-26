@@ -24,11 +24,21 @@ internal static class Monitors
         return Directory.GetDirectories(connectors, "card*-*").Count(IsEnabled);
     }
 
-    private static bool IsEnabled(string connector)
+    /// <summary>Whether one of these cards, such as "card1", drives a monitor that is not blanked.</summary>
+    public static bool AnySwitchedOn(IReadOnlySet<string> cards, string connectors = "/sys/class/drm")
+    {
+        if (cards.Count == 0 || !Directory.Exists(connectors)) return false;
+        return Directory.GetDirectories(connectors, "card*-*").Any(connector =>
+            cards.Contains(Path.GetFileName(connector).Split('-')[0]) && IsEnabled(connector) && Has(connector, "dpms", "On"));
+    }
+
+    private static bool IsEnabled(string connector) => Has(connector, "enabled", "enabled");
+
+    private static bool Has(string connector, string file, string value)
     {
         try
         {
-            return File.ReadAllText(Path.Combine(connector, "enabled")).Trim() == "enabled";
+            return File.ReadAllText(Path.Combine(connector, file)).Trim() == value;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
